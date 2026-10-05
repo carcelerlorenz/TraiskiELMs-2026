@@ -1,0 +1,60 @@
+import dotenv from "dotenv";
+import app from "./app.js";
+import pool from "./config/database.js";
+
+dotenv.config();
+
+const PORT = process.env.PORT || 4000;
+
+// Every sign-in token is signed with JWT_SECRET: a short or missing secret
+// would let someone forge tokens, so refuse to start without a strong one.
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    console.error("JWT_SECRET in .env is missing or too short (use at least 32 random characters). The server was not started.");
+    process.exit(1);
+}
+
+// A promise nobody awaited failed: log it instead of letting it go unnoticed.
+process.on("unhandledRejection", (reason) => {
+    console.error("Unhandled promise rejection:", reason);
+});
+
+// The process is in an unknown state: log and exit so the process manager
+// (nodemon, pm2, the hosting platform) starts a clean one.
+process.on("uncaughtException", (error) => {
+    console.error("Uncaught exception, restarting:", error);
+    process.exit(1);
+});
+
+async function startServer() {
+
+    try {
+
+        const connection = await pool.getConnection();
+
+        console.log("MySQL connected successfully!");
+
+        connection.release();
+
+        const server = app.listen(PORT, () => {
+            console.log(`TraiSki server running on port ${PORT}`);
+        });
+
+        // Stalled clients cannot hold connections open: headers must arrive
+        // within 20 s; a whole request (a 10 MB upload on slow mobile data
+        // included) within 5 minutes.
+        server.headersTimeout = 20_000;
+        server.requestTimeout = 300_000;
+
+    } catch (error) {
+
+        console.error(
+            "Database connection failed:",
+            error.message
+        );
+        process.exitCode = 1;
+
+    }
+
+}
+
+startServer();

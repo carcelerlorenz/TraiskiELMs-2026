@@ -1,0 +1,126 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  apiErrorMessage,
+  buildTeacherData,
+  emptyOverview,
+  teacherRequests,
+} from "../utils/teacherApi";
+
+function toProfile(row) {
+  return {
+    id: row.user_id,
+    name: `${row.first_name} ${row.last_name}`.trim(),
+    firstName: row.first_name ?? "",
+    email: row.email,
+    username: row.username,
+    advisoryClass: row.class_name || "",
+    phone: row.contact_number ?? "",
+    officeHours: row.office_hours ?? "",
+    bio: row.bio ?? "",
+    avatar: row.avatar ?? "",
+  };
+}
+
+const blank = { key: null, overview: emptyOverview, profile: null, error: "" };
+
+// Loads the signed-in teacher's classes and profile from the backend.
+// `sessionKey` identifies the sign-in (null when no teacher is signed in), so a
+// new sign-in never shows the previous teacher's data. Actions write through
+// the API and then reload; they throw an Error whose message is ready to show.
+export default function useTeacherStore(sessionKey) {
+  const [state, setState] = useState(blank);
+  const current = state.key === sessionKey ? state : { ...blank, key: sessionKey };
+  const loading = Boolean(sessionKey) && state.key !== sessionKey;
+
+  useEffect(() => {
+    if (!sessionKey) return;
+    Promise.all([teacherRequests.overview(), teacherRequests.profile()]).then(
+      ([overview, profile]) => setState({ key: sessionKey, overview, profile: toProfile(profile), error: "" }),
+      (error) =>
+        setState({ ...blank, key: sessionKey, error: apiErrorMessage(error, "Your classes could not be loaded.") }),
+    );
+  }, [sessionKey]);
+
+  const reload = useCallback(
+    () =>
+      teacherRequests.overview().then(
+        (overview) => setState((previous) => ({ ...previous, overview, error: "" })),
+        (error) =>
+          setState((previous) => ({
+            ...previous,
+            error: apiErrorMessage(error, "Your classes could not be loaded."),
+          })),
+      ),
+    [],
+  );
+
+  const retry = useCallback(() => {
+    Promise.all([teacherRequests.overview(), teacherRequests.profile()]).then(
+      ([overview, profile]) => setState({ key: sessionKey, overview, profile: toProfile(profile), error: "" }),
+      (error) =>
+        setState((previous) => ({ ...previous, error: apiErrorMessage(error, "Your classes could not be loaded.") })),
+    );
+  }, [sessionKey]);
+
+  const data = useMemo(() => buildTeacherData(current.overview), [current.overview]);
+
+  const actions = useMemo(() => {
+    const run = async (request, fallback) => {
+      try {
+        await request();
+      } catch (error) {
+        throw new Error(apiErrorMessage(error, fallback), { cause: error });
+      }
+      await reload();
+    };
+
+    return {
+      createAssignment: (classId, form) =>
+        run(() => teacherRequests.createAssignment(classId, form), "Could not create the assignment."),
+      updateAssignment: (assignmentId, form) =>
+        run(() => teacherRequests.updateAssignment(assignmentId, form), "Could not save the assignment."),
+      archiveAssignment: (assignmentId) =>
+        run(() => teacherRequests.archiveAssignment(assignmentId), "Could not archive the assignment."),
+      saveGrade: (assignmentId, studentId, score, feedback) =>
+        run(() => teacherRequests.saveGrade(assignmentId, studentId, score, feedback), "Could not save the grade."),
+      createModule: (classId, form) =>
+        run(() => teacherRequests.createModule(classId, form), "Could not create the module."),
+      updateModule: (moduleId, changes) =>
+        run(() => teacherRequests.updateModule(moduleId, changes), "Could not save the module."),
+      archiveModule: (moduleId) =>
+        run(() => teacherRequests.archiveModule(moduleId), "Could not archive the module."),
+      // Posts the same announcement to each of the given sections.
+      postAnnouncement: (sections, title, message) =>
+        run(
+          () => Promise.all(sections.map((section) => teacherRequests.postAnnouncement(section, title, message))),
+          "Could not post the announcement.",
+        ),
+      removeAnnouncement: (announcementId) =>
+        run(() => teacherRequests.removeAnnouncement(announcementId), "Could not remove the announcement."),
+      submitConcern: async (concern) => {
+        try {
+          await teacherRequests.submitConcern(concern);
+        } catch (error) {
+          throw new Error(apiErrorMessage(error, "Could not send your concern."), { cause: error });
+        }
+      },
+      saveProfile: async (changes) => {
+        try {
+          const row = await teacherRequests.saveProfile(changes);
+          setState((previous) => ({ ...previous, profile: toProfile(row) }));
+        } catch (error) {
+          throw new Error(apiErrorMessage(error, "Could not save your profile."), { cause: error });
+        }
+      },
+    };
+  }, [reload]);
+
+  return {
+    ...data,
+    profile: current.profile,
+    status: { loading, error: current.error },
+    reload,
+    retry,
+    actions,
+  };
+}

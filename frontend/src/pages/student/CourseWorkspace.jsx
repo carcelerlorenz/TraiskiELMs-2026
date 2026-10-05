@@ -1,0 +1,778 @@
+import { useState } from "react";
+import {
+  BookOpen,
+  ArrowLeft,
+  CalendarDays,
+  ChevronDown,
+  ClipboardCheck,
+  FileText,
+  GraduationCap,
+  Megaphone,
+  Presentation,
+  Save,
+  Send,
+  Upload,
+  UsersRound,
+} from "lucide-react";
+import { useStudentData } from "../../contexts/studentData";
+import { maxAttempts } from "../../utils/studentApi";
+import { downloadSubmissionFile } from "../../utils/sharedApi";
+import useCurrentTime from "../../hooks/useCurrentTime";
+import { formatRelativeTime } from "../../utils/dateTime";
+import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
+import { useUnsavedChanges } from "../../contexts/unsavedChanges";
+import cover1 from "../../../PHOTO/optimized/Cover (1).webp";
+import cover2 from "../../../PHOTO/optimized/Cover1 (2).webp";
+import cover3 from "../../../PHOTO/Cover1 (3).jpg";
+import cover4 from "../../../PHOTO/optimized/Cover1 (4).webp";
+import cover5 from "../../../PHOTO/optimized/Cover1 (5).webp";
+import cover6 from "../../../PHOTO/optimized/Cover1 (6).webp";
+import cover7 from "../../../PHOTO/optimized/Cover1 (7).webp";
+import cover8 from "../../../PHOTO/optimized/Cover1 (8).webp";
+
+const moduleCovers = [
+  cover1,
+  cover2,
+  cover3,
+  cover4,
+  cover5,
+  cover6,
+  cover7,
+  cover8,
+];
+
+const courseTabs = [
+  ["Modules", BookOpen],
+  ["Assignments", ClipboardCheck],
+  ["Classmates", UsersRound],
+  ["Teacher", GraduationCap],
+];
+
+function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
+  const {
+    enrolledSubjects,
+    findSubject,
+    courseAssignments,
+    studentSubmissions,
+    getCourseModules,
+    getCourseAnnouncements,
+    getClassmates,
+    actions,
+  } = useStudentData();
+  const activeSubject = findSubject(subjectCode) ?? enrolledSubjects[0] ?? null;
+  const currentTime = useCurrentTime();
+  const assignments = activeSubject ? courseAssignments[activeSubject.code] ?? [] : [];
+  const modules = getCourseModules(activeSubject);
+  const courseAnnouncements = getCourseAnnouncements(activeSubject);
+  const classmates = getClassmates(activeSubject);
+  const subjectCoverOffset = Math.max(
+    0,
+    enrolledSubjects.findIndex((course) => course.code === activeSubject?.code),
+  );
+  const subjectCoverStep = [1, 3, 5, 7][subjectCoverOffset % 4];
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const [expandedModule, setExpandedModule] = useState(0);
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState(null);
+  const selectedAssignment = assignments.find((item) => item.id === selectedAssignmentId) ?? null;
+  const setSelectedAssignment = (assignment) => setSelectedAssignmentId(assignment?.id ?? null);
+  const [preparingAnswer, setPreparingAnswer] = useState(false);
+  const [attachmentFile, setAttachmentFile] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [submissionStatus, setSubmissionStatus] = useState("");
+  const [submissionFeedback, setSubmissionFeedback] = useState(null);
+  const [viewingSubmission, setViewingSubmission] = useState(false);
+  const [confirmingSubmission, setConfirmingSubmission] = useState(false);
+  const [pendingAssignment, setPendingAssignment] = useState(null);
+  const selectedSubmissionRecord = selectedAssignment
+    ? studentSubmissions[`${activeSubject.code}:${selectedAssignment.id}`]
+    : null;
+  // A newly chosen file replaces the saved one; otherwise the saved file stays.
+  const attachmentName = attachmentFile?.name ?? selectedSubmissionRecord?.attachmentName ?? "";
+  const attemptsUsed = selectedSubmissionRecord?.attempts ?? 0;
+  const alreadySubmitted = selectedSubmissionRecord?.status === "Submitted for grading";
+  const attemptsLeft = maxAttempts - attemptsUsed;
+  const hasUnsavedSubmission = Boolean(preparingAnswer && selectedAssignment && attachmentFile);
+  useUnsavedChanges(hasUnsavedSubmission);
+
+  const loadAssignment = (assignment) => {
+    const savedSubmission =
+      studentSubmissions[`${activeSubject.code}:${assignment.id}`];
+    setSelectedAssignment(assignment);
+    setPreparingAnswer(Boolean(savedSubmission));
+    setAttachmentFile(null);
+    setViewingSubmission(
+      savedSubmission?.status === "Submitted for grading",
+    );
+    setSubmissionStatus(
+      savedSubmission?.status ?? (assignment.score === null
+        ? "Nothing submitted yet"
+        : "Submitted and graded"),
+    );
+  };
+
+  const saveDraft = async () => {
+    if (!attachmentName) {
+      setSubmissionStatus("Add an attachment first");
+      return;
+    }
+    setSaving(true);
+    try {
+      await actions.saveDraft(selectedAssignment.id, attachmentFile);
+      setAttachmentFile(null);
+      setSubmissionStatus("Draft saved");
+      setSubmissionFeedback(null);
+    } catch (error) {
+      setSubmissionFeedback({ type: "error", message: error.message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openSubmittedFile = async () => {
+    try {
+      await downloadSubmissionFile(selectedSubmissionRecord.submissionId, selectedSubmissionRecord.attachmentName);
+    } catch (error) {
+      setSubmissionFeedback({ type: "error", message: error.message });
+    }
+  };
+
+  const openAssignment = (assignment) => {
+    if (hasUnsavedSubmission && assignment.id !== selectedAssignment?.id) {
+      setPendingAssignment(assignment);
+      return;
+    }
+    loadAssignment(assignment);
+  };
+
+  const requestFinalSubmission = () => {
+    if (!attachmentName) {
+      setSubmissionStatus("Add an attachment first");
+      setSubmissionFeedback({
+        type: "error",
+        message: "Add an attachment before submitting this assignment.",
+      });
+      return;
+    }
+    if (attemptsLeft <= 0) {
+      setSubmissionFeedback({
+        type: "error",
+        message: `You have used all ${maxAttempts} attempts for this assignment.`,
+      });
+      return;
+    }
+    setSubmissionFeedback(null);
+    setConfirmingSubmission(true);
+  };
+
+  const submitForGrading = async () => {
+    try {
+      await actions.submitAssignment(selectedAssignment.id, attachmentFile);
+      setAttachmentFile(null);
+      setSubmissionStatus("Submitted for grading");
+      setViewingSubmission(true);
+      setSubmissionFeedback({
+        type: "success",
+        message: `${selectedAssignment.title} was submitted successfully.`,
+      });
+      setConfirmingSubmission(false);
+    } catch (error) {
+      setSubmissionFeedback({
+        type: "error",
+        message: error.message,
+      });
+      setConfirmingSubmission(false);
+    }
+  };
+
+  if (!activeSubject) {
+    return (
+      <div className="rounded-2xl border border-stone-200 bg-white shadow-sm">
+        <EmptyState
+          icon={BookOpen}
+          title="You are not enrolled in any subjects yet"
+          description="Your subjects appear here once the school enrolls you in a class."
+          action={<button type="button" onClick={() => onNavigate?.("Dashboard")} className="rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white">Back to dashboard</button>}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <section className="relative overflow-hidden rounded-2xl bg-school-red text-white shadow-lg">
+        <img
+          src={activeSubject.image}
+          alt=""
+          className="absolute inset-0 h-full w-full object-cover opacity-20 mix-blend-luminosity"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-school-red via-school-red/95 to-school-red-dark/75" />
+        <div className="relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-6 md:flex-row md:items-end">
+          <div>
+            <span className="inline-flex rounded-lg bg-white/15 px-3 py-1 text-xs font-semibold tracking-wider text-amber-100">
+              {activeSubject.code} • {activeSubject.section}
+            </span>
+            <h1 className="mt-3 text-2xl font-bold sm:text-3xl">
+              {activeSubject.name}
+            </h1>
+            <p className="mt-2 text-sm font-medium text-red-100">
+              {activeSubject.teacher} • {activeSubject.schedule} •{" "}
+              {activeSubject.units}
+            </p>
+          </div>
+          <div className="w-full max-w-xs rounded-xl border border-white/20 bg-white/10 p-4 backdrop-blur-sm">
+            <div className="flex items-center justify-between text-sm font-bold">
+              <span>Course progress</span>
+              <span>{activeSubject.progress}%</span>
+            </div>
+            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/20">
+              <div
+                className="h-full rounded-full bg-school-gold"
+                style={{ width: `${activeSubject.progress}%` }}
+              />
+            </div>
+          </div>
+        </div>
+        <div className="h-1.5 bg-school-gold" />
+      </section>
+
+      {submissionFeedback && (
+        <FeedbackBanner
+          type={submissionFeedback.type}
+          onDismiss={() => setSubmissionFeedback(null)}
+        >
+          {submissionFeedback.message}
+        </FeedbackBanner>
+      )}
+
+      <section className="grid gap-5 2xl:grid-cols-[190px_minmax(0,1fr)_290px]">
+        <nav className="flex h-fit gap-1 overflow-x-auto rounded-2xl border border-stone-200 bg-white p-2 shadow-sm 2xl:block">
+          {courseTabs.map(([label, Icon]) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => {
+                setActiveTab(label);
+                setSelectedAssignment(null);
+              }}
+              className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-3 text-left text-sm font-medium transition 2xl:w-full 2xl:gap-3 ${
+                activeTab === label
+                  ? "bg-school-red text-white shadow-sm"
+                  : "text-stone-600 hover:bg-amber-50 hover:text-school-red"
+              }`}
+            >
+              <Icon className="h-5 w-5" />
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        <main className="min-w-0 rounded-2xl border border-stone-200 bg-white shadow-sm">
+          <div className="border-b border-stone-100 px-5 py-4 sm:px-6">
+            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
+              {activeSubject.name}
+            </p>
+            <h2 className="mt-1 text-xl font-semibold text-stone-900">
+              {activeTab}
+            </h2>
+          </div>
+
+          {activeTab === "Modules" && (
+            <div className="space-y-3 p-4 sm:p-5">
+              {!modules.length && (
+                <EmptyState compact icon={BookOpen} title="No modules yet" description="Your teacher has not published any modules for this subject." />
+              )}
+              {modules.map((module, index) => {
+                const isExpanded = expandedModule === index;
+                return (
+                  <article
+                    key={module.id}
+                    className="overflow-hidden rounded-xl border border-stone-200"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setExpandedModule(isExpanded ? -1 : index)}
+                      className="flex w-full items-center gap-2.5 p-3 text-left transition hover:bg-amber-50/60 sm:gap-4 sm:p-4"
+                    >
+                      <img
+                        src={
+                          moduleCovers[
+                            (index * subjectCoverStep + subjectCoverOffset) %
+                              moduleCovers.length
+                          ]
+                        }
+                        alt=""
+                        className="h-12 w-16 shrink-0 rounded-lg object-cover shadow-sm sm:h-16 sm:w-24 sm:rounded-xl"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-stone-900 sm:text-base">
+                          {index + 1}. {module.title}
+                        </span>
+                        <span className="mt-1 hidden text-sm text-stone-500 sm:block">
+                          {module.description}
+                        </span>
+                      </span>
+                      <span className="hidden text-xs font-bold text-stone-400 sm:inline">
+                        {module.lessons.length} {module.lessons.length === 1 ? "section" : "sections"}
+                      </span>
+                      <ChevronDown
+                        className={`h-5 w-5 text-school-red transition ${isExpanded ? "rotate-180" : ""}`}
+                      />
+                    </button>
+                    {isExpanded && (
+                      <div className="divide-y divide-stone-100 border-t border-stone-100 bg-stone-50/70 px-4">
+                        {!module.lessons.length && <p className="py-3 text-sm text-stone-500">{module.description || "No lessons listed yet."}</p>}
+                        {module.lessons.map((lesson, lessonIndex) => (
+                          <div
+                            key={`${lessonIndex}-${lesson}`}
+                            className="flex w-full items-center gap-3 py-3 text-left text-sm font-semibold text-stone-700"
+                          >
+                            {lessonIndex === 1 ? (
+                              <Presentation className="h-4 w-4" />
+                            ) : (
+                              <FileText className="h-4 w-4" />
+                            )}
+                            <span className="flex-1">{lesson}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+
+          {activeTab === "Assignments" &&
+            (selectedAssignment ? (
+              <div className="p-4 sm:p-5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedAssignment(null)}
+                  className="mb-4 flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
+                >
+                  <ArrowLeft className="h-4 w-4" /> Back to assignments
+                </button>
+
+                <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_250px]">
+                  <section className="rounded-xl border border-stone-200 p-5">
+                    <h3 className="text-xl font-semibold text-stone-900">
+                      {selectedAssignment.title}
+                    </h3>
+                    <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-school-red">
+                      Instructions
+                    </p>
+                    <p className="mt-2 text-sm leading-6 text-stone-600">
+                      {selectedAssignment.instructions}
+                    </p>
+                    {selectedAssignment.score !== null && selectedAssignment.feedback && (
+                      <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Teacher feedback</p>
+                        <p className="mt-2 text-sm leading-6 text-stone-700">{selectedAssignment.feedback}</p>
+                      </div>
+                    )}
+
+                    {selectedAssignment.score === null && !preparingAnswer && (
+                      <button
+                        type="button"
+                        onClick={() => setPreparingAnswer(true)}
+                        className="mt-6 rounded-xl bg-school-red px-4 py-2.5 text-sm font-bold text-white transition hover:bg-school-red-dark"
+                      >
+                        Prepare answer
+                      </button>
+                    )}
+
+                    {selectedAssignment.score === null && preparingAnswer && (
+                      <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+                        <h4 className="font-semibold text-stone-900">
+                          Your answer
+                        </h4>
+                        <p className="mt-1 text-sm text-stone-500">
+                          Add your file, then save it as a draft or submit it
+                          for grading.
+                        </p>
+                        <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-school-gold/60 bg-white p-4 text-sm font-bold text-school-red transition hover:border-school-red">
+                          <Upload className="h-5 w-5" />
+                          <span className="min-w-0 truncate">
+                            {attachmentName ||
+                              "Add attachment (PDF, DOCX, image)"}
+                          </span>
+                          <input
+                            type="file"
+                            className="sr-only"
+                            accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip"
+                            onChange={(event) => {
+                              const file = event.target.files?.[0] ?? null;
+                              event.target.value = "";
+                              if (file) setAttachmentFile(file);
+                            }}
+                          />
+                        </label>
+                        <p className="mt-2 text-xs text-stone-500">PDF, Word, PowerPoint, Excel, text, image, or ZIP • up to 10 MB</p>
+                        <div className="mt-4 flex flex-wrap gap-2">
+                          {!alreadySubmitted && (
+                            <button
+                              type="button"
+                              onClick={saveDraft}
+                              disabled={saving}
+                              className="flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-bold text-stone-700 hover:bg-stone-50 disabled:opacity-60"
+                            >
+                              <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save draft"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={requestFinalSubmission}
+                            disabled={attemptsLeft <= 0}
+                            className="flex items-center gap-2 rounded-xl bg-school-red px-4 py-2.5 text-sm font-bold text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300"
+                          >
+                            <Send className="h-4 w-4" /> {alreadySubmitted ? "Submit again" : "Submit for grading"}
+                          </button>
+                        </div>
+                        {alreadySubmitted && (
+                          <p className="mt-2 text-xs text-stone-500">
+                            {attemptsLeft > 0
+                              ? `You can replace your submission ${attemptsLeft} more ${attemptsLeft === 1 ? "time" : "times"} until it is graded.`
+                              : "You have used all your attempts."}
+                          </p>
+                        )}
+                        {submissionStatus && (
+                          <FeedbackBanner
+                            type={submissionStatus === "Add an attachment first" ? "error" : "success"}
+                            className="mt-3"
+                            onDismiss={() => setSubmissionStatus("")}
+                          >
+                            {submissionStatus}
+                          </FeedbackBanner>
+                        )}
+                        {submissionStatus === "Submitted for grading" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setViewingSubmission((current) => !current)
+                            }
+                            className="mt-3 text-sm font-semibold text-school-red hover:underline"
+                          >
+                            {viewingSubmission
+                              ? "Hide submission"
+                              : "View submission →"}
+                          </button>
+                        )}
+                        {viewingSubmission &&
+                          submissionStatus === "Submitted for grading" && (
+                            <div className="mt-3 rounded-xl border border-stone-200 bg-white p-4">
+                              <div className="flex items-center gap-3">
+                                <FileText className="h-5 w-5 shrink-0 text-school-red" />
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-semibold text-stone-800">
+                                    {attachmentName}
+                                  </p>
+                                  <p className="text-xs text-stone-500">
+                                    Submitted {selectedSubmissionRecord?.updatedAt
+                                      ? formatRelativeTime(
+                                          selectedSubmissionRecord.updatedAt,
+                                          currentTime.getTime(),
+                                        )
+                                      : "just now"} • Attempt {Math.max(1, attemptsUsed)} of {maxAttempts}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="mt-3 flex items-center justify-between border-t border-stone-100 pt-3">
+                                <span className="text-xs font-bold text-emerald-700">
+                                  Submitted for grading
+                                </span>
+                                {selectedSubmissionRecord?.submissionId && selectedSubmissionRecord.attachmentName && !attachmentFile && (
+                                  <button
+                                    type="button"
+                                    onClick={openSubmittedFile}
+                                    className="text-xs font-semibold text-school-red hover:underline"
+                                  >
+                                    Open attached file
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                      </div>
+                    )}
+                  </section>
+
+                  <aside className="space-y-3">
+                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-4">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
+                        Assignment
+                      </p>
+                      <dl className="mt-3 space-y-3 text-sm">
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-stone-500">Type</dt>
+                          <dd className="font-bold text-stone-800">
+                            {selectedAssignment.type}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-stone-500">Start</dt>
+                          <dd className="font-bold text-stone-800">
+                            {selectedAssignment.start}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-stone-500">Due</dt>
+                          <dd className="font-bold text-stone-800">
+                            {selectedAssignment.due}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-4">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
+                        Score
+                      </p>
+                      <p className="mt-2 text-2xl font-bold text-stone-900">
+                        {selectedAssignment.score ?? "?"}
+                        <span className="text-base text-stone-400">
+                          /{selectedAssignment.maxScore}
+                        </span>
+                      </p>
+                      <p className="mt-1 text-xs text-stone-500">
+                        {selectedAssignment.score === null
+                          ? "Not graded yet"
+                          : "Graded by your teacher"}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-4">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
+                        Submission
+                      </p>
+                      <p className="mt-2 text-sm font-semibold text-stone-600">
+                        {submissionStatus}
+                      </p>
+                      <p className="mt-2 text-xs text-stone-500">
+                        Attempts used: {attemptsUsed} of {maxAttempts}
+                      </p>
+                    </div>
+                  </aside>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div className="hidden grid-cols-[minmax(0,1fr)_110px_110px_90px] border-b border-stone-100 bg-stone-50 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-stone-400 sm:grid">
+                  <span>Assignment</span>
+                  <span>Start</span>
+                  <span>Due</span>
+                  <span className="text-right">Score</span>
+                </div>
+                <div className="divide-y divide-stone-100">
+                  {!assignments.length && (
+                    <EmptyState compact icon={ClipboardCheck} title="No assignments yet" description="Assignments from your teacher will appear here." />
+                  )}
+                  {assignments.map((assignment) => {
+                    const savedSubmission =
+                      studentSubmissions[
+                        `${activeSubject.code}:${assignment.id}`
+                      ];
+                    return (
+                      <button
+                      key={assignment.id}
+                      type="button"
+                      onClick={() => openAssignment(assignment)}
+                      className="grid w-full gap-3 px-5 py-4 text-left hover:bg-amber-50/60 sm:grid-cols-[minmax(0,1fr)_110px_110px_90px] sm:items-center"
+                    >
+                      <span className="flex min-w-0 items-center gap-3">
+                        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-red-50 text-school-red">
+                          <ClipboardCheck className="h-5 w-5" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate font-bold text-stone-900">
+                            {assignment.title}
+                          </span>
+                          <span className="mt-1 block text-xs font-semibold text-school-red">
+                            {savedSubmission?.status ?? assignment.status}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-1.5 text-sm text-stone-500">
+                        <CalendarDays className="h-4 w-4 sm:hidden" />
+                        {assignment.start}
+                      </span>
+                      <span className="text-sm font-medium text-stone-600">
+                        {assignment.due.replace(/,\s*\d{4}$/, "")}
+                      </span>
+                      <span className="text-right text-base font-bold text-school-red">
+                        {assignment.score ?? "?"}/{assignment.maxScore}
+                      </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+
+          {activeTab === "Classmates" && (
+            <div className="grid gap-3 p-5 sm:grid-cols-2">
+              {!classmates.length && <p className="text-sm text-stone-500">No classmates are listed for this class yet.</p>}
+              {classmates.map((classmate) => (
+                <div
+                  key={classmate.id}
+                  className="flex items-center gap-3 rounded-xl border border-stone-200 p-3"
+                >
+                  <span className="grid h-10 w-10 place-items-center rounded-full bg-school-red text-sm font-black text-white">
+                    {classmate.name
+                      .split(" ")
+                      .map((name) => name[0])
+                      .slice(0, 2)
+                      .join("")}
+                  </span>
+                  <div>
+                    <p className="font-bold text-stone-900">{classmate.name}</p>
+                    <p className="text-xs text-stone-500">
+                      {activeSubject.section} • Classmate
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeTab === "Teacher" && (
+            <div className="p-5 sm:p-6">
+              <div className="flex flex-col items-center rounded-2xl bg-gradient-to-br from-red-50 to-amber-50 p-7 text-center">
+                <span className="grid h-20 w-20 place-items-center rounded-full bg-school-red text-2xl font-black text-white">
+                  {activeSubject.teacher
+                    .split(" ")
+                    .filter((name) => !name.includes("."))
+                    .map((name) => name[0])
+                    .join("")}
+                </span>
+                <h3 className="mt-4 text-xl font-semibold text-stone-900">
+                  {activeSubject.teacher}
+                </h3>
+                <p className="mt-1 text-sm font-semibold text-school-red">
+                  Subject Teacher
+                </p>
+                {activeSubject.teacherEmail && (
+                  <p className="mt-2 text-sm text-stone-600">{activeSubject.teacherEmail}</p>
+                )}
+                <p className="mt-3 max-w-md text-sm leading-6 text-stone-600">
+                  {activeSubject.teacherOfficeHours
+                    ? `Consultation hours: ${activeSubject.teacherOfficeHours}`
+                    : "Ask your teacher about consultation hours during class."}
+                </p>
+                {activeSubject.teacherBio && (
+                  <p className="mt-2 max-w-md text-sm leading-6 text-stone-500">{activeSubject.teacherBio}</p>
+                )}
+                {activeSubject.teacherId && (
+                  <button type="button" onClick={() => onNavigate?.("Messages")} className="mt-4 rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark">
+                    Message your teacher
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </main>
+
+        <aside className="space-y-4">
+          <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
+              Progress
+            </p>
+            <div className="mt-4 flex items-center gap-4">
+              <div
+                className="grid h-20 w-20 shrink-0 place-items-center rounded-full"
+                style={{
+                  background: `conic-gradient(#d9aa36 ${activeSubject.progress}%, #e7e5e4 0)`,
+                }}
+              >
+                <div className="grid h-14 w-14 place-items-center rounded-full bg-white text-sm font-black text-school-red">
+                  {activeSubject.progress}%
+                </div>
+              </div>
+              <div>
+                <p className="font-semibold text-stone-900">
+                  {assignments.filter((item) => item.status === "Missing").length ? "Needs attention" : "On track"}
+                </p>
+                <p className="mt-1 text-sm text-stone-500">
+                  Share of assignments submitted or graded.
+                </p>
+              </div>
+            </div>
+          </article>
+
+          <article className="rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
+            <div className="flex items-center gap-2 text-school-red">
+              <Megaphone className="h-5 w-5" />
+              <p className="text-xs font-semibold uppercase tracking-wider">
+                Announcement
+              </p>
+            </div>
+            {courseAnnouncements[0] ? (
+              <>
+                <h3 className="mt-3 font-semibold text-stone-900">
+                  {courseAnnouncements[0].title}
+                </h3>
+                <p className="mt-2 text-sm leading-6 text-stone-600">
+                  {courseAnnouncements[0].message}
+                </p>
+                <p className="mt-3 text-xs font-semibold text-stone-400">
+                  Posted by {courseAnnouncements[0].author} • {formatRelativeTime(courseAnnouncements[0].createdAt, currentTime.getTime())}
+                </p>
+              </>
+            ) : (
+              <p className="mt-3 text-sm text-stone-500">No announcements for this class yet.</p>
+            )}
+          </article>
+
+          <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
+              Course details
+            </p>
+            <dl className="mt-3 space-y-3 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-stone-500">Schedule</dt>
+                <dd className="font-bold text-stone-800">
+                  {activeSubject.fullSchedule || activeSubject.schedule}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-stone-500">Class</dt>
+                <dd className="font-bold text-stone-800">{activeSubject.section}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-stone-500">Enrolled</dt>
+                <dd className="font-bold text-stone-800">
+                  {activeSubject.enrolledAt
+                    ? new Date(activeSubject.enrolledAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                    : "—"}
+                </dd>
+              </div>
+            </dl>
+          </article>
+        </aside>
+      </section>
+      <ConfirmDialog
+        open={confirmingSubmission}
+        title="Submit this assignment for grading?"
+        message={`You are submitting “${selectedAssignment?.title ?? "this assignment"}” with ${attachmentName || "the selected attachment"}. Review the file before continuing.`}
+        confirmLabel="Submit for grading"
+        processingLabel="Submitting..."
+        variant="warning"
+        onCancel={() => setConfirmingSubmission(false)}
+        onConfirm={submitForGrading}
+      />
+      <ConfirmDialog
+        open={Boolean(pendingAssignment)}
+        title="Discard Unsaved Changes?"
+        message="You have unsaved changes. If you open another assignment, your changes will be lost."
+        confirmLabel="Discard Changes"
+        cancelLabel="Stay on Page"
+        variant="warning"
+        onCancel={() => setPendingAssignment(null)}
+        onConfirm={() => {
+          const assignment = pendingAssignment;
+          setPendingAssignment(null);
+          loadAssignment(assignment);
+        }}
+      />
+    </div>
+  );
+}
+
+export default CourseWorkspace;

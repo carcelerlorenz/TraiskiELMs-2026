@@ -1,0 +1,80 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { apiErrorMessage } from "../utils/adminApi";
+import {
+  buildStudentData,
+  emptyStudentOverview,
+  studentRequests,
+} from "../utils/studentApi";
+
+// Errors thrown before a request is sent (e.g. a file that is too large)
+// already carry a message meant for the student.
+const errorMessage = (error, fallback) =>
+  error?.isAxiosError ? apiErrorMessage(error, fallback) : error?.message || fallback;
+
+const blank = { key: null, overview: emptyStudentOverview, error: "" };
+
+// Loads the signed-in student's subjects from the backend. `sessionKey`
+// identifies the sign-in (null when no student is signed in). Actions write
+// through the API and then reload; they throw an Error ready to show.
+export default function useStudentStore(sessionKey) {
+  const [state, setState] = useState(blank);
+  const current = state.key === sessionKey ? state : { ...blank, key: sessionKey };
+  const loading = Boolean(sessionKey) && state.key !== sessionKey;
+
+  const load = useCallback(
+    () =>
+      studentRequests.overview().then(
+        (overview) => setState({ key: sessionKey, overview, error: "" }),
+        (error) =>
+          setState((previous) => ({
+            ...(previous.key === sessionKey ? previous : blank),
+            key: sessionKey,
+            error: apiErrorMessage(error, "Your subjects could not be loaded."),
+          })),
+      ),
+    [sessionKey],
+  );
+
+  useEffect(() => {
+    if (!sessionKey) return;
+    studentRequests.overview().then(
+      (overview) => setState({ key: sessionKey, overview, error: "" }),
+      (error) => setState({ ...blank, key: sessionKey, error: apiErrorMessage(error, "Your subjects could not be loaded.") }),
+    );
+  }, [sessionKey]);
+
+  const data = useMemo(() => buildStudentData(current.overview), [current.overview]);
+
+  const actions = useMemo(() => {
+    const run = async (request, fallback) => {
+      try {
+        await request();
+      } catch (error) {
+        throw new Error(errorMessage(error, fallback), { cause: error });
+      }
+      await load();
+    };
+
+    return {
+      saveDraft: (assignmentId, file, text) =>
+        run(() => studentRequests.saveSubmission(assignmentId, { action: "draft", file, text }), "Could not save your draft."),
+      submitAssignment: (assignmentId, file, text) =>
+        run(() => studentRequests.saveSubmission(assignmentId, { action: "submit", file, text }), "Could not submit your work."),
+      saveAvatar: (avatar) => run(() => studentRequests.saveAvatar(avatar), "Could not save your photo."),
+      submitConcern: async (concern) => {
+        try {
+          await studentRequests.submitConcern(concern);
+        } catch (error) {
+          throw new Error(errorMessage(error, "Could not send your concern."), { cause: error });
+        }
+      },
+    };
+  }, [load]);
+
+  return {
+    ...data,
+    status: { loading, error: current.error },
+    reload: load,
+    actions,
+  };
+}

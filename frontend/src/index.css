@@ -1,0 +1,664 @@
+@import url("https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&display=swap");
+@import "tailwindcss";
+
+:where(button, a, [tabindex]):focus-visible {
+  outline: 3px solid #d8a928;
+  outline-offset: 2px;
+}
+
+@theme {
+  --color-school-red: #861f2d;
+  --color-school-red-dark: #651622;
+  --color-school-gold: #d9aa36;
+  --font-sans: "Source Sans 3", "Segoe UI", Arial, sans-serif;
+  --font-weight-extrabold: 700;
+  --font-weight-black: 700;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    min-width: 320px;
+    font-family: var(--font-sans);
+    font-weight: 400;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(
+        circle at 15% 10%,
+        rgba(134, 31, 45, 0.07),
+        transparent 28%
+      ),
+      radial-gradient(
+        circle at 85% 80%,
+        rgba(217, 170, 54, 0.09),
+        transparent 30%
+      ),
+      #f5f1eb;
+  }
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+}
+
+@layer utilities {
+  .font-black.uppercase {
+    font-weight: 600;
+  }
+
+  .login-viewport {
+    display: flex;
+    justify-content: center;
+    overflow-x: hidden;
+  }
+
+  @media (min-width: 3200px) {
+    .login-layout {
+      max-width: 3840px;
+      box-shadow: 0 0 80px rgb(68 51 45 / 0.12);
+    }
+
+    .login-photo-content {
+      padding: clamp(5rem, 2.5vw, 8rem);
+    }
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  .dark body,
+  .dark .bg-\[\#f5f0e9\] {
+    background: #1a1615 !important;
+  }
+
+  .dark .bg-\[\#fffaf2\] {
+    background-color: #211c1b !important;
+  }
+
+  .dark .bg-white {
+    background-color: #292321 !important;
+  }
+
+  .dark .bg-stone-50 {
+    background-color: #302927 !important;
+  }
+
+  .dark .bg-stone-100 {
+    background-color: #3a312f !important;
+  }
+
+  .dark .bg-stone-200,
+  .dark .bg-stone-300 {
+    background-color: #514542 !important;
+  }
+
+  .dark .bg-red-50 {
+    background-color: #48242a !important;
+  }
+
+  .dark .bg-amber-50,
+  .dark .bg-amber-100 {
+    background-color: #45351d !important;
+  }
+
+  .dark .bg-emerald-50 {
+    background-color: #132a22 !important;
+  }
+
+  .dark .bg-violet-50 {
+    background-color: #251d35 !important;
+  }
+
+  .dark .from-red-50 {
+    --tw-gradient-from: #48242a !important;
+  }
+
+  .dark .from-amber-50 {
+    --tw-gradient-from: #45351d !important;
+  }
+
+  .dark .to-amber-50,
+  .dark .to-white {
+    --tw-gradient-to: #292321 !important;
+  }
+
+  .dark .bg-white\/75 {
+    background-color: rgb(33 28 27 / 0.86) !important;
+  }
+
+  .dark .bg-white\/90 {
+    background-color: rgb(41 35 33 / 0.94) !important;
+  }
+
+  .dark .bg-stone-50\/60,
+  .dark .bg-stone-50\/70 {
+    background-color: rgb(48 41 39 / 0.88) !important;
+  }
+
+  .dark .bg-amber-50\/60,
+  .dark .bg-amber-50\/70,
+  .dark .bg-amber-50\/80 {
+    background-color: rgb(69 53 29 / 0.78) !important;
+  }
+
+  .dark .bg-red-50\/70,
+  .dark .bg-red-50\/80 {
+    background-color: rgb(72 36 42 / 0.82) !important;
+  }
+
+  .dark .text-stone-900,
+  .dark .text-stone-800 {
+    color: #fffaf5 !important;
+  }
+
+  .dark .text-stone-700,
+  .dark .text-stone-600 {
+    color: #ded5d1 !important;
+  }
+
+  .dark .text-stone-500,
+  .dark .text-stone-400 {
+    color: #b3a6a1 !important;
+  }
+
+  .dark .text-school-red {
+    color: #f0a0ab !important;
+  }
+
+  .dark .text-red-700,
+  .dark .text-red-600 {
+    color: #f5a5af !important;
+  }
+
+  .dark .border-stone-100,
+  .dark .border-stone-200,
+  .dark .border-stone-300 {
+    border-color: #514542 !important;
+  }
+
+  .dark .border-amber-200 {
+    border-color: #8a6727 !important;
+  }
+
+  .dark .hover\:bg-amber-50:hover,
+  .dark .hover\:bg-amber-50\/60:hover,
+  .dark .hover\:bg-amber-100:hover,
+  .dark .focus\:bg-amber-50:focus {
+    background-color: #4a3821 !important;
+    color: #fff7e6 !important;
+  }
+
+  .dark .hover\:bg-red-50:hover {
+    background-color: #542931 !important;
+    color: #ffd9de !important;
+  }
+
+  .dark .hover\:bg-stone-50:hover,
+  .dark .hover\:bg-stone-100:hover {
+    background-color: #443a37 !important;
+    color: #fffaf5 !important;
+  }
+
+  .dark .hover\:bg-white:hover {
+    background-color: #3a312f !important;
+    color: #fffaf5 !important;
+  }
+
+  .dark .hover\:text-school-red:hover,
+  .dark .group:hover .group-hover\:text-school-red {
+    color: #ffc1c9 !important;
+  }
+
+  .dark .disabled\:hover\:bg-transparent:disabled:hover {
+    background-color: transparent !important;
+  }
+
+  .dark .login-screen .text-school-red {
+    color: #861f2d !important;
+  }
+
+  .dark .login-screen .hover\:text-school-red:hover {
+    color: #651622 !important;
+  }
+
+  .dark .login-screen .hover\:bg-red-50:hover {
+    background-color: #fff1f2 !important;
+    color: #861f2d !important;
+  }
+
+  .dark .login-screen input,
+  .dark .login-screen textarea,
+  .dark .login-screen select {
+    color: #292524 !important;
+  }
+
+  .dark .login-screen input::placeholder,
+  .dark .login-screen textarea::placeholder {
+    color: #a8a29e !important;
+  }
+
+  .dark input,
+  .dark textarea,
+  .dark select {
+    color: #f5f5f4;
+  }
+
+  .dark select {
+    color-scheme: dark;
+  }
+
+  .dark select option,
+  .dark select optgroup {
+    background-color: #292321;
+    color: #fffaf5;
+  }
+
+  .dark select option:checked {
+    background-color: #861f2d;
+    color: #ffffff;
+  }
+
+  .dark input::placeholder,
+  .dark textarea::placeholder {
+    color: #a99d98;
+    opacity: 1;
+  }
+
+  .dark .disabled\:bg-stone-300:disabled {
+    background-color: #514542 !important;
+    color: #b3a6a1 !important;
+  }
+
+  .dark .shadow-sm,
+  .dark .shadow-md,
+  .dark .shadow-lg,
+  .dark .shadow-xl,
+  .dark .shadow-2xl {
+    --tw-shadow-color: rgb(0 0 0 / 0.45);
+  }
+}
+
+/* Keep the portal framed as one unit when the browser is zoomed out. */
+.portal-main-shell,
+.portal-header-shell {
+  width: min(100%, 3200px);
+  margin-inline: auto;
+}
+
+.portal-header-shell {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.portal-sidebar-shell {
+  left: max(0px, calc((100vw - 3200px) / 2));
+}
+
+@media (max-width: 3200px) {
+  .portal-header-shell {
+    right: 0;
+    left: 0;
+    width: 100%;
+    transform: none;
+  }
+}
+
+/* At roughly 110% zoom and above, keep the sidebar navigation inside its own
+   available space. The scrollbar stays hidden while wheel/touch scrolling
+   remains available. */
+@media (max-width: 1800px) {
+  .portal-sidebar-nav {
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    scroll-padding-block: 0.5rem;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .portal-sidebar-nav::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Compact the vertical rhythm when zoom reduces the usable screen height. */
+@media (max-height: 900px) {
+  .portal-sidebar-nav {
+    padding-top: 0.25rem;
+    padding-bottom: 0.5rem;
+  }
+
+  .portal-sidebar-nav > div > button,
+  .portal-sidebar-footer > button {
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+  }
+
+  .portal-sidebar-footer {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+}
+
+@media (min-width: 1024px) and (max-height: 900px) {
+  .portal-sidebar-brand {
+    padding-top: 0.5rem;
+    padding-bottom: 0.375rem;
+  }
+
+  .portal-sidebar-logo {
+    width: 8rem;
+    height: 8rem;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1800px) and (max-height: 900px) {
+  .portal-sidebar-logo {
+    width: 6.5rem;
+    height: 6.5rem;
+  }
+
+  .portal-sidebar-nav > div > button,
+  .portal-sidebar-footer > button {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+}
+
+/* At strong zoom, scroll the complete drawer so branding, navigation, help,
+   and logout remain reachable even at 500% browser zoom. */
+@media (max-width: 1023px) and (max-height: 900px) {
+  .portal-sidebar-shell {
+    display: block;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .portal-sidebar-shell::-webkit-scrollbar {
+    display: none;
+  }
+
+  .portal-sidebar-nav {
+    min-height: auto;
+    overflow: visible !important;
+  }
+
+  .portal-sidebar-footer {
+    margin-top: 0.25rem;
+  }
+}
+
+/* Header menus must remain usable when browser zoom leaves only a small CSS
+   viewport. Keep them compact and give their content an internal scroll area. */
+@media (max-width: 1023px), (max-height: 700px) {
+  .portal-notification-popover {
+    width: min(20rem, calc(100vw - 1rem));
+    max-height: calc(100dvh - 4rem);
+  }
+
+  .portal-notification-header {
+    padding: 0.625rem 0.75rem;
+  }
+
+  .portal-notification-list {
+    max-height: max(1.5rem, calc(100dvh - 10.5rem));
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .portal-notification-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .portal-notification-item {
+    gap: 0.5rem;
+    padding: 0.625rem 2.5rem 0.625rem 0.75rem;
+  }
+
+  .portal-notification-footer {
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+  }
+
+  .portal-profile-popover {
+    width: min(17rem, calc(100vw - 1rem));
+    max-height: calc(100dvh - 4rem);
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .portal-profile-popover::-webkit-scrollbar {
+    display: none;
+  }
+
+  .portal-profile-summary {
+    padding: 0.75rem;
+  }
+
+  .portal-profile-actions,
+  .portal-profile-footer {
+    padding: 0.375rem;
+  }
+
+  .portal-profile-actions button,
+  .portal-profile-footer button {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+}
+
+/* Extreme browser zoom leaves a very short viewport. Turn notifications into
+   a compact sheet instead of squeezing a desktop dropdown into that space. */
+@media (max-width: 768px) and (max-height: 500px) {
+  .portal-notification-popover {
+    position: fixed;
+    inset: 3.75rem 0.25rem 0.25rem;
+    display: flex;
+    width: auto;
+    max-height: none;
+    flex-direction: column;
+    border-radius: 0.75rem;
+  }
+
+  .portal-notification-header {
+    flex: none;
+    padding: 0.375rem 0.5rem;
+  }
+
+  .portal-notification-header h2 {
+    font-size: 0.875rem;
+  }
+
+  .portal-notification-subtitle {
+    display: none;
+  }
+
+  .portal-notification-header button {
+    padding: 0.25rem 0.375rem;
+    font-size: 0.6875rem;
+  }
+
+  .portal-notification-list {
+    min-height: 0;
+    max-height: none;
+    flex: 1;
+  }
+
+  .portal-notification-item {
+    padding: 0.5rem 2rem 0.5rem 0.625rem;
+  }
+
+  .portal-notification-item > span:first-child {
+    width: 0.375rem;
+    height: 0.375rem;
+  }
+
+  .portal-notification-item button {
+    top: 0.375rem;
+    right: 0.375rem;
+  }
+
+  .portal-notification-footer {
+    flex: none;
+    padding-top: 0.375rem;
+    padding-bottom: 0.375rem;
+    font-size: 0.75rem;
+  }
+}
+
+/* Keep the notification badge optically aligned with the avatar once the
+   account name is hidden in the compact header. */
+@media (max-width: 1200px) {
+  .portal-header-icon-button > span {
+    top: -0.125rem;
+    right: -0.125rem;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    padding-inline: 0.25rem;
+    font-size: 0.6875rem;
+    box-shadow: 0 0 0 1px #fff;
+  }
+}
+
+/* Keep the base page readable at 400%–500% without letting the header and
+   welcome banner consume the entire tiny effective viewport. */
+@media (max-width: 600px) and (max-height: 320px) {
+  .portal-header-shell {
+    height: 2.5rem;
+    border-bottom-width: 2px;
+    padding-inline: 0.375rem;
+  }
+
+  .portal-main-shell {
+    padding-top: 2.5rem !important;
+  }
+
+  .portal-sidebar-shell {
+    top: 2.5rem;
+  }
+
+  .portal-notification-popover {
+    inset: 2.75rem 0.25rem 0.25rem;
+  }
+
+  .portal-profile-popover {
+    top: 2rem;
+  }
+
+  .portal-header-left,
+  .portal-header-right {
+    gap: 0.25rem;
+  }
+
+  .portal-mobile-menu-button,
+  .portal-header-icon-button,
+  .portal-header-avatar {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .portal-mobile-menu-button {
+    font-size: 0.875rem;
+  }
+
+  .portal-header-icon-button svg {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .portal-header-icon-button > span {
+    top: -0.25rem;
+    right: -0.25rem;
+    min-width: 1.125rem;
+    height: 1.125rem;
+    padding-inline: 0.25rem;
+    font-size: 0.625rem;
+    border-width: 1px;
+  }
+
+  .portal-header-avatar {
+    border-width: 1px;
+    font-size: 0.625rem;
+  }
+
+  .portal-compact-title {
+    max-width: 9rem;
+    font-size: 0.75rem;
+  }
+
+  .student-dashboard {
+    gap: 0.625rem;
+  }
+
+  .student-dashboard > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 0.625rem;
+  }
+
+  .student-welcome-banner {
+    border-radius: 0.75rem;
+  }
+
+  .student-welcome-decoration,
+  .student-welcome-label,
+  .student-welcome-date {
+    display: none;
+  }
+
+  .student-welcome-content {
+    gap: 0.5rem;
+    padding: 0.75rem;
+  }
+
+  .student-welcome-title {
+    font-size: 1.25rem;
+    line-height: 1.35;
+  }
+
+  .student-welcome-copy {
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .student-welcome-banner > div:last-child {
+    height: 0.1875rem;
+  }
+}
+
+/* Phone and tablet safeguards shared by both portals. Page-level grids still
+   control their own content, while these rules prevent form controls and
+   dialogs from creating viewport-wide overflow. */
+@media (max-width: 639px) {
+  body {
+    overflow-x: hidden;
+  }
+
+  .portal-main-shell input,
+  .portal-main-shell select,
+  .portal-main-shell textarea {
+    max-width: 100%;
+  }
+
+  [role="dialog"] {
+    padding: 0.5rem !important;
+  }
+
+  [role="dialog"] > section,
+  [role="dialog"] > div {
+    max-height: calc(100dvh - 1rem);
+    overflow-y: auto;
+  }
+}

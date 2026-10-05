@@ -1,0 +1,906 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { School } from "lucide-react";
+import API, { sessionEndedEvent } from "./utils/api";
+import CalendarPage from "./pages/student/CalendarPage";
+import CourseWorkspace from "./pages/student/CourseWorkspace";
+import Dashboard from "./pages/student/Dashboard";
+import Header from "./components/Header";
+import HelpSupportPage from "./pages/student/HelpSupportPage";
+import LoginPage from "./components/LoginPage";
+import ChangePasswordPage from "./components/ChangePasswordPage";
+import MessagesPage from "./pages/student/MessagesPage";
+import PeerLearningPage from "./pages/student/PeerLearningPage";
+import StudentProfile from "./pages/student/StudentProfile";
+import Sidebar from "./components/Sidebar";
+import TeacherDashboard from "./pages/teacher/Dashboard";
+import TeacherClasses from "./pages/teacher/Classes";
+import TeacherClassWorkspace from "./pages/teacher/ClassWorkspace";
+import TeacherCalendar from "./pages/teacher/Calendar";
+import TeacherModules from "./pages/teacher/Modules";
+import TeacherStudents from "./pages/teacher/Students";
+import TeacherHelpSupport from "./pages/teacher/HelpSupport";
+import TeacherProfile from "./pages/teacher/TeacherProfile";
+import TeacherGradebook from "./pages/teacher/Gradebook";
+import TeacherMastery from "./pages/teacher/Mastery";
+import NotificationsPage from "./pages/shared/NotificationsPage";
+import LegalInformationPage from "./pages/shared/LegalInformationPage";
+import PortalLoadingScreen from "./components/PortalLoadingScreen";
+import AdminShell from "./pages/admin/AdminShell";
+import NotFoundPage from "./pages/shared/NotFoundPage";
+import { ConfirmDialog, EmptyState, FeedbackBanner } from "./components/UIFeedback";
+import { TeacherDataContext } from "./contexts/teacherData";
+import { StudentDataContext } from "./contexts/studentData";
+import useStudentStore from "./hooks/useStudentStore";
+import usePortalActivity from "./hooks/usePortalActivity";
+import useTeacherStore from "./hooks/useTeacherStore";
+import { UnsavedChangesContext } from "./contexts/unsavedChanges";
+
+const legalPageNames = new Set([
+  "Privacy Notice",
+  "Terms of Use",
+  "Community Guidelines",
+]);
+
+const rolePages = {
+  student: new Set([
+    "Dashboard",
+    "Modules",
+    "Calendar",
+    "Messages",
+    "Peer Learning",
+    "Profile",
+    "Help & Support",
+    "Notifications",
+  ]),
+  teacher: new Set([
+    "Dashboard",
+    "Classes",
+    "Class Workspace",
+    "Modules",
+    "Calendar",
+    "Assignments",
+    "Gradebook",
+    "Mastery",
+    "Students",
+    "Messages",
+    "Peer Learning",
+    "Profile",
+    "Help & Support",
+    "Notifications",
+  ]),
+  admin: new Set([
+    "Dashboard",
+    "User Management",
+    "Classes & Subjects",
+    "Content Monitoring",
+    "Announcements",
+    "Peer Moderation",
+    "Help & Support",
+    "Reports & Logs",
+    "Notifications",
+  ]),
+};
+
+const teacherClassPages = new Set([
+  "Classes",
+  "Class Workspace",
+  "Modules",
+  "Calendar",
+  "Students",
+  "Gradebook",
+  "Mastery",
+]);
+
+// "Remember me": a sign-in without it ends when the browser is closed. A
+// cookie with no expiry date lives exactly that long, and every tab shares it.
+const rememberKey = "traiski-remember";
+const sessionCookie = "traiski_session=1";
+
+function saveSignIn(token, user, remember) {
+  localStorage.setItem("token", token);
+  localStorage.setItem("user", JSON.stringify(user));
+  localStorage.setItem(rememberKey, remember ? "1" : "0");
+  document.cookie = `${sessionCookie}; path=/; SameSite=Lax`;
+}
+
+function clearSavedSignIn() {
+  localStorage.removeItem("token");
+  localStorage.removeItem("user");
+  localStorage.removeItem(rememberKey);
+}
+
+// The sign-in this browser saved at login (token + user), so a refresh or a
+// new tab stays signed in. Null when there is none.
+function readSavedSignIn() {
+  try {
+    const token = localStorage.getItem("token");
+    const user = JSON.parse(localStorage.getItem("user") ?? "null");
+    if (!token || !user?.role) return null;
+    // Not remembered and the browser was closed since: sign-in has ended.
+    if (localStorage.getItem(rememberKey) === "0" && !document.cookie.split("; ").includes(sessionCookie)) {
+      clearSavedSignIn();
+      return null;
+    }
+    return {
+      id: user.user_id ?? user.id,
+      account: user.username || user.email,
+      role: user.role.toLowerCase(),
+      mustChangePassword: Boolean(user.mustChangePassword),
+    };
+  } catch {
+    return null;
+  }
+}
+
+// The portal page this tab showed before a refresh (kept in its history entry).
+function readSavedPortalView(signIn) {
+  const view = window.history.state;
+  if (!signIn || signIn.mustChangePassword) return null;
+  if (!view?.traiski || view.view !== "portal" || view.role !== signIn.role) return null;
+  if (!rolePages[signIn.role]?.has(view.page) && !legalPageNames.has(view.page)) return null;
+  return view;
+}
+
+function App() {
+  const [savedSignIn] = useState(readSavedSignIn);
+  const [savedView] = useState(() => readSavedPortalView(savedSignIn));
+  const [isAuthenticated, setIsAuthenticated] = useState(
+    Boolean(savedSignIn && !savedSignIn.mustChangePassword),
+  );
+  const [userRole, setUserRole] = useState(savedSignIn?.role ?? "student");
+  const [activePage, setActivePage] = useState(
+    savedView?.page === "Class Workspace" ? "Classes" : savedView?.page ?? "Dashboard",
+  );
+  const [publicLegalPage, setPublicLegalPage] = useState(null);
+  const [pendingPasswordAccount, setPendingPasswordAccount] = useState(
+    savedSignIn?.mustChangePassword ? savedSignIn : null,
+  );
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [selectedDate, setSelectedDate] = useState(
+    savedView?.page === "Calendar" ? savedView.selectedDate ?? null : null,
+  );
+  const [selectedSubject, setSelectedSubject] = useState(null);
+  const [selectedCourseTab, setSelectedCourseTab] = useState(
+    savedView?.page === "Modules" ? savedView.courseTab ?? "Modules" : "Modules",
+  );
+  // A class or course page restored after a refresh opens once its data has loaded.
+  const [pendingRestore, setPendingRestore] = useState(
+    savedView?.page === "Class Workspace" || savedView?.subjectCode ? savedView : null,
+  );
+  const [selectedTeacherClass, setSelectedTeacherClass] = useState(null);
+  const [selectedTeacherClassTab, setSelectedTeacherClassTab] =
+    useState("Overview");
+  const [selectedTeacherAssignmentId, setSelectedTeacherAssignmentId] =
+    useState(null);
+  const [loadingMessage, setLoadingMessage] = useState(null);
+  const [dirtySources, setDirtySources] = useState({});
+  const [pendingNavigation, setPendingNavigation] = useState(null);
+  const loadingTimerRef = useRef(null);
+  const hasUnsavedChanges = Object.values(dirtySources).some(Boolean);
+  const hasUnsavedChangesRef = useRef(hasUnsavedChanges);
+  const [darkMode, setDarkMode] = useState(
+    () => localStorage.getItem("traiski-theme") === "dark",
+  );
+  // Identifies each sign-in so the portal stores reload for every new session.
+  const [signIn, setSignIn] = useState(
+    savedSignIn ? { accountId: savedSignIn.id, count: 1 } : null,
+  );
+  const sessionKey =
+    isAuthenticated && signIn ? `${signIn.accountId}:${signIn.count}` : null;
+  const teacherStore = useTeacherStore(userRole === "teacher" ? sessionKey : null);
+  const { findSection, teacherSubjects } = teacherStore;
+  const studentStore = useStudentStore(userRole === "student" ? sessionKey : null);
+  const { findSubject } = studentStore;
+  const { notifications, setNotifications, unreadMessages, refreshActivity } =
+    usePortalActivity(sessionKey, { withMessages: userRole !== "admin" });
+
+  if (pendingRestore) {
+    if (pendingRestore.page === "Class Workspace") {
+      const classContext = findSection(
+        pendingRestore.teacherSubjectId,
+        pendingRestore.teacherSectionId,
+      );
+      if (classContext) {
+        setPendingRestore(null);
+        setSelectedTeacherClass(classContext);
+        setSelectedTeacherClassTab(pendingRestore.teacherClassTab ?? "Overview");
+        setSelectedTeacherAssignmentId(pendingRestore.teacherAssignmentId ?? null);
+        setActivePage("Class Workspace");
+      }
+    } else {
+      const subject = findSubject(pendingRestore.subjectCode);
+      if (subject) {
+        setPendingRestore(null);
+        setSelectedSubject(subject);
+      }
+    }
+  }
+
+  // Signs this tab out without touching the browser's history (the saved
+  // sign-in was rejected, or another tab signed out).
+  const endSession = useCallback(() => {
+    clearSavedSignIn();
+    setPendingRestore(null);
+    setPendingPasswordAccount(null);
+    setSidebarOpen(false);
+    setIsAuthenticated(false);
+    window.history.replaceState(
+      { traiski: true, view: "login", page: null, role: null },
+      "",
+    );
+  }, []);
+
+  // A saved sign-in may have expired (tokens last a day): check it once.
+  useEffect(() => {
+    if (!savedSignIn) return;
+    API.get("/auth/me").catch((error) => {
+      const status = error.response?.status;
+      if (status === 401 || status === 403) endSession();
+    });
+  }, [savedSignIn, endSession]);
+
+  // Every tab shares one sign-in: follow another tab that signs out, or
+  // signs in (possibly as someone else).
+  useEffect(() => {
+    const followOtherTab = (event) => {
+      if (event.key !== "token" && event.key !== null) return;
+      if (!localStorage.getItem("token")) endSession();
+      else if (event.newValue !== event.oldValue) window.location.reload();
+    };
+    window.addEventListener("storage", followOtherTab);
+    window.addEventListener(sessionEndedEvent, endSession);
+    return () => {
+      window.removeEventListener("storage", followOtherTab);
+      window.removeEventListener(sessionEndedEvent, endSession);
+    };
+  }, [endSession]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", darkMode);
+    localStorage.setItem("traiski-theme", darkMode ? "dark" : "light");
+  }, [darkMode]);
+
+  useEffect(() => {
+    hasUnsavedChangesRef.current = hasUnsavedChanges;
+  }, [hasUnsavedChanges]);
+
+  useEffect(() => {
+    const pageTitle = isAuthenticated && activePage !== "Dashboard"
+      ? `${activePage} | SRTVHS LMS`
+      : "SRTVHS Learning Management System";
+    document.title = pageTitle;
+  }, [activePage, isAuthenticated]);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return undefined;
+    const warnBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+  }, [hasUnsavedChanges]);
+
+  const registerUnsavedChange = useCallback((sourceId, isDirty) => {
+    setDirtySources((current) => {
+      if (isDirty) return current[sourceId] ? current : { ...current, [sourceId]: true };
+      if (!current[sourceId]) return current;
+      const next = { ...current };
+      delete next[sourceId];
+      return next;
+    });
+  }, []);
+
+  const requestNavigation = (navigate) => {
+    if (hasUnsavedChangesRef.current) {
+      setPendingNavigation(() => navigate);
+      return;
+    }
+    navigate();
+  };
+
+  useEffect(
+    () => () => {
+      if (loadingTimerRef.current) window.clearTimeout(loadingTimerRef.current);
+    },
+    [],
+  );
+
+  const showPortalLoading = (message = "Getting things ready") => {
+    if (loadingTimerRef.current) window.clearTimeout(loadingTimerRef.current);
+    setLoadingMessage(message);
+    loadingTimerRef.current = window.setTimeout(() => {
+      setLoadingMessage(null);
+      loadingTimerRef.current = null;
+    }, 550);
+  };
+
+  useEffect(() => {
+    if (!window.history.state?.traiski) {
+      window.history.replaceState(
+        {
+          traiski: true,
+          view: isAuthenticated ? "portal" : "login",
+          page: isAuthenticated ? "Dashboard" : null,
+          role: isAuthenticated ? userRole : null,
+        },
+        "",
+      );
+    }
+
+    const restoreHistory = (event) => {
+      const destination = event.state;
+      if (!destination?.traiski) return;
+
+      if (hasUnsavedChangesRef.current) {
+        window.history.forward();
+        setPendingNavigation(() => () => window.history.back());
+        return;
+      }
+
+      setSidebarOpen(false);
+
+      if (destination.view === "login") {
+        setPublicLegalPage(null);
+        setPendingPasswordAccount(null);
+        setIsAuthenticated(false);
+        return;
+      }
+
+      if (destination.view === "public-legal") {
+        if (isAuthenticated) {
+          setActivePage(destination.page);
+        } else {
+          setPublicLegalPage(destination.page);
+        }
+        return;
+      }
+
+      if (destination.view !== "portal") return;
+
+      if (!isAuthenticated) {
+        setPublicLegalPage(null);
+        window.history.replaceState(
+          { traiski: true, view: "login", page: null, role: null },
+          "",
+        );
+        return;
+      }
+
+      if (destination.role && destination.role !== userRole) {
+        setActivePage("Dashboard");
+        return;
+      }
+
+      let restoredPage = destination.page ?? "Dashboard";
+
+      if (destination.subjectCode) {
+        const subject = findSubject(destination.subjectCode);
+        if (subject) setSelectedSubject(subject);
+        setSelectedCourseTab(destination.courseTab ?? "Modules");
+      }
+
+      if (restoredPage === "Calendar") {
+        setSelectedDate(destination.selectedDate ?? null);
+      }
+
+      if (restoredPage === "Class Workspace") {
+        const classContext = findSection(
+          destination.teacherSubjectId,
+          destination.teacherSectionId,
+        );
+
+        if (classContext) {
+          setSelectedTeacherClass(classContext);
+          setSelectedTeacherClassTab(destination.teacherClassTab ?? "Overview");
+          setSelectedTeacherAssignmentId(
+            destination.teacherAssignmentId ?? null,
+          );
+        } else {
+          restoredPage = "Classes";
+        }
+      }
+
+      setPublicLegalPage(null);
+      setActivePage(restoredPage);
+    };
+
+    window.addEventListener("popstate", restoreHistory);
+    return () => window.removeEventListener("popstate", restoreHistory);
+  }, [findSection, findSubject, isAuthenticated, userRole]);
+
+  const pushPortalHistory = (page, details = {}) => {
+    setPendingRestore(null);
+    window.history.pushState(
+      {
+        traiski: true,
+        view: "portal",
+        page,
+        role: userRole,
+        ...details,
+      },
+      "",
+    );
+  };
+
+  const openPublicLegalPage = (page) => {
+    window.history.pushState(
+      { traiski: true, view: "public-legal", page, role: null },
+      "",
+    );
+    setPublicLegalPage(page);
+  };
+
+  // Signs in through the backend; every account lives in the database.
+  const handleAuthenticate = async (identifier, password, remember = false) => {
+    try {
+      const response = await API.post("/auth/login", {
+        username: identifier.trim(),
+        password: password,
+      });
+
+      // Backend responds with { success, message, data: { user, token } }
+      const { token, user } = response.data?.data ?? {};
+
+      if (!token || !user) {
+        return {
+          ok: false,
+          field: "account",
+          message: "Unexpected response from the server. Please try again.",
+        };
+      }
+
+      saveSignIn(token, user, remember);
+
+      return {
+        ok: true,
+        account: {
+          id: user.user_id ?? user.id,
+          account: user.username || user.email || identifier,
+          role: user.role ? user.role.toLowerCase() : "student",
+          mustChangePassword: user.mustChangePassword || false,
+        },
+      };
+    } catch (error) {
+      // The backend answered (wrong password, inactive account, too many tries).
+      if (error.response) {
+        return {
+          ok: false,
+          field: error.response.status === 401 ? "password" : "account",
+          message:
+            error.response.data?.message ||
+            "Login failed. Please try again.",
+        };
+      }
+
+      // No answer at all: the server or the internet connection is down.
+      return {
+        ok: false,
+        field: "connection",
+        message:
+          "Cannot connect to TraiSki right now. Check your internet connection and try again in a moment.",
+      };
+    }
+  };
+
+  const saveRequiredPassword = async (newPassword) => {
+    if (!pendingPasswordAccount) return;
+    try {
+      const response = await API.post("/auth/change-password", { new_password: newPassword });
+      // Changing the password ends older sign-ins; continue with the new token.
+      const token = response.data?.data?.token;
+      if (token) localStorage.setItem("token", token);
+      const user = JSON.parse(localStorage.getItem("user") ?? "{}");
+      localStorage.setItem("user", JSON.stringify({ ...user, mustChangePassword: false }));
+    } catch (error) {
+      throw new Error(
+        error.response?.data?.message ||
+          "Cannot connect to TraiSki right now. Check your internet connection and try again.",
+        { cause: error },
+      );
+    }
+  };
+
+  const enterPortal = (role) => {
+    showPortalLoading(
+      role === "admin"
+        ? "Opening the Admin Portal"
+        : role === "teacher"
+          ? "Welcome back"
+          : "Welcome back",
+    );
+    setUserRole(role);
+    setPendingPasswordAccount(null);
+    setPublicLegalPage(null);
+    setActivePage("Dashboard");
+    setIsAuthenticated(true);
+    window.history.replaceState(
+      {
+        traiski: true,
+        view: "portal",
+        page: "Dashboard",
+        role,
+      },
+      "",
+    );
+  };
+
+  const handleSuccessfulLogin = (account) => {
+    setSignIn((current) => ({
+      accountId: account.id,
+      count: (current?.count ?? 0) + 1,
+    }));
+    if (account.mustChangePassword) {
+      setPendingPasswordAccount(account);
+      window.history.replaceState(
+        {
+          traiski: true,
+          view: "change-password",
+          page: null,
+          role: account.role,
+        },
+        "",
+      );
+      return;
+    }
+
+    enterPortal(account.role);
+  };
+
+  const goToPage = (page, subject, courseTab = "Modules") => requestNavigation(() => {
+    const firstSubject = teacherSubjects[0];
+    const classContext =
+      selectedTeacherClass ??
+      (firstSubject && { subject: firstSubject, section: firstSubject.sections[0] });
+    if (userRole === "teacher" && page === "Assignments" && !classContext) {
+      page = "Classes";
+    }
+    if (userRole === "teacher" && page === "Assignments") {
+      showPortalLoading(`Getting ${classContext.section.name} ready`);
+      setSelectedTeacherClass(classContext);
+      setSelectedTeacherClassTab("Assignments");
+      setSelectedTeacherAssignmentId(null);
+      setActivePage("Class Workspace");
+      setSidebarOpen(false);
+      pushPortalHistory("Class Workspace", {
+        teacherSubjectId: classContext.subject.id,
+        teacherSectionId: classContext.section.id,
+        teacherClassTab: "Assignments",
+        teacherAssignmentId: null,
+      });
+      return;
+    }
+
+    showPortalLoading(`Getting ${page} ready`);
+    if (page === "Calendar") setSelectedDate(null);
+    if (page === "Modules" && subject) {
+      setSelectedSubject(subject);
+      setSelectedCourseTab(courseTab);
+    }
+    setActivePage(page);
+    setSidebarOpen(false);
+    pushPortalHistory(page, {
+      subjectCode:
+        page === "Modules" ? (subject ?? selectedSubject)?.code : undefined,
+      courseTab: page === "Modules" ? courseTab : undefined,
+      selectedDate: page === "Calendar" ? null : undefined,
+    });
+  });
+
+  const openCalendar = (day) => requestNavigation(() => {
+    showPortalLoading("Getting your calendar ready");
+    setSelectedDate(day);
+    setActivePage("Calendar");
+    setSidebarOpen(false);
+    pushPortalHistory("Calendar", { selectedDate: day });
+  });
+
+  const openTeacherClass = (
+    subject,
+    section,
+    tab = "Overview",
+    assignmentId = null,
+  ) => requestNavigation(() => {
+    showPortalLoading(`Getting ${section.name} ready`);
+    setSelectedTeacherClass({ subject, section });
+    setSelectedTeacherClassTab(tab);
+    setSelectedTeacherAssignmentId(assignmentId);
+    setActivePage("Class Workspace");
+    setSidebarOpen(false);
+    pushPortalHistory("Class Workspace", {
+      teacherSubjectId: subject.id,
+      teacherSectionId: section.id,
+      teacherClassTab: tab,
+      teacherAssignmentId: assignmentId,
+    });
+  });
+
+  const openNotificationDestination = (notification) => {
+    if (notification.category === "Announcement") return;
+    if (userRole === "admin") {
+      goToPage(
+        notification.category === "Assignment" ||
+          notification.category === "Grade"
+          ? "Content Monitoring"
+          : notification.category === "Course"
+            ? "Classes & Subjects"
+            : notification.page === "Peer Learning"
+              ? "Peer Moderation"
+              : "Dashboard",
+      );
+      return;
+    }
+    if (userRole === "teacher") {
+      goToPage(
+        notification.category === "Assignment" ||
+          notification.category === "Grade"
+          ? "Assignments"
+          : notification.category === "Course"
+            ? "Modules"
+            : notification.page ?? "Dashboard",
+      );
+      return;
+    }
+    if (!notification.page) return;
+    const subject = findSubject(notification.courseCode);
+    if (notification.page === "Modules" && !subject) return;
+    goToPage(notification.page, subject, notification.courseTab);
+  };
+
+  const logOut = () => requestNavigation(() => {
+    // Ask the server to cancel this sign-in token too (best effort: the
+    // browser forgets it either way).
+    const token = localStorage.getItem("token");
+    if (token) {
+      API.post("/auth/logout", null, { headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    }
+    clearSavedSignIn();
+    setPendingRestore(null);
+    setActivePage("Dashboard");
+    setPublicLegalPage(null);
+    setPendingPasswordAccount(null);
+    setSidebarOpen(false);
+    setIsAuthenticated(false);
+    window.history.pushState(
+      { traiski: true, view: "login", page: null, role: null },
+      "",
+    );
+  });
+
+  const confirmDiscardAndNavigate = () => {
+    const navigate = pendingNavigation;
+    setPendingNavigation(null);
+    setDirtySources({});
+    hasUnsavedChangesRef.current = false;
+    window.setTimeout(() => navigate?.(), 0);
+  };
+
+  if (!isAuthenticated) {
+    if (pendingPasswordAccount) {
+      return (
+        <ChangePasswordPage
+          account={pendingPasswordAccount}
+          onPasswordChanged={saveRequiredPassword}
+          onContinue={() => enterPortal(pendingPasswordAccount.role)}
+        />
+      );
+    }
+
+    if (publicLegalPage) {
+      return (
+        <LegalInformationPage
+          documentKey={publicLegalPage}
+          onBack={() => window.history.back()}
+          publicAccess
+        />
+      );
+    }
+
+    return (
+      <LoginPage
+        onAuthenticate={handleAuthenticate}
+        onOpenLegal={openPublicLegalPage}
+        onLogin={handleSuccessfulLogin}
+      />
+    );
+  }
+
+  const isKnownPage =
+    legalPageNames.has(activePage) || rolePages[userRole]?.has(activePage);
+
+  return (
+    <UnsavedChangesContext.Provider value={registerUnsavedChange}>
+    <TeacherDataContext.Provider value={teacherStore}>
+    <StudentDataContext.Provider value={userRole === "student" ? studentStore : null}>
+    <div className="min-h-screen overflow-x-hidden bg-stone-100 text-stone-800">
+      {loadingMessage && <PortalLoadingScreen message={loadingMessage} />}
+      <Header
+        onMenuClick={() => setSidebarOpen(true)}
+        onNavigate={goToPage}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((current) => !current)}
+        onLogout={logOut}
+        role={userRole}
+        avatar={
+          userRole === "student"
+            ? studentStore.identity.avatar
+            : userRole === "teacher"
+              ? teacherStore.profile?.avatar ?? ""
+              : ""
+        }
+        identity={
+          userRole === "student" && studentStore.identity.name
+            ? {
+                name: studentStore.identity.name,
+                detail: studentStore.identity.section,
+              }
+            : userRole === "teacher" && teacherStore.profile
+            ? {
+                name: teacherStore.profile.name,
+                detail: teacherSubjects.length
+                  ? `Faculty • ${teacherSubjects.map((subject) => subject.name).join(", ")}`
+                  : "Faculty",
+              }
+            : undefined
+        }
+        onOpenNotification={openNotificationDestination}
+        notifications={notifications}
+        setNotifications={setNotifications}
+      />
+      <Sidebar
+        activePage={activePage}
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        onNavigate={goToPage}
+        onLogout={logOut}
+        role={userRole}
+      />
+      <main className="portal-main-shell min-h-screen min-w-0 bg-[#f5f0e9] pt-14 md:pt-16 lg:pl-64 lg:pt-20">
+        <div className="w-full min-w-0 px-3 py-4 sm:px-5 sm:py-5 lg:px-8 lg:py-7 2xl:px-10">
+          {userRole === "student" && studentStore.status.error && (
+            <FeedbackBanner type="error" className="mb-5">
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {studentStore.status.error}
+                <button type="button" onClick={studentStore.reload} className="font-semibold underline">
+                  Try again
+                </button>
+              </span>
+            </FeedbackBanner>
+          )}
+          {userRole === "teacher" && teacherStore.status.error && (
+            <FeedbackBanner type="error" className="mb-5">
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {teacherStore.status.error}
+                <button type="button" onClick={teacherStore.retry} className="font-semibold underline">
+                  Try again
+                </button>
+              </span>
+            </FeedbackBanner>
+          )}
+          {!isKnownPage ? (
+            <NotFoundPage onReturn={() => goToPage("Dashboard")} />
+          ) : userRole === "teacher" && teacherStore.status.loading ? (
+            <FeedbackBanner type="info">Loading your classes...</FeedbackBanner>
+          ) : userRole === "student" && studentStore.status.loading ? (
+            <FeedbackBanner type="info">Loading your subjects...</FeedbackBanner>
+          ) : userRole === "teacher" &&
+            teacherClassPages.has(activePage) &&
+            !teacherSubjects.length ? (
+            <div className="rounded-2xl border border-stone-200 bg-white shadow-sm">
+              <EmptyState
+                icon={School}
+                title="No classes assigned yet"
+                description="An administrator assigns classes in Classes & Subjects. Your classes will appear here once you are set as a class teacher."
+              />
+            </div>
+          ) : legalPageNames.has(activePage) ? (
+            <LegalInformationPage
+              documentKey={activePage}
+              onBack={() => window.history.back()}
+            />
+          ) : activePage === "Notifications" ? (
+            <NotificationsPage
+              onOpenNotification={openNotificationDestination}
+              notifications={notifications}
+              setNotifications={setNotifications}
+            />
+          ) : userRole === "admin" ? (
+            <AdminShell
+              activePage={activePage}
+              onNavigate={goToPage}
+            />
+          ) : activePage === "Dashboard" ? (
+            userRole === "teacher" ? (
+              <TeacherDashboard onNavigate={goToPage} />
+            ) : (
+              <Dashboard
+                onNavigate={goToPage}
+                onOpenCalendar={openCalendar}
+                unreadMessages={unreadMessages}
+              />
+            )
+          ) : activePage === "Messages" ? (
+            <MessagesPage
+              role={userRole}
+              onActivity={refreshActivity}
+            />
+          ) : userRole === "teacher" && activePage === "Classes" ? (
+            <TeacherClasses
+              onOpenClass={openTeacherClass}
+              initialSubjectId={selectedTeacherClass?.subject.id}
+              initialSectionId={selectedTeacherClass?.section.id}
+            />
+          ) : userRole === "teacher" &&
+            activePage === "Class Workspace" &&
+            selectedTeacherClass &&
+            findSection(selectedTeacherClass.subject.id, selectedTeacherClass.section.id) ? (
+            <TeacherClassWorkspace
+              key={`${selectedTeacherClass.subject.id}:${selectedTeacherClass.section.id}:${selectedTeacherClassTab}:${selectedTeacherAssignmentId ?? "root"}`}
+              subjectId={selectedTeacherClass.subject.id}
+              sectionId={selectedTeacherClass.section.id}
+              initialTab={selectedTeacherClassTab}
+              initialAssignmentId={selectedTeacherAssignmentId}
+              onBack={() => goToPage("Classes")}
+            />
+          ) : userRole === "teacher" && activePage === "Modules" ? (
+            <TeacherModules onOpenClass={openTeacherClass} />
+          ) : userRole === "teacher" && activePage === "Calendar" ? (
+            <TeacherCalendar onOpenClass={openTeacherClass} />
+          ) : userRole === "teacher" && activePage === "Students" ? (
+            <TeacherStudents onOpenClass={openTeacherClass} />
+          ) : userRole === "teacher" && activePage === "Gradebook" ? (
+            <TeacherGradebook />
+          ) : userRole === "teacher" && activePage === "Mastery" ? (
+            <TeacherMastery />
+          ) : userRole === "teacher" && activePage === "Peer Learning" ? (
+            <PeerLearningPage role="teacher" />
+          ) : userRole === "teacher" && activePage === "Profile" ? (
+            <TeacherProfile onOpenClass={openTeacherClass} />
+          ) : userRole === "teacher" && activePage === "Help & Support" ? (
+            <TeacherHelpSupport onNavigate={goToPage} />
+          ) : userRole === "teacher" ? (
+            <NotFoundPage onReturn={() => goToPage("Dashboard")} />
+          ) : activePage === "Calendar" ? (
+            <CalendarPage
+              initialSelectedDate={selectedDate}
+              onBack={() => goToPage("Dashboard")}
+            />
+          ) : activePage === "Modules" ? (
+            <CourseWorkspace
+              key={selectedSubject?.code ?? "first"}
+              subjectCode={selectedSubject?.code}
+              initialTab={selectedCourseTab}
+              onNavigate={goToPage}
+            />
+          ) : activePage === "Peer Learning" ? (
+            <PeerLearningPage />
+          ) : activePage === "Profile" ? (
+            <StudentProfile
+              onNavigate={goToPage}
+            />
+          ) : activePage === "Help & Support" ? (
+            <HelpSupportPage onNavigate={goToPage} />
+          ) : (
+            <NotFoundPage onReturn={() => goToPage("Dashboard")} />
+          )}
+        </div>
+      </main>
+      <ConfirmDialog
+        open={Boolean(pendingNavigation)}
+        title="Discard Unsaved Changes?"
+        message="You have unsaved changes. If you leave this page, your changes will be lost."
+        confirmLabel="Discard Changes"
+        cancelLabel="Stay on Page"
+        processingLabel="Leaving..."
+        variant="warning"
+        onCancel={() => setPendingNavigation(null)}
+        onConfirm={confirmDiscardAndNavigate}
+      />
+    </div>
+    </StudentDataContext.Provider>
+    </TeacherDataContext.Provider>
+    </UnsavedChangesContext.Provider>
+  );
+}
+
+export default App;

@@ -1,0 +1,57 @@
+import API from "./api";
+import { apiErrorMessage } from "./adminApi";
+
+// Requests shared by the student and teacher portals: notifications,
+// messages, peer learning, and submitted-file downloads.
+
+export const notificationRequests = {
+  list: () => API.get("/notifications").then((response) => response.data.data),
+  setRead: (id, isRead) => API.patch(`/notifications/${id}/read`, { is_read: isRead }),
+  markAllRead: () => API.patch("/notifications/read-all"),
+  remove: (id) => API.delete(`/notifications/${id}`),
+};
+
+export const messageRequests = {
+  contacts: () => API.get("/messages/contacts").then((response) => response.data.data),
+  conversations: () => API.get("/messages/conversations").then((response) => response.data.data),
+  messages: (conversationId) =>
+    API.get(`/messages/conversations/${conversationId}/messages`).then((response) => response.data.data),
+  startDirect: (userId) =>
+    API.post("/messages/conversations/direct", { user_id: userId }).then((response) => response.data.data.conversation_id),
+  createGroup: (name, memberIds) =>
+    API.post("/messages/conversations/group", { name, member_ids: memberIds }).then((response) => response.data.data.conversation_id),
+  send: (conversationId, body) =>
+    API.post(`/messages/conversations/${conversationId}/messages`, { body }).then((response) => response.data.data),
+  updateSettings: (conversationId, settings) => API.patch(`/messages/conversations/${conversationId}/settings`, settings),
+  remove: (conversationId) => API.delete(`/messages/conversations/${conversationId}`),
+};
+
+export const discussionRequests = {
+  list: () => API.get("/discussions").then((response) => response.data.data),
+  create: (discussion) => API.post("/discussions", discussion),
+  reply: (discussionId, content) => API.post(`/discussions/${discussionId}/replies`, { content }),
+  toggleLike: (discussionId) => API.post(`/discussions/${discussionId}/like`),
+  setHelpful: (replyId, helpful) => API.patch(`/discussions/replies/${replyId}/helpful`, { helpful }),
+  removeDiscussion: (discussionId) => API.delete(`/discussions/${discussionId}`),
+  removeReply: (replyId) => API.delete(`/discussions/replies/${replyId}`),
+  report: (report) => API.post("/discussions/reports", report),
+};
+
+// Downloads a submitted file with the signed-in user's token and saves it.
+export async function downloadSubmissionFile(submissionId, fileName) {
+  try {
+    const response = await API.get(`/student/submissions/${submissionId}/file`, { responseType: "blob", timeout: 5 * 60_000 });
+    const url = URL.createObjectURL(response.data);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName || "submission";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    throw new Error(apiErrorMessage(error, "The file could not be downloaded."), { cause: error });
+  }
+}
+
+export { apiErrorMessage };

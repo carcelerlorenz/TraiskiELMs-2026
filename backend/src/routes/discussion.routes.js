@@ -1,0 +1,28 @@
+import express from 'express';
+import {
+  createDiscussion,
+  createReply,
+  deleteDiscussion,
+  deleteReply,
+  getDiscussions,
+  reportContent,
+  setReplyHelpful,
+  toggleLike
+} from '../controllers/discussion.controller.js';
+import { authenticateToken } from "../middleware/auth.middleware.js";
+import { requireRole } from "../middleware/role.middleware.js";
+
+const router = express.Router();
+
+router.use(authenticateToken, requireRole('student', 'teacher'));
+
+router.get('/', getDiscussions);
+router.post('/', createDiscussion);
+router.post('/reports', reportContent);
+router.patch('/replies/:id/helpful', setReplyHelpful);
+router.delete('/replies/:id', deleteReply);
+router.post('/:id/replies', createReply);
+router.post('/:id/like', toggleLike);
+router.delete('/:id', deleteDiscussion);
+
+export default router;

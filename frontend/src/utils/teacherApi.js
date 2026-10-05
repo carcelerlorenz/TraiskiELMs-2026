@@ -1,0 +1,451 @@
+import API from "./api";
+import { formatSchoolDate, schoolTimeZone } from "./dateTime";
+import { enrolledSubjects } from "../data/courseData";
+import { apiErrorMessage } from "./adminApi";
+
+// Teacher portal <-> backend. `buildTeacherData` turns the /teacher/overview
+// payload into the same shapes the teacher pages used to import from the
+// mock data files (teacherSubjects, getClassAssignments, ...).
+
+export const gradingPeriods = [
+  "First Quarter",
+  "Second Quarter",
+  "Third Quarter",
+  "Fourth Quarter",
+];
+
+export const masteryThresholds = {
+  mastered: 85,
+  proficient: 75,
+  developing: 60,
+};
+
+export { apiErrorMessage };
+
+const subjectImages = Object.fromEntries(
+  enrolledSubjects.map((subject) => [subject.name.toLowerCase(), subject.image]),
+);
+
+function subjectImage(subjectId, name) {
+  return (
+    subjectImages[name.toLowerCase()] ??
+    enrolledSubjects[subjectId % enrolledSubjects.length].image
+  );
+}
+
+const formatDue = (value) =>
+  formatSchoolDate(new Date(value), { month: "short", day: "numeric", year: "numeric" });
+
+const formatDateTime = (value) =>
+  formatSchoolDate(new Date(value), {
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+// yyyy-mm-ddThh:mm in school time, for <input type="datetime-local">.
+export function toDateTimeInput(value) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: schoolTimeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(new Date(value))
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+// The datetime-local value is school (Manila, UTC+8) time; send it with that offset.
+const fromDateTimeInput = (value) => `${value}:00+08:00`;
+
+function hasStudentWork(submission) {
+  return Boolean(submission.file_name || submission.submission_text);
+}
+
+function toSubmission(student, record, assignment) {
+  if (!record) {
+    return {
+      id: student.user_id,
+      name: student.name,
+      status: "Missing",
+      isLate: false,
+      submittedAt: "-",
+      fileName: null,
+      filePath: null,
+      text: "",
+      grade: null,
+      feedback: "",
+    };
+  }
+
+  const turnedIn = hasStudentWork(record);
+  const isLate = turnedIn && new Date(record.submitted_at) > new Date(assignment.due_date);
+  const graded = record.status === "checked";
+  return {
+    id: student.user_id,
+    submissionId: record.submission_id,
+    name: student.name,
+    // A grade entered without student work (e.g. from the gradebook) counts as graded.
+    status: graded ? "Graded" : isLate ? "Late" : "Submitted",
+    isLate,
+    submittedAt: turnedIn ? formatDateTime(record.submitted_at) : "-",
+    submittedAtTime: turnedIn ? new Date(record.submitted_at).getTime() : 0,
+    fileName: record.file_name ?? null,
+    filePath: record.file_path ?? null,
+    text: record.submission_text ?? "",
+    grade: record.score === null ? null : Number(record.score),
+    feedback: record.feedback ?? "",
+  };
+}
+
+function summarizeAssignment(assignment, submissions) {
+  const submitted = submissions.filter((item) => item.status !== "Missing").length;
+  const graded = submissions.filter((item) => item.status === "Graded").length;
+  return {
+    ...assignment,
+    submissions,
+    submitted,
+    missing: submissions.filter((item) => item.status === "Missing").length,
+    late: submissions.filter((item) => item.isLate).length,
+    graded,
+    ungraded: submitted - graded,
+  };
+}
+
+function getMasteryStatus(percentage) {
+  if (percentage >= masteryThresholds.mastered) return "Mastered";
+  if (percentage >= masteryThresholds.proficient) return "Proficient";
+  if (percentage >= masteryThresholds.developing) return "Developing";
+  return "Needs Improvement";
+}
+
+export function getStudentAverage(student, assessments) {
+  const graded = student.scores.reduce(
+    (summary, score, index) =>
+      score === null
+        ? summary
+        : {
+            earned: summary.earned + score,
+            possible: summary.possible + assessments[index].maxScore,
+          },
+    { earned: 0, possible: 0 },
+  );
+  return graded.possible ? Math.round((graded.earned / graded.possible) * 100) : null;
+}
+
+export function buildTeacherData(overview) {
+  const rosterByClass = {};
+  for (const row of overview.roster) {
+    (rosterByClass[row.class_id] ??= []).push({
+      user_id: row.user_id,
+      name: `${row.first_name} ${row.last_name}`.trim(),
+    });
+  }
+
+  const submissionsByAssignment = {};
+  for (const row of overview.submissions) {
+    (submissionsByAssignment[row.assignment_id] ??= {})[row.student_id] = row;
+  }
+
+  const assignmentsByClass = {};
+  for (const row of overview.assignments) {
+    const roster = rosterByClass[row.class_id] ?? [];
+    const records = submissionsByAssignment[row.assignment_id] ?? {};
+    const assignment = summarizeAssignment(
+      {
+        id: row.assignment_id,
+        classId: row.class_id,
+        title: row.title,
+        description: row.description ?? "",
+        due: formatDue(row.due_date),
+        dueDate: row.due_date,
+        maxPoints: row.max_points,
+        gradingPeriod: row.grading_period,
+        competency: row.competency ?? "",
+        adminStatus: row.status,
+      },
+      roster.map((student) => toSubmission(student, records[student.user_id], row)),
+    );
+    (assignmentsByClass[row.class_id] ??= []).push(assignment);
+  }
+
+  const modulesByClass = {};
+  for (const row of overview.modules) {
+    const list = (modulesByClass[row.class_id] ??= []);
+    list.push({
+      id: row.module_id,
+      number: list.length + 1,
+      title: row.title,
+      description: row.description ?? "",
+      lessons: Array.isArray(row.lessons) ? row.lessons : [],
+      published: Boolean(row.published),
+      adminStatus: row.status,
+    });
+  }
+
+  const announcementsByClass = {};
+  for (const row of overview.announcements) {
+    (announcementsByClass[row.class_id] ??= []).push({
+      id: row.announcement_id,
+      title: row.title,
+      message: row.content,
+      createdAt: new Date(row.created_at).getTime(),
+      postedAt: formatDue(row.created_at),
+    });
+  }
+
+  const subjectsById = new Map();
+  for (const row of overview.classes) {
+    if (!subjectsById.has(row.subject_id)) {
+      subjectsById.set(row.subject_id, {
+        id: row.subject_id,
+        name: row.subject_name,
+        code: row.subject_code,
+        image: subjectImage(row.subject_id, row.subject_name),
+        sections: [],
+      });
+    }
+    const assignments = assignmentsByClass[row.class_id] ?? [];
+    subjectsById.get(row.subject_id).sections.push({
+      id: row.class_id,
+      name: row.name,
+      students: (rosterByClass[row.class_id] ?? []).length,
+      pending: assignments.reduce((total, item) => total + item.ungraded, 0),
+      schedule: row.schedule || "Schedule to be announced",
+    });
+  }
+
+  const teacherSubjects = [...subjectsById.values()].map((subject) => ({
+    ...subject,
+    studentCount: subject.sections.reduce((total, section) => total + section.students, 0),
+    pendingCount: subject.sections.reduce((total, section) => total + section.pending, 0),
+  }));
+
+  const getClassAssignments = (subject, section) => assignmentsByClass[section.id] ?? [];
+  const getClassModules = (subject, section) => modulesByClass[section?.id] ?? [];
+  const getClassAnnouncements = (subject, section) => announcementsByClass[section.id] ?? [];
+  const getClassRoster = (section) => rosterByClass[section.id] ?? [];
+
+  const findSection = (subjectId, sectionId) => {
+    const subject = teacherSubjects.find((item) => item.id === subjectId);
+    const section = subject?.sections.find((item) => item.id === sectionId);
+    return subject && section ? { subject, section } : null;
+  };
+
+  const getTeacherScheduleForDate = (date = new Date()) => {
+    const weekday = new Intl.DateTimeFormat("en-US", {
+      weekday: "short",
+      timeZone: schoolTimeZone,
+    }).format(date);
+    return teacherSubjects
+      .flatMap((subject) =>
+        subject.sections.map((section) => {
+          const [days = "", time = ""] = section.schedule.split("•");
+          return {
+            time: time.trim(),
+            subject: subject.name,
+            section: section.name,
+            subjectData: subject,
+            sectionData: section,
+            matchesDay: days.includes(weekday),
+          };
+        }),
+      )
+      .filter((item) => item.matchesDay && item.time)
+      .sort(
+        (a, b) =>
+          new Date(`2000-01-01 ${a.time}`).getTime() -
+          new Date(`2000-01-01 ${b.time}`).getTime(),
+      );
+  };
+
+  // Recent student work for the dashboard's submission queue.
+  const teacherSubmissions = teacherSubjects
+    .flatMap((subject) =>
+      subject.sections.flatMap((section) =>
+        getClassAssignments(subject, section).flatMap((assignment) =>
+          assignment.submissions
+            .filter((submission) => submission.submittedAtTime)
+            .map((submission) => ({
+              id: `${assignment.id}:${submission.id}`,
+              student: submission.name,
+              activity: assignment.title,
+              subject: subject.name,
+              section: section.name,
+              submittedAt: submission.submittedAt,
+              timestamp: submission.submittedAtTime,
+              status: submission.status === "Graded"
+                ? "Graded"
+                : submission.isLate ? "Late" : "Ungraded",
+              subjectData: subject,
+              sectionData: section,
+              assignmentId: assignment.id,
+            })),
+        ),
+      ),
+    )
+    .sort((a, b) => b.timestamp - a.timestamp);
+
+  const allAssignments = Object.values(assignmentsByClass).flat();
+  const totalSlots = allAssignments.reduce((total, item) => total + item.submissions.length, 0);
+  const teacherDashboardStats = {
+    activeClasses: teacherSubjects.reduce((total, subject) => total + subject.sections.length, 0),
+    totalStudents: teacherSubjects.reduce((total, subject) => total + subject.studentCount, 0),
+    toGrade: teacherSubjects.reduce((total, subject) => total + subject.pendingCount, 0),
+    submissionRate: totalSlots
+      ? Math.round((allAssignments.reduce((total, item) => total + item.submitted, 0) / totalSlots) * 100)
+      : 0,
+  };
+
+  // Gradebook: the class's assignments in one grading period, scored per student.
+  const getGradebookData = (subject, section, period) => {
+    const assignments = getClassAssignments(subject, section).filter(
+      (assignment) => assignment.gradingPeriod === period,
+    );
+    const assessments = assignments.map((assignment) => ({
+      id: assignment.id,
+      name: assignment.title,
+      maxScore: assignment.maxPoints,
+      competency: assignment.competency,
+    }));
+    const students = getClassRoster(section).map((student) => ({
+      id: student.user_id,
+      name: student.name,
+      scores: assignments.map(
+        (assignment) =>
+          assignment.submissions.find((submission) => submission.id === student.user_id)?.grade ?? null,
+      ),
+    }));
+    return { assessments, students };
+  };
+
+  // Mastery: assignments grouped by the learning competency the teacher set on them.
+  const getMasteryData = (subject, section, period = gradingPeriods[0]) => {
+    const { assessments, students } = getGradebookData(subject, section, period);
+    const competencies = [
+      ...new Set(assessments.map((assessment) => assessment.competency || "General")),
+    ];
+
+    return competencies.map((name) => {
+      const indexes = assessments
+        .map((assessment, index) => ((assessment.competency || "General") === name ? index : -1))
+        .filter((index) => index >= 0);
+      const studentPercentages = students.map((student) => {
+        const result = indexes.reduce(
+          (summary, index) =>
+            student.scores[index] === null
+              ? summary
+              : {
+                  earned: summary.earned + student.scores[index],
+                  possible: summary.possible + assessments[index].maxScore,
+                },
+          { earned: 0, possible: 0 },
+        );
+        return result.possible ? Math.round((result.earned / result.possible) * 100) : null;
+      });
+      const graded = studentPercentages.filter((value) => value !== null);
+      const percentage = graded.length
+        ? Math.round(graded.reduce((total, value) => total + value, 0) / graded.length)
+        : 0;
+
+      return {
+        id: `${section.id}-${name}`,
+        name,
+        percentage,
+        status: getMasteryStatus(percentage),
+        linkedAssessments: indexes.map((index) => assessments[index]),
+        studentsBelowMastery: studentPercentages.filter(
+          (value) => value !== null && value < masteryThresholds.proficient,
+        ).length,
+        studentsWithEvidence: graded.length,
+        totalStudents: students.length,
+      };
+    });
+  };
+
+  return {
+    teacherSubjects,
+    teacherSubmissions,
+    teacherDashboardStats,
+    findSection,
+    getClassAssignments,
+    getClassModules,
+    getClassAnnouncements,
+    getClassRoster,
+    getTeacherScheduleForDate,
+    getGradebookData,
+    getMasteryData,
+  };
+}
+
+export const emptyOverview = {
+  classes: [],
+  roster: [],
+  assignments: [],
+  submissions: [],
+  modules: [],
+  announcements: [],
+};
+
+export const teacherRequests = {
+  overview: () => API.get("/teacher/overview").then((response) => response.data.data),
+  profile: () => API.get("/auth/me").then((response) => response.data.data),
+  saveProfile: (profile) =>
+    API.put("/auth/me", {
+      contact_number: profile.phone,
+      office_hours: profile.officeHours,
+      bio: profile.bio,
+      avatar: profile.avatar || null,
+    }, { timeout: 5 * 60_000 }).then((response) => response.data.data),
+
+  createAssignment: (classId, form) =>
+    API.post(`/teacher/classes/${classId}/assignments`, assignmentPayload(form)),
+  updateAssignment: (assignmentId, form) =>
+    API.put(`/teacher/assignments/${assignmentId}`, assignmentPayload(form)),
+  archiveAssignment: (assignmentId) => API.patch(`/teacher/assignments/${assignmentId}/archive`),
+  saveGrade: (assignmentId, studentId, score, feedback) =>
+    API.put(`/teacher/assignments/${assignmentId}/grades/${studentId}`, { score, feedback }),
+
+  createModule: (classId, form) => API.post(`/teacher/classes/${classId}/modules`, modulePayload(form)),
+  updateModule: (moduleId, changes) => API.put(`/teacher/modules/${moduleId}`, changes),
+  archiveModule: (moduleId) => API.patch(`/teacher/modules/${moduleId}/archive`),
+
+  postAnnouncement: (section, title, message) =>
+    API.post("/announcements", {
+      title,
+      content: message,
+      audience: section.name,
+      class_id: section.id,
+    }),
+  removeAnnouncement: (announcementId) =>
+    API.patch(`/announcements/${announcementId}/status`, { status: "hidden" }),
+
+  submitConcern: (concern) => API.post("/support-concerns", concern),
+};
+
+function assignmentPayload(form) {
+  return {
+    title: form.title.trim(),
+    description: form.description.trim(),
+    due_date: fromDateTimeInput(form.dueDate),
+    max_points: Number(form.maxPoints),
+    grading_period: form.gradingPeriod,
+    competency: form.competency.trim(),
+  };
+}
+
+function modulePayload(form) {
+  return {
+    title: form.title.trim(),
+    description: form.description.trim(),
+    lessons: form.lessons.split("\n").map((line) => line.trim()).filter(Boolean),
+    published: Boolean(form.published),
+  };
+}

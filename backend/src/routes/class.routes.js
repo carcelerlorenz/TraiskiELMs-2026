@@ -1,0 +1,16 @@
+import express from "express";
+import {
+    createClass,
+    getClasses,
+    updateClass
+} from "../controllers/class.controller.js";
+import { authenticateToken } from "../middleware/auth.middleware.js";
+import { requireRole } from "../middleware/role.middleware.js";
+
+const router = express.Router();
+
+router.get("/", authenticateToken, getClasses);
+router.post("/", authenticateToken, requireRole("admin"), createClass);
+router.put("/:id", authenticateToken, requireRole("admin"), updateClass);
+
+export default router;

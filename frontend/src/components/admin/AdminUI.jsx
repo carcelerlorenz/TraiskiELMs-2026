@@ -1,0 +1,192 @@
+import { Search, X } from "lucide-react";
+import { useEffect, useId, useRef } from "react";
+import { EmptyState } from "../UIFeedback";
+
+const badgeStyles = {
+  Active: "bg-emerald-50 text-emerald-700",
+  Visible: "bg-emerald-50 text-emerald-700",
+  Published: "bg-emerald-50 text-emerald-700",
+  Resolved: "bg-emerald-50 text-emerald-700",
+  Inactive: "bg-stone-100 text-stone-600",
+  Hidden: "bg-amber-100 text-amber-800",
+  "In Progress": "bg-amber-100 text-amber-800",
+  Open: "bg-red-50 text-school-red",
+  Reported: "bg-red-50 text-school-red",
+  Archived: "bg-violet-50 text-violet-700",
+  High: "bg-red-50 text-school-red",
+  Normal: "bg-stone-100 text-stone-600",
+  Student: "bg-violet-50 text-violet-700",
+  Teacher: "bg-amber-100 text-amber-800",
+  Module: "bg-violet-50 text-violet-700",
+  Assignment: "bg-amber-100 text-amber-800",
+};
+
+export function AdminPageHeader({ eyebrow, title, description, action }) {
+  return (
+    <section className="relative overflow-hidden rounded-2xl bg-school-red text-white shadow-lg">
+      <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-school-gold/20" />
+      <div className="relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-amber-100">
+            {eyebrow}
+          </p>
+          <h1 className="mt-2 text-2xl font-bold sm:text-3xl">{title}</h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-red-100">
+            {description}
+          </p>
+        </div>
+        {action && <div className="shrink-0">{action}</div>}
+      </div>
+      <div className="h-1.5 bg-school-gold" />
+    </section>
+  );
+}
+
+export function AdminStatCard({ label, value, icon: Icon, note, onClick }) {
+  const Component = onClick ? "button" : "article";
+  return (
+    <Component
+      type={onClick ? "button" : undefined}
+      onClick={onClick}
+      className={`flex w-full items-center gap-4 rounded-2xl border border-stone-200 bg-white p-5 text-left shadow-sm ${onClick ? "transition hover:-translate-y-0.5 hover:border-school-gold hover:shadow-md" : ""}`}
+    >
+      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-school-red">
+        <Icon className="h-6 w-6" />
+      </span>
+      <span className="min-w-0">
+        <b className="block text-2xl font-bold text-stone-900">{value}</b>
+        <span className="block text-sm font-medium text-stone-600">{label}</span>
+        {note && <span className="mt-1 block text-xs text-stone-400">{note}</span>}
+      </span>
+    </Component>
+  );
+}
+
+export function AdminStatusBadge({ value }) {
+  return (
+    <span
+      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${badgeStyles[value] ?? "bg-stone-100 text-stone-600"}`}
+    >
+      {value}
+    </span>
+  );
+}
+
+export function AdminToolbar({
+  query,
+  onQueryChange,
+  placeholder = "Search",
+  children,
+}) {
+  return (
+    <div className="grid gap-3 border-b border-stone-100 p-4 lg:grid-cols-[minmax(260px,1fr)_auto]">
+      <label className="flex min-w-0 items-center gap-3 rounded-xl bg-stone-100 px-4 py-3">
+        <Search className="h-4 w-4 shrink-0 text-stone-400" />
+        <input
+          aria-label={placeholder}
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          placeholder={placeholder}
+          className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+        />
+      </label>
+      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+    </div>
+  );
+}
+
+export function AdminModal({ title, eyebrow, onClose, children, footer, wide }) {
+  const titleId = useId();
+  const dialogRef = useRef(null);
+  const closeRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    const frame = window.requestAnimationFrame(() => closeRef.current?.focus());
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current?.();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = dialogRef.current?.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", handleKeyDown);
+      previousFocus?.focus?.();
+    };
+  }, []);
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] grid place-items-center bg-stone-950/55 p-3 backdrop-blur-sm sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+    >
+      <section
+        ref={dialogRef}
+        className={`max-h-[calc(100dvh-1.5rem)] w-full overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl ${wide ? "max-w-4xl" : "max-w-xl"}`}
+      >
+        <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-stone-100 bg-white px-5 py-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
+              {eyebrow}
+            </p>
+            <h2 id={titleId} className="mt-1 text-xl font-semibold text-stone-900">
+              {title}
+            </h2>
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={onClose}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-stone-400 hover:bg-stone-100 hover:text-school-red"
+            aria-label="Close dialog"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </header>
+        <div className="p-5">{children}</div>
+        {footer && (
+          <footer className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t border-stone-100 bg-white px-5 py-4">
+            {footer}
+          </footer>
+        )}
+      </section>
+    </div>
+  );
+}
+
+export function AdminEmptyState({ icon, title, text, action }) {
+  return <EmptyState icon={icon} title={title} description={text} action={action} />;
+}
+
+export const adminFieldClass =
+  "mt-2 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-700 outline-none focus:border-school-red";
+
+export const adminPrimaryButton =
+  "rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300";
+
+export const adminSecondaryButton =
+  "rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-semibold text-stone-600 transition hover:bg-amber-50 hover:text-school-red";

@@ -1,0 +1,863 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useUnsavedChanges } from "../../contexts/unsavedChanges";
+import {
+  ArrowLeft,
+  BellOff,
+  Ban,
+  CheckCheck,
+  Circle,
+  Info,
+  MoreVertical,
+  Paperclip,
+  Plus,
+  Search,
+  Send,
+  Star,
+  Trash2,
+  UsersRound,
+  VolumeX,
+  X,
+} from "lucide-react";
+import useCurrentTime from "../../hooks/useCurrentTime";
+import useVisibleInterval from "../../hooks/useVisibleInterval";
+import { formatRelativeTime } from "../../utils/dateTime";
+import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
+import { apiErrorMessage, messageRequests } from "../../utils/sharedApi";
+
+const refreshMs = 10_000;
+const contactsMaxAgeMs = 5 * 60_000;
+
+const presenceClasses = {
+  online: "bg-emerald-500",
+  away: "bg-amber-400",
+  offline: "bg-stone-300",
+};
+
+const initialsOf = (name = "") =>
+  name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
+
+function presenceFor(lastSeenAt) {
+  if (!lastSeenAt) return "offline";
+  const minutes = (Date.now() - new Date(lastSeenAt).getTime()) / 60_000;
+  if (minutes < 5) return "online";
+  if (minutes < 30) return "away";
+  return "offline";
+}
+
+const shortTime = (value) => {
+  const date = new Date(value);
+  const sameDay = date.toDateString() === new Date().toDateString();
+  return sameDay
+    ? date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
+    : date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+};
+
+function toConversation(row, contactsById) {
+  const isGroup = row.type === "group";
+  const name = isGroup ? row.name : row.other_name ?? "Former member";
+  const lastAt = row.last_at ?? row.created_at;
+  const preview = row.last_body
+    ? isGroup && row.last_sender_name
+      ? `${row.last_sender_name.split(" ")[0]}: ${row.last_body}`
+      : row.last_body
+    : "No messages yet";
+  return {
+    id: row.conversation_id,
+    type: row.type,
+    name,
+    role: isGroup
+      ? `${row.member_count} members`
+      : contactsById.get(row.other_user_id)?.detail ?? (row.other_role === "teacher" ? "Teacher" : "Student"),
+    initials: isGroup ? initialsOf(name) : initialsOf(name),
+    status: isGroup ? "offline" : presenceFor(row.other_last_seen_at),
+    unread: Number(row.unread),
+    preview,
+    time: shortTime(lastAt),
+    createdAt: new Date(lastAt).getTime(),
+    settings: { muted: Boolean(row.muted), priority: Boolean(row.priority), blocked: Boolean(row.blocked) },
+  };
+}
+
+function MessagesPage({ role = "student", onActivity }) {
+  const [myId] = useState(() => {
+    try {
+      const user = JSON.parse(localStorage.getItem("user"));
+      return user?.user_id ?? user?.id ?? null;
+    } catch {
+      return null;
+    }
+  });
+  const [contacts, setContacts] = useState([]);
+  const [conversations, setConversations] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState(null);
+  const [messages, setMessages] = useState({});
+  const [draft, setDraft] = useState("");
+  const [search, setSearch] = useState("");
+  const [dndEnabled, setDndEnabled] = useState(false);
+  const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const [groupModalOpen, setGroupModalOpen] = useState(false);
+  const [groupName, setGroupName] = useState("");
+  const [selectedMembers, setSelectedMembers] = useState([]);
+  const [newChatOpen, setNewChatOpen] = useState(false);
+  const [contactSearch, setContactSearch] = useState("");
+  const [mobileView, setMobileView] = useState("list");
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [errorNotice, setErrorNotice] = useState("");
+  useUnsavedChanges(
+    Boolean(
+      draft.trim() ||
+        (groupModalOpen && (groupName.trim() || selectedMembers.length)),
+    ),
+  );
+  const currentTime = useCurrentTime();
+  const selectedIdRef = useRef(selectedId);
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
+  const showError = useCallback((error) => {
+    setNotice("");
+    setErrorNotice(apiErrorMessage(error, "Messages could not be loaded."));
+    setLoading(false);
+  }, []);
+
+  const applyConversations = useCallback((rows, contactRows) => {
+    const contactsById = new Map(contactRows.map((contact) => [contact.user_id, contact]));
+    const list = rows.map((row) => toConversation(row, contactsById));
+    setConversations(list);
+    setSelectedId((current) => current ?? list[0]?.id ?? null);
+    setLoading(false);
+  }, []);
+
+  const toMessage = useCallback(
+    (row, isGroup) => ({
+      id: row.message_id,
+      from: row.sender_id === myId ? "me" : "them",
+      text: isGroup && row.sender_id !== myId && row.sender_name
+        ? `${row.sender_name.split(" ")[0]}: ${row.body}`
+        : row.body,
+      time: shortTime(row.created_at),
+      createdAt: new Date(row.created_at).getTime(),
+    }),
+    [myId],
+  );
+
+  const loadMessages = useCallback(
+    (conversationId, isGroup) =>
+      messageRequests.messages(conversationId).then((rows) => {
+        setMessages((current) => ({ ...current, [conversationId]: rows.map((row) => toMessage(row, isGroup)) }));
+        setConversations((current) =>
+          current.map((conversation) =>
+            conversation.id === conversationId ? { ...conversation, unread: 0 } : conversation,
+          ),
+        );
+        onActivity?.();
+      }, showError),
+    [onActivity, showError, toMessage],
+  );
+
+  // The contact list rarely changes: reload it at most every few minutes
+  // instead of with every conversation refresh.
+  const contactsRef = useRef({ rows: [], loadedAt: 0 });
+  const loadContacts = useCallback(() => {
+    if (Date.now() - contactsRef.current.loadedAt < contactsMaxAgeMs) {
+      return Promise.resolve(contactsRef.current.rows);
+    }
+    return messageRequests.contacts().then((rows) => {
+      contactsRef.current = { rows, loadedAt: Date.now() };
+      setContacts(rows);
+      return rows;
+    });
+  }, []);
+
+  const refresh = useCallback(
+    () =>
+      Promise.all([messageRequests.conversations(), loadContacts()]).then(([rows, contactRows]) => {
+        applyConversations(rows, contactRows);
+        const openId = selectedIdRef.current;
+        const open = rows.find((row) => row.conversation_id === openId);
+        if (open && Number(open.unread) > 0) loadMessages(openId, open.type === "group");
+      }, showError),
+    [applyConversations, loadContacts, loadMessages, showError],
+  );
+
+  useEffect(() => {
+    Promise.all([messageRequests.conversations(), loadContacts()]).then(([rows, contactRows]) => {
+      applyConversations(rows, contactRows);
+    }, showError);
+  }, [applyConversations, loadContacts, showError]);
+  useVisibleInterval(refresh, refreshMs);
+
+  const selectedConversation = conversations.find(
+    (conversation) => conversation.id === selectedId,
+  );
+
+  // Load the open conversation's messages the first time it is shown.
+  useEffect(() => {
+    if (!selectedConversation || messages[selectedConversation.id]) return;
+    loadMessages(selectedConversation.id, selectedConversation.type === "group");
+  }, [loadMessages, messages, selectedConversation]);
+
+  const filteredConversations = useMemo(
+    () =>
+      conversations
+        .filter((conversation) =>
+          conversation.name.toLowerCase().includes(search.toLowerCase()),
+        )
+        .sort((a, b) => Number(b.settings.priority) - Number(a.settings.priority)),
+    [conversations, search],
+  );
+  const onlinePeople = conversations.filter(
+    (conversation) => conversation.status === "online",
+  );
+  const selectedSettings = selectedConversation?.settings ?? {
+    muted: false,
+    priority: false,
+    blocked: false,
+  };
+  const groupMembers = contacts
+    .filter((contact) => contact.role === "student")
+    .map((contact) => ({ id: contact.user_id, name: contact.name, detail: contact.detail.replace("Student • ", "") }));
+  const visibleContacts = contacts.filter((contact) =>
+    `${contact.name} ${contact.detail}`.toLowerCase().includes(contactSearch.trim().toLowerCase()),
+  );
+
+  const toggleSetting = async (setting) => {
+    setChatMenuOpen(false);
+    const value = !selectedSettings[setting];
+    try {
+      await messageRequests.updateSettings(selectedId, { [setting]: value });
+      setConversations((current) =>
+        current.map((conversation) =>
+          conversation.id === selectedId
+            ? { ...conversation, settings: { ...conversation.settings, [setting]: value } }
+            : conversation,
+        ),
+      );
+      onActivity?.();
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  const openConversation = (id) => {
+    setSelectedId(id);
+    setChatMenuOpen(false);
+    setMobileView("chat");
+    const conversation = conversations.find((item) => item.id === id);
+    if (conversation) loadMessages(id, conversation.type === "group");
+  };
+
+  const openConversationMenu = (event, id) => {
+    event.preventDefault();
+    openConversation(id);
+    setMobileView("list");
+    setChatMenuOpen(true);
+  };
+
+  const deleteConversation = () => {
+    setChatMenuOpen(false);
+    setConfirmDeleteOpen(true);
+  };
+
+  const confirmDeleteConversation = async () => {
+    const deletedName = selectedConversation?.name ?? "Conversation";
+    try {
+      await messageRequests.remove(selectedId);
+      const remaining = conversations.filter((conversation) => conversation.id !== selectedId);
+      setConversations(remaining);
+      setMessages((current) => {
+        const next = { ...current };
+        delete next[selectedId];
+        return next;
+      });
+      setSelectedId(remaining[0]?.id ?? null);
+      setMobileView("list");
+      setNotice(`${deletedName} was removed from your conversations.`);
+      onActivity?.();
+    } catch (error) {
+      showError(error);
+    }
+    setChatMenuOpen(false);
+    setConfirmDeleteOpen(false);
+  };
+
+  const sendMessage = async () => {
+    if (selectedSettings.blocked || !selectedConversation) return;
+    const text = draft.trim();
+    if (!text) return;
+    setDraft("");
+    try {
+      const row = await messageRequests.send(selectedId, text);
+      const message = toMessage(row, selectedConversation.type === "group");
+      setMessages((current) => ({
+        ...current,
+        [selectedId]: [...(current[selectedId] ?? []), message],
+      }));
+      setConversations((current) =>
+        current.map((conversation) =>
+          conversation.id === selectedId
+            ? { ...conversation, preview: text, time: message.time, createdAt: message.createdAt }
+            : conversation,
+        ),
+      );
+    } catch (error) {
+      setDraft(text);
+      showError(error);
+    }
+  };
+
+  const startChat = async (contact) => {
+    try {
+      const conversationId = await messageRequests.startDirect(contact.user_id);
+      setNewChatOpen(false);
+      setContactSearch("");
+      await refresh();
+      setSelectedId(conversationId);
+      setMobileView("chat");
+      loadMessages(conversationId, false);
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  const toggleMember = (memberId) => {
+    setSelectedMembers((current) =>
+      current.includes(memberId)
+        ? current.filter((id) => id !== memberId)
+        : [...current, memberId],
+    );
+  };
+
+  const createGroup = async () => {
+    const name = groupName.trim();
+    if (!name || selectedMembers.length === 0) return;
+    try {
+      const conversationId = await messageRequests.createGroup(name, selectedMembers);
+      setGroupName("");
+      setSelectedMembers([]);
+      setGroupModalOpen(false);
+      await refresh();
+      setSelectedId(conversationId);
+      loadMessages(conversationId, true);
+      setNotice(`${name} was created.`);
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <section className="flex flex-col justify-between gap-4 rounded-2xl border border-stone-200 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center">
+        <div>
+          <p className="text-xs font-black uppercase tracking-wider text-school-red">
+            Communication
+          </p>
+          <h1 className="mt-1 text-2xl font-black text-stone-900">Messages</h1>
+          <p className="mt-1 text-sm text-stone-500">
+            Connect with your teachers and classmates.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setNewChatOpen(true)}
+            className="flex items-center gap-2 rounded-xl border border-school-red px-4 py-3 text-sm font-black text-school-red shadow-sm transition hover:bg-red-50"
+          >
+            <Send className="h-5 w-5" />
+            New message
+          </button>
+          {role === "teacher" && (
+            <button
+              type="button"
+              onClick={() => setGroupModalOpen(true)}
+              className="flex items-center gap-2 rounded-xl bg-school-red px-4 py-3 text-sm font-black text-white shadow-sm transition hover:bg-school-red-dark"
+            >
+              <Plus className="h-5 w-5" />
+              Create group
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setDndEnabled((current) => !current)}
+            className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left transition ${dndEnabled ? "border-school-red bg-red-50 text-school-red" : "border-stone-200 bg-stone-50 text-stone-600 hover:border-school-red/40"}`}
+          >
+            <BellOff className="h-5 w-5" />
+            <span>
+              <span className="block text-sm font-black">Do Not Disturb</span>
+              <span className="block text-xs">
+                {dndEnabled ? "Notifications paused" : "Notifications active"}
+              </span>
+            </span>
+            <span
+              className={`ml-2 h-6 w-11 rounded-full p-1 transition ${dndEnabled ? "bg-school-red" : "bg-stone-300"}`}
+            >
+              <span
+                className={`block h-4 w-4 rounded-full bg-white transition ${dndEnabled ? "translate-x-5" : ""}`}
+              />
+            </span>
+          </button>
+        </div>
+      </section>
+      {notice && <FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner>}
+      {errorNotice && <FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner>}
+      {loading && <FeedbackBanner type="info">Loading conversations...</FeedbackBanner>}
+      {!loading && !conversations.length && (
+        <div className="rounded-2xl border border-dashed border-stone-300 bg-white">
+          <EmptyState
+            icon={Send}
+            title="No conversations yet"
+            description={role === "teacher" ? "Start a chat with a student or create a class group." : "Start a chat with one of your teachers or classmates."}
+            action={<button type="button" onClick={() => setNewChatOpen(true)} className="rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white">New message</button>}
+          />
+        </div>
+      )}
+      {newChatOpen && (
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-stone-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="new-chat-title">
+          <section className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4">
+              <h2 id="new-chat-title" className="text-lg font-black text-stone-900">New message</h2>
+              <button type="button" onClick={() => setNewChatOpen(false)} aria-label="Close new message" className="grid h-9 w-9 place-items-center rounded-lg text-stone-500 hover:bg-stone-100">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <label className="mx-5 mt-4 flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 text-stone-500">
+              <Search className="h-4 w-4" />
+              <input value={contactSearch} onChange={(event) => setContactSearch(event.target.value)} placeholder="Search your teachers and classmates" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+            </label>
+            <div className="mt-3 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+              {visibleContacts.map((contact) => (
+                <button key={contact.user_id} type="button" onClick={() => startChat(contact)} className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-amber-50">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">{initialsOf(contact.name)}</span>
+                  <span className="min-w-0">
+                    <b className="block truncate text-sm text-stone-900">{contact.name}</b>
+                    <span className="block truncate text-xs text-stone-500">{contact.detail}</span>
+                  </span>
+                </button>
+              ))}
+              {!visibleContacts.length && (
+                <p className="px-2 py-6 text-center text-sm text-stone-500">
+                  {contacts.length ? "No one matches your search." : "You can message people once you are enrolled in a class."}
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {role === "teacher" && groupModalOpen && (
+        <div
+          className="fixed inset-0 z-[70] grid place-items-center bg-stone-950/45 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-group-title"
+        >
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4">
+              <div>
+                <p className="text-xs font-black uppercase tracking-wider text-school-red">
+                  Teacher tools
+                </p>
+                <h2
+                  id="create-group-title"
+                  className="mt-1 text-xl font-black text-stone-900"
+                >
+                  Create a class group
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGroupModalOpen(false)}
+                aria-label="Close create group"
+                className="grid h-9 w-9 place-items-center rounded-lg text-stone-500 hover:bg-stone-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-5 p-5">
+              <label className="block">
+                <span className="text-sm font-bold text-stone-700">
+                  Group name
+                </span>
+                <input
+                  value={groupName}
+                  onChange={(event) => setGroupName(event.target.value)}
+                  placeholder="e.g. Oral Communication — STEM 11-A"
+                  className="mt-2 w-full rounded-xl border border-stone-200 px-4 py-3 text-sm text-stone-900 outline-none focus:border-school-red"
+                />
+              </label>
+              <fieldset>
+                <legend className="text-sm font-bold text-stone-700">
+                  Add students
+                </legend>
+                <div className="mt-2 divide-y divide-stone-100 rounded-xl border border-stone-200">
+                  {groupMembers.map((member) => (
+                    <label
+                      key={member.id}
+                      className="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-amber-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedMembers.includes(member.id)}
+                        onChange={() => toggleMember(member.id)}
+                        className="h-4 w-4 accent-school-red"
+                      />
+                      <span className="grid h-9 w-9 place-items-center rounded-full bg-school-red text-[10px] font-black text-white">
+                        {member.name
+                          .split(" ")
+                          .map((word) => word[0])
+                          .join("")}
+                      </span>
+                      <span>
+                        <span className="block text-sm font-black text-stone-800">
+                          {member.name}
+                        </span>
+                        <span className="block text-xs text-stone-500">
+                          {member.detail}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-stone-100 bg-stone-50 px-5 py-4">
+              <button
+                type="button"
+                onClick={() => setGroupModalOpen(false)}
+                className="rounded-xl px-4 py-2.5 text-sm font-bold text-stone-600 hover:bg-stone-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!groupName.trim() || selectedMembers.length === 0}
+                onClick={createGroup}
+                className="rounded-xl bg-school-red px-4 py-2.5 text-sm font-black text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300"
+              >
+                Create group
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedConversation && (
+      <section className="grid min-h-[calc(100dvh-9rem)] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm sm:min-h-[650px] md:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_250px]">
+        <aside
+          className={`${mobileView === "chat" ? "hidden md:block" : "block"} border-stone-200 md:border-r`}
+        >
+          <div className="border-b border-stone-100 p-4">
+            <label className="flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 text-stone-500">
+              <Search className="h-4 w-4" />
+              <input
+                aria-label="Search conversations"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search conversations"
+                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-stone-400"
+              />
+            </label>
+          </div>
+          <div className="max-h-[calc(100dvh-14rem)] divide-y divide-stone-100 overflow-y-auto sm:max-h-[570px]">
+            {filteredConversations.map((conversation) => (
+              <button
+                key={conversation.id}
+                type="button"
+                onClick={() => openConversation(conversation.id)}
+                onContextMenu={(event) =>
+                  openConversationMenu(event, conversation.id)
+                }
+                className={`flex w-full gap-3 px-4 py-3.5 text-left transition ${selectedId === conversation.id ? "bg-red-50" : "hover:bg-amber-50/60"}`}
+                title="Right-click for conversation options"
+              >
+                <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
+                  {conversation.initials}
+                  <span
+                    className={`absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full border-2 border-white ${presenceClasses[conversation.status]}`}
+                  />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-1">
+                      <span className="truncate text-sm font-black text-stone-900">
+                        {conversation.name}
+                      </span>
+                      {conversation.settings.priority && (
+                        <Star className="h-3.5 w-3.5 shrink-0 fill-school-gold text-school-gold" />
+                      )}
+                      {conversation.settings.muted && (
+                        <VolumeX className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                      )}
+                    </span>
+                    <span className="shrink-0 text-[10px] text-stone-400">
+                      {conversation.createdAt
+                        ? formatRelativeTime(
+                            conversation.createdAt,
+                            currentTime.getTime(),
+                          )
+                        : conversation.time}
+                    </span>
+                  </span>
+                  <span className="mt-1 flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-xs text-stone-500">
+                      {conversation.settings.blocked
+                        ? "Conversation blocked"
+                        : conversation.preview}
+                    </span>
+                    {conversation.unread > 0 && (
+                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-school-red px-1 text-[10px] font-black text-white">
+                        {conversation.unread}
+                      </span>
+                    )}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </aside>
+
+        <main
+          className={`${mobileView === "list" ? "hidden md:flex" : "flex"} min-h-[calc(100dvh-9rem)] min-w-0 flex-col sm:min-h-[600px]`}
+        >
+          <div className="flex items-center gap-2 border-b border-stone-100 px-3 py-3.5 sm:gap-3 sm:px-5">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileView("list");
+                setChatMenuOpen(false);
+              }}
+              aria-label="Back to conversations"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-stone-500 hover:bg-stone-100 md:hidden"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <span className="relative grid h-10 w-10 place-items-center rounded-full bg-school-red text-xs font-black text-white">
+              {selectedConversation.initials}
+              <span
+                className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ${presenceClasses[selectedConversation.status]}`}
+              />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <h2 className="truncate font-black text-stone-900">
+                  {selectedConversation.name}
+                </h2>
+                {selectedSettings.priority && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-700">
+                    PRIORITY
+                  </span>
+                )}
+                {selectedSettings.muted && (
+                  <VolumeX className="h-4 w-4 text-stone-400" />
+                )}
+              </div>
+              <p className="text-xs capitalize text-stone-500">
+                {selectedSettings.blocked
+                  ? "Blocked"
+                  : `${selectedConversation.status} • ${selectedConversation.role}`}
+              </p>
+            </div>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setChatMenuOpen((current) => !current)}
+                aria-label="Conversation options"
+                aria-expanded={chatMenuOpen}
+                className="grid h-9 w-9 place-items-center rounded-lg text-stone-500 hover:bg-stone-100"
+              >
+                <MoreVertical className="h-5 w-5" />
+              </button>
+              {chatMenuOpen && (
+                <div className="absolute right-0 top-11 z-30 w-56 overflow-hidden rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl">
+                  <button
+                    type="button"
+                    onClick={() => toggleSetting("muted")}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-stone-700 hover:bg-stone-100"
+                  >
+                    <VolumeX className="h-4 w-4 text-stone-500" />
+                    {selectedSettings.muted
+                      ? "Unmute conversation"
+                      : "Mute conversation"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleSetting("priority")}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-stone-700 hover:bg-amber-50"
+                  >
+                    <Star
+                      className={`h-4 w-4 ${selectedSettings.priority ? "fill-school-gold text-school-gold" : "text-stone-500"}`}
+                    />
+                    {selectedSettings.priority
+                      ? "Remove priority"
+                      : "Mark as priority"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleSetting("blocked")}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
+                  >
+                    <Ban className="h-4 w-4" />
+                    {selectedSettings.blocked
+                      ? "Unblock conversation"
+                      : "Block conversation"}
+                  </button>
+                  <div className="my-1 border-t border-stone-100" />
+                  <button
+                    type="button"
+                    onClick={deleteConversation}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Delete conversation
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="relative flex-1 overflow-y-auto bg-gradient-to-br from-amber-50/80 via-[#faf8f4] to-red-50/80 p-3 sm:p-5">
+            <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-60">
+              <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-school-gold/10 blur-3xl" />
+              <div className="absolute -bottom-32 -left-20 h-80 w-80 rounded-full bg-school-red/10 blur-3xl" />
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(134,31,45,0.055)_1px,transparent_1px)] bg-[length:24px_24px]" />
+            </div>
+            <div className="relative space-y-3">
+              <p className="text-center text-xs font-semibold text-stone-400">
+                Today
+              </p>
+              {selectedSettings.blocked && (
+                <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-red-200 bg-white/90 px-4 py-3 text-sm font-semibold text-red-700 shadow-sm">
+                  <Ban className="h-4 w-4" />
+                  You blocked this conversation.
+                </div>
+              )}
+              {(messages[selectedId] ?? []).map((message) => (
+                <div
+                  key={message.id}
+                  className={`flex ${message.from === "me" ? "justify-end" : "justify-start"}`}
+                >
+                  <div
+                    className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm shadow-sm sm:max-w-[78%] ${message.from === "me" ? "rounded-br-md bg-school-red text-white" : "rounded-bl-md border border-stone-200 bg-white text-stone-700"}`}
+                  >
+                    <p className="leading-5">{message.text}</p>
+                    <p
+                      className={`mt-1 text-right text-[10px] ${message.from === "me" ? "text-red-100" : "text-stone-400"}`}
+                    >
+                      {message.createdAt
+                        ? formatRelativeTime(
+                            message.createdAt,
+                            currentTime.getTime(),
+                          )
+                        : message.time}
+                      {message.from === "me" && (
+                        <CheckCheck className="ml-1 inline h-3 w-3" />
+                      )}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="border-t border-stone-100 bg-white p-2.5 sm:p-4">
+            <div className="flex items-end gap-2 rounded-2xl border border-stone-200 p-2 focus-within:border-school-red/50">
+              <button
+                type="button"
+                aria-label="Attach a file"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-stone-500 hover:bg-amber-50 hover:text-school-red"
+              >
+                <Paperclip className="h-5 w-5" />
+              </button>
+              <textarea
+                aria-label="Message"
+                value={draft}
+                disabled={selectedSettings.blocked}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    sendMessage();
+                  }
+                }}
+                rows="1"
+                placeholder={
+                  selectedSettings.blocked
+                    ? "Unblock this conversation to send messages"
+                    : "Write a message..."
+                }
+                className="max-h-28 min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-sm outline-none disabled:cursor-not-allowed"
+              />
+              <button
+                type="button"
+                disabled={selectedSettings.blocked}
+                onClick={sendMessage}
+                aria-label="Send message"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-school-red text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </main>
+
+        <aside className="hidden border-l border-stone-200 bg-stone-50/60 p-4 xl:block">
+          <div className="flex items-center gap-2">
+            <UsersRound className="h-5 w-5 text-school-red" />
+            <h2 className="font-black text-stone-900">Online now</h2>
+            <span className="ml-auto rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700">
+              {onlinePeople.length}
+            </span>
+          </div>
+          <div className="mt-4 space-y-3">
+            {onlinePeople.map((person) => (
+              <button
+                key={person.id}
+                type="button"
+                onClick={() => openConversation(person.id)}
+                className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white"
+              >
+                <span className="relative grid h-9 w-9 place-items-center rounded-full bg-school-red text-[10px] font-black text-white">
+                  {person.initials}
+                  <Circle className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 fill-emerald-500 text-white" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-bold text-stone-800">
+                    {person.name}
+                  </span>
+                  <span className="block text-xs text-emerald-600">
+                    Active now
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <div className="flex gap-2">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-school-red" />
+              <p className="text-xs leading-5 text-stone-600">
+                Be respectful and keep school conversations appropriate.
+              </p>
+            </div>
+          </div>
+        </aside>
+      </section>
+      )}
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete this conversation?"
+        message={`This will remove your local conversation with ${selectedConversation?.name ?? "this person"}. This action cannot be undone.`}
+        confirmLabel="Delete conversation"
+        processingLabel="Deleting..."
+        variant="danger"
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={confirmDeleteConversation}
+      />
+    </div>
+  );
+}
+
+export default MessagesPage;

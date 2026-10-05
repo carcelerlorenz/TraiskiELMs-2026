@@ -1,0 +1,283 @@
+import API from "./api";
+import { formatSchoolDate } from "./dateTime";
+
+// Admin portal <-> backend. Database rows come back in snake_case; the admin
+// pages render the camelCase shapes below, so all mapping lives here.
+
+const capitalize = (value = "") =>
+  value ? value[0].toUpperCase() + value.slice(1).toLowerCase() : value;
+
+export function formatTimestamp(value) {
+  if (!value) return "Never";
+  return formatSchoolDate(new Date(value), {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+// Turns an axios error into a message the admin can act on.
+export function apiErrorMessage(error, fallback = "Something went wrong. Please try again.") {
+  if (!error?.response) {
+    return "Cannot connect to TraiSki right now. Check your internet connection and try again.";
+  }
+  if (error.response.status === 401 || error.response.status === 403) {
+    return error.response.data?.message
+      ? `${error.response.data.message} Sign out and sign in again with an administrator account.`
+      : "Your session has expired. Sign out and sign in again.";
+  }
+  return error.response.data?.message || fallback;
+}
+
+export function splitName(name) {
+  const parts = name.trim().split(/\s+/);
+  return {
+    first_name: parts.slice(0, -1).join(" "),
+    last_name: parts[parts.length - 1] ?? "",
+  };
+}
+
+export const userKey = (userId) => (userId ? `USR-${userId}` : "");
+const userIdFromKey = (key) => (key ? Number(String(key).replace("USR-", "")) : null);
+
+export function toUser(row) {
+  const role = capitalize(row.role);
+  return {
+    id: userKey(row.user_id),
+    dbId: row.user_id,
+    name: `${row.first_name} ${row.last_name}`.trim(),
+    email: row.email ?? "",
+    username: row.username ?? "",
+    role,
+    status: capitalize(row.status ?? "active"),
+    className: row.class_name || (role === "Teacher" ? "Unassigned" : "Unassigned class"),
+    assignment: row.assignment || (role === "Teacher" ? "Unassigned subject" : "No enrolled subjects"),
+    contactNumber: row.contact_number ?? "",
+    address: row.address ?? "",
+    guardianName: row.guardian_name ?? "",
+    guardianContact: row.guardian_contact ?? "",
+    mustChangePassword: Boolean(row.must_change_password),
+    passwordUpdatedAt: formatTimestamp(row.password_updated_at),
+    lastActive: row.last_login_at ? formatTimestamp(row.last_login_at) : "Not signed in yet",
+  };
+}
+
+function userPayload(user) {
+  return {
+    ...splitName(user.name),
+    email: user.email.trim(),
+    username: user.username.trim(),
+    role: user.role.toLowerCase(),
+    status: user.status.toLowerCase(),
+    class_name: user.className,
+    assignment: user.assignment,
+    contact_number: user.contactNumber,
+    address: user.address,
+    guardian_name: user.guardianName,
+    guardian_contact: user.guardianContact,
+  };
+}
+
+export function toSubject(row) {
+  return {
+    id: row.subject_id,
+    code: row.subject_code,
+    name: row.subject_name,
+    gradeLevel: row.grade_level ?? "",
+    description: row.description ?? "",
+    status: capitalize(row.status ?? "active"),
+  };
+}
+
+export function toClass(row) {
+  return {
+    id: row.class_id,
+    name: row.name,
+    subjectId: row.subject_id,
+    teacherId: userKey(row.teacher_id),
+    coTeachers: row.co_teacher_names ?? "",
+    schedule: row.schedule ?? "",
+    studentIds: (row.student_ids ?? []).map(userKey),
+    status: capitalize(row.status ?? "active"),
+  };
+}
+
+export function toContent(row) {
+  return {
+    id: `${row.source}-${row.content_id}`,
+    source: row.source,
+    contentId: row.content_id,
+    type: row.type,
+    title: row.title,
+    subject: row.subject_name,
+    className: row.class_names || "No sections yet",
+    author: row.author_name ?? "Unknown",
+    progress: row.progress,
+    status: capitalize(row.status),
+    updated: formatTimestamp(row.updated_at),
+  };
+}
+
+export function toAnnouncement(row) {
+  return {
+    id: row.announcement_id,
+    title: row.title,
+    message: row.content,
+    audience: row.audience,
+    classId: row.class_id,
+    author: row.author_name ?? "System Administrator",
+    postedAt: formatTimestamp(row.created_at),
+    status: capitalize(row.status ?? "published"),
+  };
+}
+
+const concernStatus = { open: "Open", in_progress: "In Progress", resolved: "Resolved" };
+const concernStatusValue = { Open: "open", "In Progress": "in_progress", Resolved: "resolved" };
+
+export function toConcern(row) {
+  return {
+    id: `SUP-${row.concern_id}`,
+    dbId: row.concern_id,
+    requester: row.requester_name,
+    role: capitalize(row.requester_role),
+    category: row.category,
+    subject: row.subject,
+    details: row.details ?? "",
+    priority: capitalize(row.priority),
+    status: concernStatus[row.status] ?? "Open",
+    created: formatTimestamp(row.created_at),
+  };
+}
+
+function toReport(row) {
+  return {
+    id: row.report_id,
+    reporter: row.reporter_name ?? "Unknown",
+    reason: row.reason ?? "",
+    details: row.reason ?? "",
+    created: formatTimestamp(row.created_at),
+    status: row.status === "resolved" ? "Resolved" : "Open",
+  };
+}
+
+// "Reported" is not stored; it means visible with at least one open report.
+function moderationStatus(status, reports) {
+  if (status === "archived") return "Archived";
+  if (status === "hidden") return "Hidden";
+  return reports.some((report) => report.status !== "Resolved") ? "Reported" : "Visible";
+}
+
+export function toPeerPost(row) {
+  const reportEntries = row.reports.map(toReport);
+  return {
+    id: row.discussion_id,
+    author: row.author_name ?? "Unknown",
+    subject: row.subject_name,
+    title: row.title,
+    body: row.content,
+    status: moderationStatus(row.status, reportEntries),
+    reports: reportEntries.filter((report) => report.status !== "Resolved").length,
+    reportEntries,
+    created: formatTimestamp(row.created_at),
+    comments: row.replies.map((reply) => {
+      const replyReports = reply.reports.map(toReport);
+      return {
+        id: reply.reply_id,
+        author: reply.author_name ?? "Unknown",
+        body: reply.content,
+        status: moderationStatus(reply.status, replyReports),
+        reportEntries: replyReports,
+      };
+    }),
+  };
+}
+
+export function toLog(row) {
+  return {
+    id: row.log_id,
+    action: row.action,
+    target: row.target ?? "",
+    actor: row.actor_name,
+    timestamp: formatTimestamp(row.created_at),
+    category: row.category,
+  };
+}
+
+const rows = (response) => response.data?.data ?? [];
+
+// Loaders, one per admin resource.
+export const adminLoaders = {
+  users: () => API.get("/users").then((r) => rows(r).filter((row) => row.role !== "admin").map(toUser)),
+  subjects: () => API.get("/subjects").then((r) => rows(r).map(toSubject)),
+  classes: () => API.get("/classes").then((r) => rows(r).map(toClass)),
+  content: () => API.get("/admin/content").then((r) => rows(r).map(toContent)),
+  announcements: () => API.get("/announcements").then((r) => rows(r).map(toAnnouncement)),
+  concerns: () => API.get("/support-concerns").then((r) => rows(r).map(toConcern)),
+  peerPosts: () => API.get("/admin/discussions").then((r) => rows(r).map(toPeerPost)),
+  logs: () => API.get("/admin/logs").then((r) => rows(r).map(toLog)),
+};
+
+// Writes. Each returns the axios promise; the store reloads what changed.
+export const adminRequests = {
+  createUser: (user) => API.post("/users", { ...userPayload(user), password: user.password }),
+  updateUser: (user) => API.put(`/users/${user.dbId}`, userPayload(user)),
+  setUserStatus: (user, status) =>
+    API.put(`/users/${user.dbId}`, { ...userPayload({ ...user, status }), profile: false }),
+  resetPassword: (user, password, forceChange) =>
+    API.post(`/users/${user.dbId}/reset-password`, {
+      new_password: password,
+      must_change_password: forceChange,
+    }),
+
+  saveSubject: (subject) => {
+    const payload = {
+      subject_code: subject.code.trim(),
+      subject_name: subject.name.trim(),
+      grade_level: subject.gradeLevel,
+      description: subject.description,
+      status: subject.status.toLowerCase(),
+    };
+    return subject.id
+      ? API.put(`/subjects/${subject.id}`, payload)
+      : API.post("/subjects", payload);
+  },
+
+  saveClass: (classRecord) => {
+    const payload = {
+      name: classRecord.name.trim(),
+      subject_id: Number(classRecord.subjectId),
+      teacher_id: userIdFromKey(classRecord.teacherId),
+      schedule: classRecord.schedule,
+      status: classRecord.status.toLowerCase(),
+      student_ids: classRecord.studentIds.map(userIdFromKey),
+    };
+    return classRecord.id
+      ? API.put(`/classes/${classRecord.id}`, payload)
+      : API.post("/classes", payload);
+  },
+
+  setContentStatus: (item, status) =>
+    API.patch(`/admin/content/${item.source}/${item.contentId}/status`, {
+      status: status.toLowerCase(),
+    }),
+
+  postAnnouncement: (announcement) =>
+    API.post("/announcements", {
+      title: announcement.title,
+      content: announcement.message,
+      audience: announcement.audience,
+      class_id: announcement.classId ? Number(announcement.classId) : null,
+    }),
+
+  updateConcern: (concern, status) =>
+    API.patch(`/support-concerns/${concern.dbId}/status`, {
+      status: concernStatusValue[status],
+    }),
+
+  moderatePost: (postId, status) =>
+    API.patch(`/admin/discussions/${postId}/status`, { status: status.toLowerCase() }),
+
+  moderateComment: (commentId, status) =>
+    API.patch(`/admin/discussion-replies/${commentId}/status`, { status: status.toLowerCase() }),
+};
