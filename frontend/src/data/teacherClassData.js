@@ -57,7 +57,7 @@ const subjectAssignments = {
   GENMATH: [
     "Functions Problem Set",
     "Graphing Performance Task",
-    "Quarter Skills Check",
+    "Term Skills Check",
   ],
   ELS: [
     "Earth Systems Activity",
@@ -239,7 +239,7 @@ export function getClassAssignments(subject, section) {
   const titles = linkedAssignments?.map((assignment) => assignment.title) ?? subjectAssignments[subject.code] ?? [
     "Written Activity",
     "Performance Task",
-    "Quarter Assessment",
+    "Term Assessment",
   ];
 
   return titles.map((title, index) => {

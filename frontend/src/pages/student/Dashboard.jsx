@@ -1,5 +1,13 @@
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  ClipboardList,
+  Lightbulb,
+} from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
 import { savedUserFirstName } from "../../utils/savedUser";
 import {
@@ -19,25 +27,18 @@ import {
   shiftMonth,
 } from "../../utils/dateTime";
 
-// Upcoming deadlines grouped by date; a placeholder group keeps the card usable when there are none.
-function getDeadlineGroups(deadlineDates, enrolledSubjects, courseAssignments) {
-  const groups = deadlineDates.map((date) => ({
-    date,
-    tasks: enrolledSubjects
-      .map((subject) => {
-        const tasks = (courseAssignments[subject.code] ?? []).filter(
-          (assignment) => assignment.status === "To submit" && assignment.due.startsWith(date),
-        );
-        return {
-          code: subject.code,
-          title: subject.name,
-          type: tasks[0]?.title,
-          count: tasks.length,
-        };
-      })
-      .filter((subject) => subject.count > 0),
-  }));
-  return groups.length ? groups : [{ date: "No upcoming deadlines", tasks: [] }];
+// Unsubmitted work with the given status, per subject (soonest due first):
+// [{ subject, count, next }], where `next` is the subject's most urgent one.
+function getTaskSubjects(status, enrolledSubjects, courseAssignments) {
+  return enrolledSubjects
+    .map((subject) => {
+      const tasks = (courseAssignments[subject.code] ?? [])
+        .filter((assignment) => assignment.status === status)
+        .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+      return { subject, count: tasks.length, next: tasks[0] };
+    })
+    .filter((item) => item.count > 0)
+    .sort((a, b) => new Date(a.next.dueDate) - new Date(b.next.dueDate));
 }
 
 function Dashboard({
@@ -51,15 +52,23 @@ function Dashboard({
     completedSubjects,
     courseAssignments,
     studentSubmissions,
-    deadlineDates,
   } = useStudentData();
-  const deadlineGroups = getDeadlineGroups(deadlineDates, enrolledSubjects, courseAssignments);
+  const taskGroups = [
+    { key: "due", status: "To submit", label: (count) => `${count} ${count === 1 ? "assignment" : "assignments"} due`, icon: ClipboardList, color: "text-school-red" },
+    { key: "missing", status: "Missing", label: (count) => `${count} missing ${count === 1 ? "assignment" : "assignments"}`, icon: CircleAlert, color: "text-school-red" },
+  ]
+    .map((group) => {
+      const subjects = getTaskSubjects(group.status, enrolledSubjects, courseAssignments);
+      return { ...group, subjects, total: subjects.reduce((sum, item) => sum + item.count, 0) };
+    })
+    .filter((group) => group.total > 0);
+  const needsPhoto = !identity.avatar;
+  const [openTaskGroup, setOpenTaskGroup] = useState(null);
   const currentTime = useCurrentTime(1_000);
   const schoolDate = getSchoolDateParts(currentTime);
   const academicContext = getAcademicContext(currentTime);
   const [courseTab, setCourseTab] = useState("enrolled");
   const [courseStart, setCourseStart] = useState(0);
-  const [deadlineIndex, setDeadlineIndex] = useState(0);
   const [calendarOffset, setCalendarOffset] = useState(0);
   const safeCalendarOffset = Number.isInteger(calendarOffset)
     ? calendarOffset
@@ -509,78 +518,75 @@ function Dashboard({
             </div>
           </article>
 
-          {/* Tasks */}
+          {/* To-do: a profile reminder, then assignments due and missing,
+              each opening into the subjects they belong to. */}
           <article className="rounded-xl border border-stone-200 bg-stone-50 shadow-sm">
-            <div className="flex items-center justify-between gap-3 border-b border-stone-100 px-4 py-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-                  To-do
-                </p>
-                <h2 className="mt-1 text-lg font-semibold text-stone-900">
-                  Deadlines
-                </h2>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  aria-label="Previous deadline date"
-                  disabled={deadlineIndex === 0}
-                  onClick={() =>
-                    setDeadlineIndex((current) => Math.max(0, current - 1))
-                  }
-                  className="grid h-8 w-8 place-items-center rounded-lg border border-stone-200 text-school-red hover:bg-red-50 disabled:text-stone-300 disabled:hover:bg-transparent"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <span className="min-w-14 text-center text-sm font-semibold text-stone-800">
-                  {deadlineGroups[deadlineIndex].date}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Next deadline date"
-                  disabled={deadlineIndex === deadlineGroups.length - 1}
-                  onClick={() =>
-                    setDeadlineIndex((current) =>
-                      Math.min(deadlineGroups.length - 1, current + 1),
-                    )
-                  }
-                  className="grid h-8 w-8 place-items-center rounded-lg bg-school-red text-white hover:bg-school-red-dark disabled:bg-stone-200 disabled:text-stone-400"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
+            <div className="flex items-center gap-2.5 border-b border-stone-100 px-4 py-3">
+              <CircleCheck className="h-5 w-5 text-school-red" />
+              <h2 className="text-lg font-semibold text-stone-900">To-do</h2>
             </div>
 
-            <div className="max-h-52 divide-y divide-stone-100 overflow-y-auto">
-              {deadlineGroups[deadlineIndex].tasks.map((deadline) => (
+            <div className="divide-y divide-stone-100">
+              {needsPhoto && (
                 <button
-                  key={deadline.title}
                   type="button"
-                  onClick={() =>
-                    onNavigate(
-                      "Modules",
-                      enrolledSubjects.find(
-                        (subject) => subject.code === deadline.code,
-                      ),
-                      "Assignments",
-                    )
-                  }
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-200 hover:bg-amber-100"
+                  onClick={() => onNavigate("Profile")}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-school-red transition-colors duration-200 hover:bg-amber-100"
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-stone-800">
-                      {deadline.title}
-                    </span>
-
-                    <span className="mt-1 block text-xs text-stone-500 group-hover:text-red-100">
-                      {deadline.type}
-                    </span>
-                  </span>
-                  <span className="grid h-8 min-w-8 shrink-0 place-items-center rounded-full bg-school-red px-2 text-sm font-bold text-white shadow-sm">
-                    {deadline.count}
-                  </span>
+                  <Lightbulb className="h-4 w-4 shrink-0" />
+                  Add a profile photo
                 </button>
-              ))}
+              )}
+
+              {taskGroups.map(({ key, label, icon: Icon, color, subjects, total }) => {
+                const isOpen = openTaskGroup === key;
+                return (
+                  <div key={key}>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenTaskGroup(isOpen ? null : key)}
+                      className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold transition-colors duration-200 hover:bg-amber-100 ${color}`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="flex-1">{label(total)}</span>
+                      <ChevronDown className={`h-4 w-4 transition ${isOpen ? "rotate-180" : ""}`} />
+                    </button>
+                    {isOpen && (
+                      <div className="max-h-64 divide-y divide-stone-100 overflow-y-auto border-t border-stone-100 bg-stone-50/70">
+                        {subjects.map(({ subject, count, next }) => (
+                          <button
+                            key={subject.code}
+                            type="button"
+                            onClick={() => onNavigate("Modules", subject, "Assignments")}
+                            className="flex w-full items-center gap-3 py-2.5 pl-6 pr-4 text-left transition-colors duration-200 hover:bg-amber-100"
+                          >
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-stone-400" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-semibold text-stone-800">
+                                {subject.name}
+                              </span>
+                              <span className="block truncate text-xs text-stone-500">
+                                {next.title} · {key === "missing" ? "was due" : "due"} {next.due}
+                              </span>
+                            </span>
+                            <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-stone-200 px-1.5 text-xs font-bold text-stone-700">
+                              {count}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {!needsPhoto && !taskGroups.length && (
+                <p className="flex items-center gap-3 px-4 py-4 text-sm text-stone-500">
+                  <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                  You're all caught up. Nothing to do right now.
+                </p>
+              )}
             </div>
           </article>
         </div>

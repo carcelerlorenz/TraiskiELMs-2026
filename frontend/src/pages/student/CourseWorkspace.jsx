@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   BookOpen,
   ArrowLeft,
   CalendarDays,
+  Check,
   ChevronDown,
+  Circle,
   ClipboardCheck,
+  Download,
   FileText,
   GraduationCap,
   Megaphone,
-  Presentation,
+  Play,
   Save,
   Send,
   Upload,
@@ -16,9 +19,11 @@ import {
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
 import { maxAttempts } from "../../utils/studentApi";
-import { downloadSubmissionFile } from "../../utils/sharedApi";
+import { downloadSubmissionFile, openModuleHandout } from "../../utils/sharedApi";
 import useCurrentTime from "../../hooks/useCurrentTime";
-import { formatRelativeTime } from "../../utils/dateTime";
+import { formatRelativeTime, formatSchoolDate } from "../../utils/dateTime";
+import LessonView from "./LessonView";
+import { lessonIcons } from "./lessonIcons";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import cover1 from "../../../PHOTO/optimized/Cover (1).webp";
@@ -40,6 +45,31 @@ const moduleCovers = [
   cover7,
   cover8,
 ];
+
+// Columns of a module's section table: Section, Submitted, Score, Due, Status
+// (only Section and Status on phones).
+const lessonColumns = "grid grid-cols-[minmax(0,1fr)_4rem] gap-3 sm:grid-cols-[minmax(0,1fr)_5.5rem_4.5rem_6.5rem_4rem]";
+
+// Small pie showing how much of a module is done.
+function ProgressPie({ percent }) {
+  const radius = 7;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <svg viewBox="0 0 18 18" className="h-4.5 w-4.5 -rotate-90" aria-hidden="true">
+      <circle cx="9" cy="9" r={radius} fill="none" stroke="currentColor" strokeWidth="4" className="text-stone-300" />
+      <circle
+        cx="9"
+        cy="9"
+        r={radius}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="4"
+        strokeDasharray={`${(percent / 100) * circumference} ${circumference}`}
+        className="text-emerald-500"
+      />
+    </svg>
+  );
+}
 
 const courseTabs = [
   ["Modules", BookOpen],
@@ -72,6 +102,15 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
   const subjectCoverStep = [1, 3, 5, 7][subjectCoverOffset % 4];
   const [activeTab, setActiveTab] = useState(initialTab);
   const [expandedModule, setExpandedModule] = useState(0);
+  const [openLessonId, setOpenLessonId] = useState(null);
+  const openLessonModule = modules.find((module) => module.lessons.some((lesson) => lesson.id === openLessonId)) ?? null;
+  const workspaceRef = useRef(null);
+  const openLesson = (lessonId) => {
+    setOpenLessonId(lessonId);
+    workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const [openingHandoutId, setOpeningHandoutId] = useState(null);
+  const [handoutError, setHandoutError] = useState("");
   const [selectedAssignmentId, setSelectedAssignmentId] = useState(null);
   const selectedAssignment = assignments.find((item) => item.id === selectedAssignmentId) ?? null;
   const setSelectedAssignment = (assignment) => setSelectedAssignmentId(assignment?.id ?? null);
@@ -125,6 +164,18 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
       setSubmissionFeedback({ type: "error", message: error.message });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openHandout = async (module) => {
+    setOpeningHandoutId(module.id);
+    setHandoutError("");
+    try {
+      await openModuleHandout(module.id, module.handout.name);
+    } catch (error) {
+      setHandoutError(error.message);
+    } finally {
+      setOpeningHandoutId(null);
     }
   };
 
@@ -253,6 +304,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
               onClick={() => {
                 setActiveTab(label);
                 setSelectedAssignment(null);
+                setOpenLessonId(null);
               }}
               className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-3 text-left text-sm font-medium transition 2xl:w-full 2xl:gap-3 ${
                 activeTab === label
@@ -266,7 +318,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
           ))}
         </nav>
 
-        <main className="min-w-0 rounded-2xl border border-stone-200 bg-white shadow-sm">
+        <main ref={workspaceRef} className="min-w-0 scroll-mt-28 rounded-2xl border border-stone-200 bg-white shadow-sm">
           <div className="border-b border-stone-100 px-5 py-4 sm:px-6">
             <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
               {activeSubject.name}
@@ -276,8 +328,27 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
             </h2>
           </div>
 
-          {activeTab === "Modules" && (
+          {activeTab === "Modules" && openLessonModule && (
+            <LessonView
+              module={openLessonModule}
+              lessonId={openLessonId}
+              onBack={() => setOpenLessonId(null)}
+              onOpenLesson={openLesson}
+              onOpenAssignment={(assignment) => {
+                setOpenLessonId(null);
+                setActiveTab("Assignments");
+                openAssignment(assignments.find((item) => item.id === assignment.id) ?? assignment);
+              }}
+            />
+          )}
+
+          {activeTab === "Modules" && !openLessonModule && (
             <div className="space-y-3 p-4 sm:p-5">
+              {handoutError && (
+                <FeedbackBanner type="error" onDismiss={() => setHandoutError("")}>
+                  {handoutError}
+                </FeedbackBanner>
+              )}
               {!modules.length && (
                 <EmptyState compact icon={BookOpen} title="No modules yet" description="Your teacher has not published any modules for this subject." />
               )}
@@ -288,11 +359,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                     key={module.id}
                     className="overflow-hidden rounded-xl border border-stone-200"
                   >
-                    <button
-                      type="button"
-                      onClick={() => setExpandedModule(isExpanded ? -1 : index)}
-                      className="flex w-full items-center gap-2.5 p-3 text-left transition hover:bg-amber-50/60 sm:gap-4 sm:p-4"
-                    >
+                    <div className="flex items-center gap-2.5 p-3 sm:gap-4 sm:p-4">
                       <img
                         src={
                           moduleCovers[
@@ -301,39 +368,126 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                           ]
                         }
                         alt=""
-                        className="h-12 w-16 shrink-0 rounded-lg object-cover shadow-sm sm:h-16 sm:w-24 sm:rounded-xl"
+                        className="h-16 w-20 shrink-0 rounded-lg object-cover shadow-sm sm:h-24 sm:w-36 sm:rounded-xl"
                       />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold text-stone-900 sm:text-base">
-                          {index + 1}. {module.title}
-                        </span>
-                        <span className="mt-1 hidden text-sm text-stone-500 sm:block">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-stone-900 sm:text-base">
+                          {module.number}. {module.title}
+                          {module.startsTerm && module.term && (
+                            <span className="text-school-red"> ({module.term})</span>
+                          )}
+                        </p>
+                        <p className="mt-1 hidden text-sm text-stone-500 sm:block">
                           {module.description}
-                        </span>
-                      </span>
-                      <span className="hidden text-xs font-bold text-stone-400 sm:inline">
-                        {module.lessons.length} {module.lessons.length === 1 ? "section" : "sections"}
-                      </span>
-                      <ChevronDown
-                        className={`h-5 w-5 text-school-red transition ${isExpanded ? "rotate-180" : ""}`}
-                      />
-                    </button>
-                    {isExpanded && (
-                      <div className="divide-y divide-stone-100 border-t border-stone-100 bg-stone-50/70 px-4">
-                        {!module.lessons.length && <p className="py-3 text-sm text-stone-500">{module.description || "No lessons listed yet."}</p>}
-                        {module.lessons.map((lesson, lessonIndex) => (
-                          <div
-                            key={`${lessonIndex}-${lesson}`}
-                            className="flex w-full items-center gap-3 py-3 text-left text-sm font-semibold text-stone-700"
+                        </p>
+                        {module.nextLesson && (
+                          <button
+                            type="button"
+                            onClick={() => openLesson(module.nextLesson.id)}
+                            className="mt-2 flex items-center gap-2 rounded-lg py-1 text-sm font-semibold text-stone-800 hover:text-school-red"
                           >
-                            {lessonIndex === 1 ? (
-                              <Presentation className="h-4 w-4" />
+                            {module.done === module.lessons.length ? (
+                              <>
+                                Completed
+                                <Check className="h-4 w-4 text-emerald-600" />
+                              </>
                             ) : (
-                              <FileText className="h-4 w-4" />
+                              <>
+                                {module.done > 0 && <ProgressPie percent={module.percent} />}
+                                {module.done > 0 ? `${module.percent}% Resume` : "Start"}
+                                <Play className="h-4 w-4" />
+                              </>
                             )}
-                            <span className="flex-1">{lesson}</span>
-                          </div>
-                        ))}
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpandedModule(isExpanded ? -1 : index)}
+                        className="flex shrink-0 items-center gap-1.5 self-end rounded-lg px-2 py-1.5 text-xs font-bold text-stone-500 hover:bg-amber-50 sm:self-center"
+                      >
+                        <span className="hidden sm:inline">
+                          {module.lessons.length} {module.lessons.length === 1 ? "section" : "sections"}
+                        </span>
+                        <ChevronDown className={`h-5 w-5 text-school-red transition ${isExpanded ? "rotate-180" : ""}`} />
+                      </button>
+                    </div>
+                    {isExpanded && (
+                      <div className="border-t border-stone-100 bg-stone-50/70">
+                        {module.handout && (
+                          <button
+                            type="button"
+                            onClick={() => openHandout(module)}
+                            disabled={openingHandoutId === module.id}
+                            className="flex w-full items-center gap-3 border-b border-stone-100 px-4 py-3 text-left text-sm font-semibold text-school-red transition hover:underline disabled:opacity-60"
+                          >
+                            <FileText className="h-4 w-4 shrink-0" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block">Handout</span>
+                              <span className="block truncate text-xs font-medium text-stone-500">
+                                {module.handout.name}
+                                {module.handout.size ? ` · ${Math.max(1, Math.round(module.handout.size / 1024))} KB` : ""}
+                              </span>
+                            </span>
+                            <span className="flex items-center gap-1.5 text-xs font-bold">
+                              <Download className="h-4 w-4" />
+                              {openingHandoutId === module.id ? "Opening..." : "Open"}
+                            </span>
+                          </button>
+                        )}
+                        {!module.lessons.length && !module.handout && <p className="px-4 py-3 text-sm text-stone-500">{module.description || "No lessons listed yet."}</p>}
+                        {module.lessons.length > 0 && (
+                          <>
+                            <div className={`${lessonColumns} border-b border-stone-100 px-4 py-2 text-xs font-bold text-stone-500`}>
+                              <span>Section</span>
+                              <span className="hidden sm:block">Submitted</span>
+                              <span className="hidden sm:block">Score</span>
+                              <span className="hidden sm:block">Due</span>
+                              <span className="text-center">Status</span>
+                            </div>
+                            <div className="divide-y divide-stone-100">
+                              {module.lessons.map((lesson) => {
+                                const LessonIcon = lessonIcons[lesson.kind] ?? FileText;
+                                const submitted = lesson.submittedAt
+                                  ? formatSchoolDate(new Date(lesson.submittedAt), { month: "short", day: "numeric" })
+                                  : "";
+                                return (
+                                  <button
+                                    key={lesson.id}
+                                    type="button"
+                                    onClick={() => openLesson(lesson.id)}
+                                    className={`${lessonColumns} w-full items-center px-4 py-3 text-left text-sm transition hover:bg-amber-50`}
+                                  >
+                                    <span className="flex min-w-0 items-center gap-3">
+                                      <LessonIcon className="h-4 w-4 shrink-0 text-stone-500" />
+                                      <span className="min-w-0">
+                                        <span className="block font-semibold text-stone-800">{lesson.title}</span>
+                                        {(lesson.due || lesson.score) && (
+                                          <span className="block text-xs text-stone-500 sm:hidden">
+                                            {[lesson.score && `Score ${lesson.score}`, lesson.due && `Due ${lesson.due}`].filter(Boolean).join(" • ")}
+                                          </span>
+                                        )}
+                                      </span>
+                                    </span>
+                                    <span className="hidden text-stone-600 sm:block">{submitted}</span>
+                                    <span className="hidden text-stone-600 sm:block">{lesson.score ?? ""}</span>
+                                    <span className="hidden text-stone-600 sm:block">{lesson.due ?? ""}</span>
+                                    <span className="flex justify-center">
+                                      {lesson.done ? (
+                                        <Check className="h-5 w-5 text-emerald-600" aria-label="Done" />
+                                      ) : lesson.missing ? (
+                                        <span className="text-xs font-bold text-school-red">Missing</span>
+                                      ) : (
+                                        <Circle className="h-4 w-4 text-stone-400" aria-label="Not done" />
+                                      )}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </>
+                        )}
                       </div>
                     )}
                   </article>

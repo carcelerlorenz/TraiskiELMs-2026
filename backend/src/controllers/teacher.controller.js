@@ -3,8 +3,7 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { getClassStudentIds, notifyUsers } from "../utils/notify.js";
 import { taughtBy } from "../utils/classAccess.js";
-
-const gradingPeriods = ["First Quarter", "Second Quarter", "Third Quarter", "Fourth Quarter"];
+import { gradingPeriods, syncLessonRows } from "../utils/lessons.js";
 
 // Returns the class if it is active and taught (or co-taught) by this teacher, otherwise null.
 async function findOwnClass(teacherId, classId) {
@@ -133,7 +132,7 @@ export async function getOverview(req, res) {
             : [[]];
 
         const [modules] = await pool.query(
-            `SELECT module_id, class_id, title, description, lessons, position, published, status
+            `SELECT module_id, class_id, title, description, lessons, position, grading_period, published, status
              FROM modules
              WHERE class_id IN (?) AND status <> 'archived'
              ORDER BY position, module_id`,
@@ -371,25 +370,44 @@ export async function createModule(req, res) {
         const classRecord = await findOwnClass(req.user.user_id, req.params.classId);
         if (!classRecord) return notFound(res, "Class not found.");
         if (!req.body.title?.trim()) return badRequest(res, "Module title is required.");
+        if (req.body.grading_period && !gradingPeriods.includes(req.body.grading_period)) {
+            return badRequest(res, "Choose a valid grading period.");
+        }
+        const lessons = cleanLessons(req.body.lessons);
 
         const [[last]] = await pool.query(
             "SELECT COALESCE(MAX(position), 0) AS position FROM modules WHERE class_id = ? AND status <> 'archived'",
             [classRecord.class_id]
         );
 
-        const [result] = await pool.query(
-            `INSERT INTO modules (class_id, title, description, lessons, position, published, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [
-                classRecord.class_id,
-                req.body.title.trim(),
-                req.body.description || null,
-                JSON.stringify(cleanLessons(req.body.lessons)),
-                last.position + 1,
-                req.body.published ? 1 : 0,
-                req.user.user_id
-            ]
-        );
+        // The module and its lesson rows are saved together.
+        const connection = await pool.getConnection();
+        let moduleId;
+        try {
+            await connection.beginTransaction();
+            const [result] = await connection.query(
+                `INSERT INTO modules (class_id, title, description, lessons, position, grading_period, published, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    classRecord.class_id,
+                    req.body.title.trim(),
+                    req.body.description || null,
+                    JSON.stringify(lessons),
+                    last.position + 1,
+                    req.body.grading_period || gradingPeriods[0],
+                    req.body.published ? 1 : 0,
+                    req.user.user_id
+                ]
+            );
+            moduleId = result.insertId;
+            await syncLessonRows(connection, moduleId, lessons);
+            await connection.commit();
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
 
         await logActivity(req, "Module created", `${req.body.title.trim()} • ${classRecord.name}`, "Content");
         if (req.body.published) {
@@ -399,7 +417,7 @@ export async function createModule(req, res) {
         res.status(201).json({
             success: true,
             message: "Module created.",
-            data: { module_id: result.insertId }
+            data: { module_id: moduleId }
         });
 
     } catch (error) {
@@ -432,9 +450,15 @@ export async function updateModule(req, res) {
             fields.push("description = ?");
             values.push(req.body.description || null);
         }
-        if (req.body.lessons !== undefined) {
+        const lessons = req.body.lessons === undefined ? null : cleanLessons(req.body.lessons);
+        if (lessons) {
             fields.push("lessons = ?");
-            values.push(JSON.stringify(cleanLessons(req.body.lessons)));
+            values.push(JSON.stringify(lessons));
+        }
+        if (req.body.grading_period !== undefined) {
+            if (!gradingPeriods.includes(req.body.grading_period)) return badRequest(res, "Choose a valid grading period.");
+            fields.push("grading_period = ?");
+            values.push(req.body.grading_period);
         }
         if (req.body.published !== undefined) {
             fields.push("published = ?");
@@ -442,7 +466,18 @@ export async function updateModule(req, res) {
         }
         if (fields.length === 0) return badRequest(res, "Nothing to update.");
 
-        await pool.query(`UPDATE modules SET ${fields.join(", ")} WHERE module_id = ?`, [...values, moduleRecord.module_id]);
+        const connection = await pool.getConnection();
+        try {
+            await connection.beginTransaction();
+            await connection.query(`UPDATE modules SET ${fields.join(", ")} WHERE module_id = ?`, [...values, moduleRecord.module_id]);
+            if (lessons) await syncLessonRows(connection, moduleRecord.module_id, lessons);
+            await connection.commit();
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
+        }
 
         const action = req.body.published === undefined
             ? "Module updated"

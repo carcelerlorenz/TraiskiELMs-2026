@@ -113,6 +113,12 @@
     background-color: #132a22 !important;
   }
 
+  .dark .text-emerald-600,
+  .dark .text-emerald-700,
+  .dark .text-emerald-800 {
+    color: #7fd8b0 !important;
+  }
+
   .dark .bg-violet-50 {
     background-color: #251d35 !important;
   }

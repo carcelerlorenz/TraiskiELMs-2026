@@ -37,7 +37,7 @@ export async function getOverview(req, res) {
         );
 
         const classIds = classes.map((item) => item.class_id);
-        const empty = { me, classes, assignments: [], submissions: [], modules: [], announcements: [], classmates: [] };
+        const empty = { me, classes, assignments: [], submissions: [], modules: [], lessons: [], lessonProgress: [], announcements: [], classmates: [] };
 
         // School-wide announcements apply even before the student has classes.
         const [schoolAnnouncements] = await pool.query(
@@ -72,12 +72,34 @@ export async function getOverview(req, res) {
             : [[]];
 
         const [modules] = await pool.query(
-            `SELECT module_id, class_id, title, description, lessons, position
+            `SELECT module_id, class_id, title, description, position, grading_period, handout_name, handout_size
              FROM modules
              WHERE class_id IN (?) AND published = 1 AND status = 'visible'
              ORDER BY position, module_id`,
             [classIds]
         );
+
+        // Lesson list (not the page content, which loads when a lesson opens)
+        // and this student's progress on each lesson.
+        const moduleIds = modules.map((item) => item.module_id);
+        const [lessons] = moduleIds.length
+            ? await pool.query(
+                `SELECT lesson_id, module_id, position, title, kind, assignment_id,
+                        COALESCE(JSON_LENGTH(quiz), 0) AS question_count
+                 FROM module_lessons
+                 WHERE module_id IN (?)
+                 ORDER BY module_id, position, lesson_id`,
+                [moduleIds]
+            )
+            : [[]];
+        const [lessonProgress] = lessons.length
+            ? await pool.query(
+                `SELECT lesson_id, completed_at, score, total, attempts
+                 FROM lesson_progress
+                 WHERE student_id = ? AND lesson_id IN (?)`,
+                [studentId, lessons.map((item) => item.lesson_id)]
+            )
+            : [[]];
 
         const [classAnnouncements] = await pool.query(
             `SELECT a.announcement_id, a.class_id, a.title, a.content, a.audience, a.created_at,
@@ -106,6 +128,8 @@ export async function getOverview(req, res) {
                 assignments,
                 submissions,
                 modules,
+                lessons,
+                lessonProgress,
                 announcements: [...classAnnouncements, ...schoolAnnouncements],
                 classmates
             }
@@ -287,6 +311,199 @@ export async function downloadSubmissionFile(req, res) {
         res.status(500).json({
             success: false,
             message: "Failed to download the file."
+        });
+    }
+}
+
+
+// MODULE HANDOUT: students of the class see it once the module is published
+// and visible; the class's teachers and admins can always open it.
+export async function downloadModuleHandout(req, res) {
+    try {
+        const [[row]] = await pool.query(
+            `SELECT class_id, published, status, handout_name, handout_path, handout_type
+             FROM modules
+             WHERE module_id = ?`,
+            [req.params.id]
+        );
+
+        const { role, user_id } = req.user;
+        let allowed = Boolean(row) && role === "admin";
+        if (row && role === "teacher") {
+            allowed = (await getClassTeacherIds(row.class_id)).includes(user_id);
+        } else if (row && role === "student" && row.published && row.status === "visible") {
+            const [[enrollment]] = await pool.query(
+                "SELECT 1 FROM class_enrollments WHERE class_id = ? AND student_id = ?",
+                [row.class_id, user_id]
+            );
+            allowed = Boolean(enrollment);
+        }
+        const fullPath = allowed && row.handout_path ? resolveUpload(row.handout_path) : null;
+
+        if (!fullPath) {
+            return res.status(404).json({ success: false, message: "Handout not found." });
+        }
+
+        res.type(row.handout_type || "application/octet-stream");
+        res.download(fullPath, row.handout_name, (error) => {
+            if (error && !res.headersSent) {
+                res.status(404).json({ success: false, message: "Handout not found." });
+            }
+        });
+
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Download module handout error:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to open the handout."
+        });
+    }
+}
+
+
+// LESSONS: a lesson the student may open (their class's published, visible
+// module), with its saved progress; null otherwise. An activity's assignment
+// only counts while students can see it.
+async function findStudentLesson(studentId, lessonId) {
+    const [[lesson]] = await pool.query(
+        `SELECT l.lesson_id, l.module_id, l.position, l.title, l.kind, l.body, a.assignment_id, l.quiz,
+                p.completed_at, p.score, p.total, p.attempts
+         FROM module_lessons l
+         JOIN modules m ON m.module_id = l.module_id
+         JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
+         LEFT JOIN assignments a ON a.assignment_id = l.assignment_id AND a.status = 'visible'
+         LEFT JOIN lesson_progress p ON p.lesson_id = l.lesson_id AND p.student_id = e.student_id
+         WHERE l.lesson_id = ? AND m.published = 1 AND m.status = 'visible'`,
+        [studentId, lessonId]
+    );
+    return lesson ?? null;
+}
+
+const quizItems = (lesson) => (Array.isArray(lesson.quiz) ? lesson.quiz : []);
+
+const progressOf = (lesson) => ({
+    completed_at: lesson.completed_at ?? null,
+    score: lesson.score ?? null,
+    total: lesson.total ?? null,
+    attempts: lesson.attempts ?? 0
+});
+
+// One lesson page. Quiz answers stay on the server until the quiz is taken.
+export async function getLesson(req, res) {
+    try {
+        const lesson = await findStudentLesson(req.user.user_id, req.params.id);
+        if (!lesson) return res.status(404).json({ success: false, message: "Lesson not found." });
+
+        res.status(200).json({
+            success: true,
+            data: {
+                lesson_id: lesson.lesson_id,
+                module_id: lesson.module_id,
+                title: lesson.title,
+                kind: lesson.kind,
+                body: Array.isArray(lesson.body) ? lesson.body : [],
+                assignment_id: lesson.assignment_id,
+                questions: quizItems(lesson).map(({ question, choices }) => ({ question, choices })),
+                progress: progressOf(lesson)
+            }
+        });
+
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Get lesson error:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to load the lesson."
+        });
+    }
+}
+
+// Marks a lesson done once the student has opened it. Activities linked to
+// an assignment and quizzes with questions are done when submitted instead.
+export async function completeLesson(req, res) {
+    try {
+        const lesson = await findStudentLesson(req.user.user_id, req.params.id);
+        if (!lesson) return res.status(404).json({ success: false, message: "Lesson not found." });
+        if ((lesson.kind === "quiz" && quizItems(lesson).length) || (lesson.kind === "activity" && lesson.assignment_id)) {
+            return res.status(400).json({ success: false, message: "This lesson is completed by submitting it." });
+        }
+
+        await pool.query(
+            `INSERT INTO lesson_progress (lesson_id, student_id, completed_at)
+             VALUES (?, ?, NOW())
+             ON DUPLICATE KEY UPDATE completed_at = COALESCE(completed_at, VALUES(completed_at))`,
+            [lesson.lesson_id, req.user.user_id]
+        );
+
+        res.status(200).json({ success: true, message: "Lesson completed." });
+
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Complete lesson error:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to save your progress."
+        });
+    }
+}
+
+// Scores a knowledge check. Retakes are allowed; the best score is kept.
+export async function submitQuiz(req, res) {
+    try {
+        const lesson = await findStudentLesson(req.user.user_id, req.params.id);
+        if (!lesson) return res.status(404).json({ success: false, message: "Lesson not found." });
+
+        const items = quizItems(lesson);
+        const answers = req.body.answers;
+        if (lesson.kind !== "quiz" || !items.length) {
+            return res.status(400).json({ success: false, message: "This lesson has no quiz." });
+        }
+        if (!Array.isArray(answers) || answers.length !== items.length
+            || !answers.every((answer, index) => Number.isInteger(answer) && answer >= 0 && answer < items[index].choices.length)) {
+            return res.status(400).json({ success: false, message: "Answer every question before submitting." });
+        }
+
+        const results = items.map((item, index) => ({
+            chosen: answers[index],
+            answer: item.answer,
+            correct: answers[index] === item.answer,
+            explanation: item.explanation
+        }));
+        const score = results.filter((result) => result.correct).length;
+
+        await pool.query(
+            `INSERT INTO lesson_progress (lesson_id, student_id, completed_at, score, total, attempts)
+             VALUES (?, ?, NOW(), ?, ?, 1)
+             ON DUPLICATE KEY UPDATE
+                completed_at = COALESCE(completed_at, VALUES(completed_at)),
+                score = GREATEST(COALESCE(score, 0), VALUES(score)),
+                total = VALUES(total),
+                attempts = attempts + 1`,
+            [lesson.lesson_id, req.user.user_id, score, items.length]
+        );
+
+        res.status(200).json({
+            success: true,
+            data: {
+                score,
+                total: items.length,
+                best: Math.max(score, lesson.score ?? 0),
+                attempts: (lesson.attempts ?? 0) + 1,
+                results
+            }
+        });
+
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Submit quiz error:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to submit the quiz."
         });
     }
 }

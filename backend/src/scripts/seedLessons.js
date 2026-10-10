@@ -1,0 +1,147 @@
+import mysql from "mysql2/promise";
+import dotenv from "dotenv";
+import { subjects } from "./content/index.js";
+import { handouts } from "./handoutContent.js";
+import { syncLessonRows } from "../utils/lessons.js";
+
+dotenv.config();
+
+// Builds the example course outline (content/*.js) in every active class of
+// those subjects that already has modules from npm run seed:examples: eight
+// published modules, two per grading period, each with three lesson pages:
+//   n.1 Lesson Guide       reading (the module handout's objectives and text)
+//   n.2 Learning Activity  activity, linked to the class assignment if any
+//   n.3 Knowledge Check    five-question quiz
+// Missing modules are added; existing ones are moved into place and
+// published. Lessons a teacher renamed are left alone, and content already
+// saved in a lesson is never replaced. A linked assignment moves to its
+// module's grading period. Each class is saved completely or not at all.
+//
+// Run with: npm run seed:lessons (after npm run migrate and seed:examples),
+// then npm run seed:handout for the new modules' handout PDFs.
+
+const lessonTitles = (position) => [
+    `${position}.1 Lesson Guide`,
+    `${position}.2 Learning Activity`,
+    `${position}.3 Knowledge Check`,
+];
+const seededTitle = /^\d+\.[123] (Lesson Guide|Learning Activity|Knowledge Check)$/;
+
+const lessonGuide = ({ objectives, content }) => [
+    ["h", "Learning objectives"],
+    ["p", "By the end of this module, you should be able to:"],
+    ...objectives.map((text) => ["bullet", text]),
+    ...content,
+];
+
+async function seedClass(db, classRecord, subject) {
+    const [existing] = await db.query(
+        "SELECT module_id, title, lessons FROM modules WHERE class_id = ? AND status <> 'archived'",
+        [classRecord.class_id]
+    );
+    let added = 0;
+
+    for (const [index, plan] of subject.modules.entries()) {
+        const position = index + 1;
+        const titles = lessonTitles(position);
+        let module = existing.find((row) => row.title === plan.title);
+        if (!module) {
+            const [result] = await db.query(
+                `INSERT INTO modules (class_id, title, description, lessons, position, grading_period, published, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+                [classRecord.class_id, plan.title, plan.description, JSON.stringify(titles), position, plan.term, classRecord.teacher_id]
+            );
+            module = { module_id: result.insertId, lessons: [] };
+            added += 1;
+        }
+
+        // Only lesson lists this script made are renumbered.
+        const current = Array.isArray(module.lessons) ? module.lessons : [];
+        const ownLessons = current.every((title) => seededTitle.test(title));
+        await db.query(
+            `UPDATE modules SET position = ?, grading_period = ?, published = 1${ownLessons ? ", lessons = ?" : ""} WHERE module_id = ?`,
+            ownLessons ? [position, plan.term, JSON.stringify(titles), module.module_id] : [position, plan.term, module.module_id]
+        );
+        if (!ownLessons) continue;
+        await syncLessonRows(db, module.module_id, titles);
+
+        const [[assignment]] = plan.assignment
+            ? await db.query(
+                "SELECT assignment_id FROM assignments WHERE class_id = ? AND title = ? AND status <> 'archived' LIMIT 1",
+                [classRecord.class_id, plan.assignment]
+            )
+            : [[]];
+        if (assignment) {
+            await db.query("UPDATE assignments SET grading_period = ? WHERE assignment_id = ?", [plan.term, assignment.assignment_id]);
+        }
+
+        const handout = plan.handout ?? handouts[`${subject.code}:${plan.title}`];
+        const content = [
+            { kind: "reading", body: lessonGuide(handout), quiz: null, assignmentId: null },
+            { kind: "activity", body: plan.activity, quiz: null, assignmentId: assignment?.assignment_id ?? null },
+            { kind: "quiz", body: null, quiz: plan.quiz, assignmentId: null },
+        ];
+        for (const [lessonIndex, lesson] of content.entries()) {
+            await db.query(
+                `UPDATE module_lessons
+                 SET kind = ?,
+                     body = COALESCE(body, ?),
+                     quiz = COALESCE(quiz, ?),
+                     assignment_id = COALESCE(assignment_id, ?)
+                 WHERE module_id = ? AND position = ?`,
+                [
+                    lesson.kind,
+                    lesson.body && JSON.stringify(lesson.body),
+                    lesson.quiz && JSON.stringify(lesson.quiz),
+                    lesson.assignmentId,
+                    module.module_id,
+                    lessonIndex + 1
+                ]
+            );
+        }
+    }
+    return added;
+}
+
+async function seedLessons() {
+    const db = await mysql.createConnection({
+        host: process.env.DB_HOST,
+        user: process.env.DB_USER,
+        password: process.env.DB_PASSWORD,
+        database: process.env.DB_NAME,
+        port: process.env.DB_PORT
+    });
+
+    try {
+        for (const subject of subjects) {
+            const [classes] = await db.query(
+                `SELECT c.class_id, c.name, c.teacher_id
+                 FROM classes c
+                 JOIN subjects s ON s.subject_id = c.subject_id
+                 WHERE s.subject_code = ? AND c.status = 'active'
+                   AND EXISTS (SELECT 1 FROM modules m WHERE m.class_id = c.class_id)
+                 ORDER BY c.name`,
+                [subject.code]
+            );
+            for (const classRecord of classes) {
+                await db.beginTransaction();
+                try {
+                    const added = await seedClass(db, classRecord, subject);
+                    await db.commit();
+                    console.log(`${subject.code} ${classRecord.name}: ${subject.modules.length} modules ready (${added} added).`);
+                } catch (error) {
+                    await db.rollback();
+                    throw error;
+                }
+            }
+        }
+        console.log("Done. Run npm run seed:handout to add the new modules' handouts.");
+    } finally {
+        await db.end();
+    }
+}
+
+seedLessons().catch((error) => {
+    console.error("Adding the lesson pages failed:", error.message);
+    process.exit(1);
+});

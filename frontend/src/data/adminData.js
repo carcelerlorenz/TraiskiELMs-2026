@@ -42,7 +42,7 @@ export const adminContent = [
 export const adminAnnouncements = [
   { id: "ANN-001", title: "STEM General Assembly", message: "The STEM assembly will be held on Friday at 9:00 AM.", audience: "All users", author: "System Administrator", postedAt: "Today, 8:00 AM", status: "Published" },
   { id: "ANN-002", title: "Faculty Portal Maintenance", message: "Teacher tools will undergo a short maintenance window after class hours.", audience: "Teachers", author: "System Administrator", postedAt: "Yesterday, 4:30 PM", status: "Published" },
-  { id: "ANN-003", title: "STEM 11-A Submission Reminder", message: "Complete all missing first-quarter activities before the review week.", audience: "STEM 11-A", author: "System Administrator", postedAt: "Sep 15, 10:20 AM", status: "Published" },
+  { id: "ANN-003", title: "STEM 11-A Submission Reminder", message: "Complete all missing prelim activities before the review week.", audience: "STEM 11-A", author: "System Administrator", postedAt: "Sep 15, 10:20 AM", status: "Published" },
 ];
 
 export const adminSupportConcerns = [

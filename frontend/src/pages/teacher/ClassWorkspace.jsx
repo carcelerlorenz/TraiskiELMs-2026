@@ -593,7 +593,8 @@ function ModulesPanel({ modules, section, actions }) {
                       {module.title}
                     </b>
                     <span className="mt-1 block text-sm text-stone-500">
-                      {module.description}
+                      <span className="font-semibold text-school-red">{module.gradingPeriod}</span>
+                      {module.description && ` • ${module.description}`}
                     </span>
                   </span>
                   {expanded ? (
@@ -687,6 +688,7 @@ function ModulesPanel({ modules, section, actions }) {
                 title: form.title.trim(),
                 description: form.description.trim(),
                 lessons: form.lessons.split("\n").map((line) => line.trim()).filter(Boolean),
+                grading_period: form.gradingPeriod,
               });
             } else {
               await actions.createModule(section.id, form);
@@ -706,6 +708,7 @@ function ModuleForm({ module, section, onClose, onSave }) {
     title: module.title ?? "",
     description: module.description ?? "",
     lessons: (module.lessons ?? []).join("\n"),
+    gradingPeriod: module.gradingPeriod ?? gradingPeriods[0],
     published: false,
   });
   const [saving, setSaving] = useState(false);
@@ -742,6 +745,7 @@ function ModuleForm({ module, section, onClose, onSave }) {
       <div className="space-y-4">
         <label className="block text-sm font-semibold text-stone-700">Title<input value={form.title} onChange={update("title")} className={adminFieldClass} placeholder="e.g. Functions and Their Graphs" /></label>
         <label className="block text-sm font-semibold text-stone-700">Description<textarea rows="3" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students will learn" /></label>
+        <label className="block text-sm font-semibold text-stone-700">Grading period<select value={form.gradingPeriod} onChange={update("gradingPeriod")} className={adminFieldClass}>{gradingPeriods.map((period) => <option key={period}>{period}</option>)}</select></label>
         <label className="block text-sm font-semibold text-stone-700">Lessons <span className="font-normal text-stone-500">(one per line)</span><textarea rows="5" value={form.lessons} onChange={update("lessons")} className={`${adminFieldClass} resize-none`} placeholder={"1.1 Lesson Guide\n1.2 Learning Activity"} /></label>
         {!module.id && <label className="flex items-center gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-700"><input type="checkbox" checked={form.published} onChange={update("published")} className="h-4 w-4 accent-school-red" />Publish now so students can see it</label>}
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}

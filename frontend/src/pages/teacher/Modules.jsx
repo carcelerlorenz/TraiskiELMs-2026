@@ -77,7 +77,7 @@ function TeacherModules({ onOpenClass }) {
                         {module.number}. {module.title}
                       </b>
                       <span className="text-xs text-stone-500">
-                        {module.sectionName} • {module.lessons.length} learning items
+                        {module.gradingPeriod} • {module.sectionName} • {module.lessons.length} learning items
                       </span>
                     </span>
                     <span className="text-[10px] font-black uppercase text-stone-400">

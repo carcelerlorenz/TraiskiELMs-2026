@@ -49,15 +49,71 @@ export function buildStudentData(overview) {
       status: graded ? "Graded" : submitted ? "Submitted" : overdue ? "Missing" : "To submit",
       score: graded && submission.score !== null ? Number(submission.score) : null,
       maxScore: row.max_points,
+      submittedAt: submitted || graded ? submission.submitted_at : null,
       feedback: graded ? submission.feedback ?? "" : "",
       type: "File upload",
       instructions: row.description || "No instructions were added for this assignment.",
     };
   };
 
+  // Modules with their lesson pages and this student's progress. A lesson is
+  // done once opened (readings), when its assignment is submitted
+  // (activities), or when its quiz is taken (knowledge checks).
+  const assignmentById = Object.fromEntries(
+    overview.assignments.map((row) => [row.assignment_id, toAssignment(row)]),
+  );
+  const progressByLesson = Object.fromEntries(
+    (overview.lessonProgress ?? []).map((row) => [row.lesson_id, row]),
+  );
+  const toLesson = (row) => {
+    const progress = progressByLesson[row.lesson_id];
+    const assignment = row.kind === "activity" && row.assignment_id ? assignmentById[row.assignment_id] ?? null : null;
+    const quiz = row.kind === "quiz" && row.question_count > 0;
+    const done = assignment
+      ? assignment.status === "Submitted" || assignment.status === "Graded"
+      : quiz ? (progress?.attempts ?? 0) > 0 : Boolean(progress?.completed_at);
+    return {
+      id: row.lesson_id,
+      moduleId: row.module_id,
+      title: row.title,
+      kind: row.kind,
+      assignment,
+      questionCount: row.question_count,
+      done,
+      submittedAt: assignment ? assignment.submittedAt : quiz ? progress?.completed_at ?? null : null,
+      score: assignment
+        ? assignment.score === null ? null : `${assignment.score}/${assignment.maxScore}`
+        : quiz && progress?.attempts ? `${progress.score}/${progress.total}` : null,
+      due: assignment ? assignment.due : null,
+      missing: assignment?.status === "Missing",
+    };
+  };
+  const modulesByClass = {};
+  for (const row of overview.modules) {
+    const lessons = (overview.lessons ?? []).filter((lesson) => lesson.module_id === row.module_id).map(toLesson);
+    const done = lessons.filter((lesson) => lesson.done).length;
+    const list = (modulesByClass[row.class_id] ??= []);
+    list.push({
+      id: row.module_id,
+      number: list.length + 1,
+      title: row.title,
+      description: row.description ?? "",
+      term: row.grading_period,
+      // The term is named on the first module of each grading period.
+      startsTerm: list.at(-1)?.term !== row.grading_period,
+      lessons,
+      done,
+      percent: lessons.length ? Math.round((done / lessons.length) * 100) : 0,
+      nextLesson: lessons.find((lesson) => !lesson.done) ?? lessons[0] ?? null,
+      handout: row.handout_name ? { name: row.handout_name, size: row.handout_size } : null,
+    });
+  }
+
   const subjects = overview.classes.map((row) => {
     const assignments = overview.assignments.filter((item) => item.class_id === row.class_id).map(toAssignment);
     const done = assignments.filter((item) => item.status === "Graded" || item.status === "Submitted").length;
+    const lessons = (modulesByClass[row.class_id] ?? []).flatMap((module) => module.lessons);
+    const lessonsDone = lessons.filter((lesson) => lesson.done).length;
     const [days = ""] = (row.schedule ?? "").split("•");
     return {
       id: row.class_id,
@@ -71,9 +127,12 @@ export function buildStudentData(overview) {
       teacherEmail: row.teacher_email ?? "",
       teacherOfficeHours: row.teacher_office_hours ?? "",
       teacherBio: row.teacher_bio ?? "",
-      progress: row.status === "active"
-        ? (assignments.length ? Math.round((done / assignments.length) * 100) : 0)
-        : 100,
+      // Lessons finished when the subject has lesson pages, otherwise work submitted.
+      progress: row.status !== "active"
+        ? 100
+        : lessons.length
+          ? Math.round((lessonsDone / lessons.length) * 100)
+          : assignments.length ? Math.round((done / assignments.length) * 100) : 0,
       units: row.name,
       schedule: row.status === "active" ? days.trim() || "Schedule to be announced" : "Completed",
       fullSchedule: row.schedule ?? "",
@@ -124,14 +183,7 @@ export function buildStudentData(overview) {
   // Current and completed subjects (a completed course still opens read-only).
   const findSubject = (code) => subjects.find((subject) => subject.code === code);
 
-  const getCourseModules = (subject) =>
-    byClass(overview.modules, subject?.classId).map((row, index) => ({
-      id: row.module_id,
-      number: index + 1,
-      title: row.title,
-      description: row.description ?? "",
-      lessons: Array.isArray(row.lessons) ? row.lessons : [],
-    }));
+  const getCourseModules = (subject) => modulesByClass[subject?.classId] ?? [];
 
   const toAnnouncement = (row) => ({
     id: row.announcement_id,
@@ -188,6 +240,8 @@ export const emptyStudentOverview = {
   assignments: [],
   submissions: [],
   modules: [],
+  lessons: [],
+  lessonProgress: [],
   announcements: [],
   classmates: [],
 };
@@ -220,4 +274,10 @@ export const studentRequests = {
 
   saveAvatar: (avatar) => API.put("/auth/me", { avatar: avatar || null }, { timeout: 5 * 60_000 }).then((response) => response.data.data),
   submitConcern: (concern) => API.post("/support-concerns", concern),
+
+  lesson: (lessonId) => API.get(`/student/lessons/${lessonId}`).then((response) => response.data.data),
+  completeLesson: (lessonId) => API.post(`/student/lessons/${lessonId}/complete`),
+  // answers: the chosen choice index for every question, in order.
+  submitQuiz: (lessonId, answers) =>
+    API.post(`/student/lessons/${lessonId}/quiz`, { answers }).then((response) => response.data.data),
 };

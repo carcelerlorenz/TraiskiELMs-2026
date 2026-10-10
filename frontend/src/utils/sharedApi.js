@@ -54,4 +54,31 @@ export async function downloadSubmissionFile(submissionId, fileName) {
   }
 }
 
+// Opens a module's handout: PDFs in a new tab (the browser's viewer), other
+// files are saved like a download.
+export async function openModuleHandout(moduleId, fileName) {
+  // Opened before the request so the browser treats it as the click's pop-up.
+  const isPdf = /\.pdf$/i.test(fileName ?? "");
+  const viewer = isPdf ? window.open("", "_blank") : null;
+  try {
+    const response = await API.get(`/student/modules/${moduleId}/handout`, { responseType: "blob", timeout: 5 * 60_000 });
+    const url = URL.createObjectURL(response.data);
+    if (viewer) {
+      viewer.location.href = url;
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName || "handout";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    viewer?.close();
+    throw new Error(apiErrorMessage(error, "The handout could not be opened."), { cause: error });
+  }
+}
+
 export { apiErrorMessage };
