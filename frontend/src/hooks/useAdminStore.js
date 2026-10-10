@@ -82,10 +82,11 @@ export default function useAdminStore() {
           ["users"],
           "Could not reset the password.",
         ),
+      // Accounts show their classes and subjects, so these refresh "users" too.
       saveSubject: (subject) =>
-        run(() => adminRequests.saveSubject(subject), ["subjects"], "Could not save the subject."),
+        run(() => adminRequests.saveSubject(subject), ["subjects", "users"], "Could not save the subject."),
       saveClass: (classRecord) =>
-        run(() => adminRequests.saveClass(classRecord), ["classes", "content"], "Could not save the class."),
+        run(() => adminRequests.saveClass(classRecord), ["classes", "content", "users"], "Could not save the class."),
       setContentStatus: (contentId, status) =>
         run(
           () => adminRequests.setContentStatus(find("content", contentId), status),
