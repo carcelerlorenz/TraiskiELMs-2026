@@ -8,6 +8,7 @@
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
     "migrate": "node src/scripts/migrate.js",
+    "seed:demo": "node src/scripts/seedDemoAccounts.js",
     "seed:examples": "node src/scripts/seedExamples.js",
     "backup": "node src/scripts/backup.js"
   },
