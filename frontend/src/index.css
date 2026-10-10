@@ -668,3 +668,90 @@
     overflow-y: auto;
   }
 }
+
+/* Dropdown lists (every <select>) match the portal theme in browsers that
+   let pages style them (Chromium's customizable select). Other browsers keep
+   their own list. Field borders, padding and widths still come from each
+   select's classes. */
+@supports (appearance: base-select) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    cursor: pointer;
+  }
+
+  select::picker-icon {
+    color: #861f2d;
+    transition: rotate 0.15s ease;
+  }
+
+  select:open::picker-icon {
+    rotate: 180deg;
+  }
+
+  select::picker(select) {
+    margin-block: 0.375rem;
+    padding: 0.375rem;
+    border: 1px solid #e7e5e4;
+    border-radius: 0.75rem;
+    background: #ffffff;
+    box-shadow: 0 12px 32px rgb(41 37 36 / 0.18);
+  }
+
+  select option {
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    color: #44403c;
+    font-size: 0.875rem;
+  }
+
+  select option:hover,
+  select option:focus-visible {
+    background: #fffbeb;
+    color: #861f2d;
+    outline: none;
+  }
+
+  select option:checked {
+    background: #fef2f2;
+    color: #861f2d;
+    font-weight: 600;
+  }
+
+  select option::checkmark {
+    color: #861f2d;
+  }
+
+  .dark select::picker-icon {
+    color: #f0a0ab;
+  }
+
+  .dark select::picker(select) {
+    border-color: #514542;
+    background: #292321;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+  }
+
+  .dark select option {
+    background: transparent;
+    color: #ded5d1;
+  }
+
+  .dark select option:hover,
+  .dark select option:focus-visible {
+    background: #4a3821;
+    color: #fff7e6;
+  }
+
+  .dark select option:checked {
+    background: #48242a;
+    color: #f0a0ab;
+  }
+
+  .dark select option::checkmark {
+    color: #f0a0ab;
+  }
+}

@@ -737,9 +737,8 @@ function App() {
             : userRole === "teacher" && teacherStore.profile
             ? {
                 name: teacherStore.profile.name,
-                detail: teacherSubjects.length
-                  ? `Faculty • ${teacherSubjects.map((subject) => subject.name).join(", ")}`
-                  : "Faculty",
+                // Handled subjects are listed on the teacher's Profile page.
+                detail: "Faculty",
               }
             : undefined
         }
