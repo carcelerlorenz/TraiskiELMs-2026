@@ -1,8 +1,12 @@
 import express from "express";
 import {
+    completeLesson,
+    downloadModuleHandout,
     downloadSubmissionFile,
+    getLesson,
     getOverview,
-    saveSubmission
+    saveSubmission,
+    submitQuiz
 } from "../controllers/student.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
@@ -13,5 +17,9 @@ router.get("/overview", authenticateToken, requireRole("student"), getOverview);
 // The 15 MB body limit for this route is set in app.js.
 router.put("/assignments/:id/submission", authenticateToken, requireRole("student"), saveSubmission);
 router.get("/submissions/:id/file", authenticateToken, downloadSubmissionFile);
+router.get("/modules/:id/handout", authenticateToken, downloadModuleHandout);
+router.get("/lessons/:id", authenticateToken, requireRole("student"), getLesson);
+router.post("/lessons/:id/complete", authenticateToken, requireRole("student"), completeLesson);
+router.post("/lessons/:id/quiz", authenticateToken, requireRole("student"), submitQuiz);
 
 export default router;

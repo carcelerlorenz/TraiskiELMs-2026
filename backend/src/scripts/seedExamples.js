@@ -232,7 +232,7 @@ async function addSchoolExamples(db) {
                 const created = at(Math.min(dueDays, 0) - 7);
                 const assignmentId = await insert(
                     `INSERT INTO assignments (subject_id, class_id, created_by, title, description, due_date, max_points, grading_period, competency, status, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, 'First Quarter', ?, 'visible', ?)`,
+                     VALUES (?, ?, ?, ?, ?, ?, ?, 'Prelim', ?, 'visible', ?)`,
                     [subjectIds[record.code], record.classId, record.teacherId, title,
                         `Complete ${title.toLowerCase()} using the instructions discussed in class. Show your work clearly and upload one PDF copy before the deadline.`,
                         due, points, competency, created]

@@ -10,6 +10,8 @@
     "migrate": "node src/scripts/migrate.js",
     "seed:demo": "node src/scripts/seedDemoAccounts.js",
     "seed:examples": "node src/scripts/seedExamples.js",
+    "seed:lessons": "node src/scripts/seedLessons.js",
+    "seed:handout": "node src/scripts/seedHandout.js",
     "backup": "node src/scripts/backup.js"
   },
   "keywords": [],
@@ -25,5 +27,8 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
+  },
+  "allowScripts": {
+    "bcrypt@6.0.0": true
   }
 }

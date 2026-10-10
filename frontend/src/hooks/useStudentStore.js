@@ -47,12 +47,14 @@ export default function useStudentStore(sessionKey) {
 
   const actions = useMemo(() => {
     const run = async (request, fallback) => {
+      let result;
       try {
-        await request();
+        result = await request();
       } catch (error) {
         throw new Error(errorMessage(error, fallback), { cause: error });
       }
       await load();
+      return result;
     };
 
     return {
@@ -61,6 +63,9 @@ export default function useStudentStore(sessionKey) {
       submitAssignment: (assignmentId, file, text) =>
         run(() => studentRequests.saveSubmission(assignmentId, { action: "submit", file, text }), "Could not submit your work."),
       saveAvatar: (avatar) => run(() => studentRequests.saveAvatar(avatar), "Could not save your photo."),
+      completeLesson: (lessonId) => run(() => studentRequests.completeLesson(lessonId), "Could not save your progress."),
+      // Resolves to the scored quiz: { score, total, best, attempts, results }.
+      submitQuiz: (lessonId, answers) => run(() => studentRequests.submitQuiz(lessonId, answers), "Could not submit your answers."),
       submitConcern: async (concern) => {
         try {
           await studentRequests.submitConcern(concern);

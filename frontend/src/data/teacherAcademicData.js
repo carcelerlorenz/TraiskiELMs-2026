@@ -1,8 +1,8 @@
 export const gradingPeriods = [
-  "First Quarter",
-  "Second Quarter",
-  "Third Quarter",
-  "Fourth Quarter",
+  "Prelim",
+  "Midterm",
+  "Pre-final",
+  "Final",
 ];
 
 const studentRoster = [
@@ -46,21 +46,21 @@ const assessmentCatalog = {
     ["Delivery Quiz", 15],
     ["Prepared Speech", 50],
     ["Audience Analysis", 20],
-    ["Quarter Performance", 50],
+    ["Term Performance", 50],
   ],
   GENMATH: [
     ["Assignment 1", 20],
     ["Quiz 1", 15],
     ["Performance Task", 50],
     ["Quiz 2", 20],
-    ["Quarterly Exam", 50],
+    ["Term Exam", 50],
   ],
   ELS: [
     ["Earth Systems", 20],
     ["Minerals Quiz", 15],
     ["Lab Report", 50],
     ["Ecosystem Quiz", 20],
-    ["Quarterly Exam", 50],
+    ["Term Exam", 50],
   ],
   PERDEV: [
     ["Reflection 1", 20],
@@ -107,7 +107,7 @@ const fallbackAssessments = [
   ["Knowledge Check", 15],
   ["Performance Task", 50],
   ["Unit Quiz", 20],
-  ["Quarterly Assessment", 50],
+  ["Term Assessment", 50],
 ];
 
 const fallbackCompetencies = [

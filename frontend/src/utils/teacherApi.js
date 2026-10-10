@@ -8,10 +8,10 @@ import { apiErrorMessage } from "./adminApi";
 // mock data files (teacherSubjects, getClassAssignments, ...).
 
 export const gradingPeriods = [
-  "First Quarter",
-  "Second Quarter",
-  "Third Quarter",
-  "Fourth Quarter",
+  "Prelim",
+  "Midterm",
+  "Pre-final",
+  "Final",
 ];
 
 export const masteryThresholds = {
@@ -185,6 +185,7 @@ export function buildTeacherData(overview) {
       title: row.title,
       description: row.description ?? "",
       lessons: Array.isArray(row.lessons) ? row.lessons : [],
+      gradingPeriod: row.grading_period ?? gradingPeriods[0],
       published: Boolean(row.published),
       adminStatus: row.status,
     });
@@ -446,6 +447,7 @@ function modulePayload(form) {
     title: form.title.trim(),
     description: form.description.trim(),
     lessons: form.lessons.split("\n").map((line) => line.trim()).filter(Boolean),
+    grading_period: form.gradingPeriod,
     published: Boolean(form.published),
   };
 }
