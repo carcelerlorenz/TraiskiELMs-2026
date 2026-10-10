@@ -7,8 +7,13 @@ import { logActivity } from '../utils/activityLog.js';
 
 const discussionTypes = ['Question', 'Study Tip', 'Resource', 'Idea'];
 
-// Section shown next to an author: a student's class, or "Faculty".
-const authorSection = "IF(u.role = 'student', COALESCE(p.class_name, 'Student'), 'Faculty')";
+// Section shown next to an author: the student's section from their class
+// enrollments, or "Faculty".
+const authorSection = `IF(u.role = 'student', COALESCE(
+    (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
+     FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
+     WHERE e.student_id = u.user_id AND c.status = 'active'),
+    'Student'), 'Faculty')`;
 
 export const getDiscussions = async (req, res) => {
   try {

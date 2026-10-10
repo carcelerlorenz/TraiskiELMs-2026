@@ -3,6 +3,13 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
 import { logActivity } from "../utils/activityLog.js";
 
+// Teaches (or co-teaches) active class `c`; for the subqueries below.
+const teachesClass = `c.status = 'active' AND (c.teacher_id = u.user_id
+    OR EXISTS (SELECT 1 FROM class_co_teachers ct WHERE ct.class_id = c.class_id AND ct.teacher_id = u.user_id))`;
+
+// Each account with where it is placed, taken from the class lists
+// (Classes & Subjects): a student's sections and subject count, a teacher's
+// classes and subjects. class_name is only a teacher's advisory section.
 const userSelect = `
     SELECT
         u.user_id,
@@ -13,8 +20,17 @@ const userSelect = `
         u.role,
         u.status,
         u.created_at,
-        p.class_name,
-        p.assignment,
+        IF(u.role = 'teacher', p.class_name, NULL) AS class_name,
+        (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
+         FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
+         WHERE e.student_id = u.user_id AND c.status = 'active') AS enrolled_sections,
+        (SELECT COUNT(DISTINCT c.subject_id)
+         FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
+         WHERE e.student_id = u.user_id AND c.status = 'active') AS enrolled_subject_count,
+        (SELECT COUNT(*) FROM classes c WHERE ${teachesClass}) AS taught_class_count,
+        (SELECT GROUP_CONCAT(DISTINCT s.subject_name ORDER BY s.subject_name SEPARATOR ', ')
+         FROM classes c JOIN subjects s ON s.subject_id = c.subject_id
+         WHERE ${teachesClass}) AS taught_subjects,
         p.contact_number,
         p.address,
         p.guardian_name,
@@ -62,22 +78,23 @@ async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
 }
 
 // Inserts or updates the profile row that holds details `users` has no columns for.
+// Classes and subjects come from enrollment, so the only class detail kept
+// here is a teacher's advisory section.
 async function saveProfile(userId, body) {
     await pool.query(
         `INSERT INTO user_profiles
             (user_id, class_name, assignment, contact_number, address, guardian_name, guardian_contact)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, NULL, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
             class_name = VALUES(class_name),
-            assignment = VALUES(assignment),
+            assignment = NULL,
             contact_number = VALUES(contact_number),
             address = VALUES(address),
             guardian_name = VALUES(guardian_name),
             guardian_contact = VALUES(guardian_contact)`,
         [
             userId,
-            body.class_name || null,
-            body.assignment || null,
+            body.role === "teacher" ? String(body.class_name ?? "").trim().slice(0, 100) || null : null,
             body.contact_number || null,
             body.address || null,
             body.guardian_name || null,

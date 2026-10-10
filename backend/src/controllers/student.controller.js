@@ -13,7 +13,10 @@ export async function getOverview(req, res) {
 
         const [[me]] = await pool.query(
             `SELECT u.user_id, u.first_name, u.last_name, u.email, u.username,
-                    p.class_name, p.contact_number, p.address, p.avatar
+                    (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
+                     FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
+                     WHERE e.student_id = u.user_id AND c.status = 'active') AS class_name,
+                    p.contact_number, p.address, p.avatar
              FROM users u
              LEFT JOIN user_profiles p ON p.user_id = u.user_id
              WHERE u.user_id = ?`,

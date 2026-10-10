@@ -41,9 +41,31 @@ export function splitName(name) {
 export const userKey = (userId) => (userId ? `USR-${userId}` : "");
 const userIdFromKey = (key) => (key ? Number(String(key).replace("USR-", "")) : null);
 
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// Where an account is placed comes from the class lists (Classes & Subjects):
+// a student's sections and subjects, a teacher's classes and subjects plus
+// their advisory section.
+function placement(row, role) {
+  if (role === "Teacher") {
+    const classes = Number(row.taught_class_count ?? 0);
+    return {
+      className: [row.class_name, classes ? count(classes, "class", "classes") : "No classes yet"].filter(Boolean).join(" • "),
+      assignment: row.taught_subjects || "No subjects assigned",
+    };
+  }
+  const subjects = Number(row.enrolled_subject_count ?? 0);
+  return {
+    className: row.enrolled_sections || "Not enrolled",
+    assignment: subjects ? `${count(subjects, "subject", "subjects")} enrolled` : "No enrolled subjects",
+  };
+}
+
 export function toUser(row) {
   const role = capitalize(row.role);
   return {
+    ...placement(row, role),
+    advisory: role === "Teacher" ? row.class_name ?? "" : "",
     id: userKey(row.user_id),
     dbId: row.user_id,
     name: `${row.first_name} ${row.last_name}`.trim(),
@@ -51,8 +73,6 @@ export function toUser(row) {
     username: row.username ?? "",
     role,
     status: capitalize(row.status ?? "active"),
-    className: row.class_name || (role === "Teacher" ? "Unassigned" : "Unassigned class"),
-    assignment: row.assignment || (role === "Teacher" ? "Unassigned subject" : "No enrolled subjects"),
     contactNumber: row.contact_number ?? "",
     address: row.address ?? "",
     guardianName: row.guardian_name ?? "",
@@ -70,8 +90,7 @@ function userPayload(user) {
     username: user.username.trim(),
     role: user.role.toLowerCase(),
     status: user.status.toLowerCase(),
-    class_name: user.className,
-    assignment: user.assignment,
+    class_name: user.role === "Teacher" ? user.advisory?.trim() ?? "" : "",
     contact_number: user.contactNumber,
     address: user.address,
     guardian_name: user.guardianName,
