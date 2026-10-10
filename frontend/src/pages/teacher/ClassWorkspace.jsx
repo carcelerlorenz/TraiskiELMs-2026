@@ -154,7 +154,11 @@ function ClassWorkspace({
       workspaceContent = (
         <AssignmentList
           assignments={assignments}
+          subject={subject}
           section={section}
+          classOptions={teacherData.teacherSubjects.flatMap((item) =>
+            item.sections.map((option) => ({ id: option.id, label: `${item.name} – ${option.name}` })),
+          )}
           actions={actions}
           onSelect={(assignmentId) => {
             setSelectedAssignmentId(assignmentId);
@@ -175,6 +179,7 @@ function ClassWorkspace({
     workspaceContent = (
       <ModulesPanel
         modules={modules}
+        subject={subject}
         section={section}
         actions={actions}
       />
@@ -532,7 +537,7 @@ function StudentsPanel({ assignments, subject, section }) {
   );
 }
 
-function ModulesPanel({ modules, section, actions }) {
+function ModulesPanel({ modules, subject, section, actions }) {
   const [expandedModuleId, setExpandedModuleId] = useState(
     modules[0]?.id ?? null,
   );
@@ -680,6 +685,7 @@ function ModulesPanel({ modules, section, actions }) {
       {editingModule && (
         <ModuleForm
           module={editingModule}
+          subject={subject}
           section={section}
           onClose={() => setEditingModule(null)}
           onSave={async (form) => {
@@ -703,7 +709,7 @@ function ModulesPanel({ modules, section, actions }) {
   );
 }
 
-function ModuleForm({ module, section, onClose, onSave }) {
+function ModuleForm({ module, subject, section, onClose, onSave }) {
   const [form, setForm] = useState({
     title: module.title ?? "",
     description: module.description ?? "",
@@ -737,7 +743,7 @@ function ModuleForm({ module, section, onClose, onSave }) {
 
   return (
     <AdminModal
-      eyebrow={section.name}
+      eyebrow={`${subject.name} / ${section.name}`}
       title={module.id ? "Edit module" : "New module"}
       onClose={onClose}
       footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : "Save module"}</button></>}
@@ -915,7 +921,7 @@ function AnnouncementsPanel({ announcements, section, actions }) {
   );
 }
 
-function AssignmentList({ assignments, section, actions, onSelect }) {
+function AssignmentList({ assignments, subject, section, classOptions, actions, onSelect }) {
   const [editingAssignment, setEditingAssignment] = useState(null);
   const [archivingAssignment, setArchivingAssignment] = useState(null);
   const [notice, setNotice] = useState("");
@@ -1005,13 +1011,20 @@ function AssignmentList({ assignments, section, actions, onSelect }) {
       {editingAssignment && (
         <AssignmentForm
           assignment={editingAssignment}
+          subject={subject}
           section={section}
+          classOptions={classOptions}
           onClose={() => setEditingAssignment(null)}
           onSave={async (form) => {
             if (editingAssignment.id) await actions.updateAssignment(editingAssignment.id, form);
-            else await actions.createAssignment(section.id, form);
+            else await actions.createAssignment(form.classId, form);
+            const target = classOptions.find((option) => option.id === form.classId);
             setErrorNotice("");
-            setNotice(`${form.title.trim()} was saved.`);
+            setNotice(
+              form.classId === section.id || !target
+                ? `${form.title.trim()} was saved.`
+                : `${form.title.trim()} was saved to ${target.label}.`,
+            );
             setEditingAssignment(null);
           }}
         />
@@ -1025,8 +1038,11 @@ function defaultDueDate() {
   return `${toDateTimeInput(date).slice(0, 10)}T23:59`;
 }
 
-function AssignmentForm({ assignment, section, onClose, onSave }) {
+// New assignments name the class they go to (subject and section) and can be
+// sent to any class the teacher handles; it starts on the class being viewed.
+function AssignmentForm({ assignment, subject, section, classOptions, onClose, onSave }) {
   const [form, setForm] = useState({
+    classId: section.id,
     title: assignment.title ?? "",
     description: assignment.description ?? "",
     dueDate: assignment.dueDate ? toDateTimeInput(assignment.dueDate) : defaultDueDate(),
@@ -1039,6 +1055,7 @@ function AssignmentForm({ assignment, section, onClose, onSave }) {
   const [error, setError] = useState("");
   useUnsavedChanges(JSON.stringify(form) !== baseline);
   const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
+  const selectClass = (event) => setForm((current) => ({ ...current, classId: Number(event.target.value) }));
 
   const submit = async () => {
     const points = Number(form.maxPoints);
@@ -1058,12 +1075,20 @@ function AssignmentForm({ assignment, section, onClose, onSave }) {
 
   return (
     <AdminModal
-      eyebrow={section.name}
+      eyebrow={`${subject.name} / ${section.name}`}
       title={assignment.id ? "Edit assignment" : "New assignment"}
       onClose={onClose}
       footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : "Save assignment"}</button></>}
     >
       <div className="grid gap-4 sm:grid-cols-2">
+        {!assignment.id && (
+          <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
+            Class
+            <select value={form.classId} onChange={selectClass} className={adminFieldClass}>
+              {classOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+            </select>
+          </label>
+        )}
         <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Title<input value={form.title} onChange={update("title")} className={adminFieldClass} placeholder="e.g. Speech Outline" /></label>
         <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Instructions<textarea rows="4" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students need to do and submit" /></label>
         <label className="text-sm font-semibold text-stone-700">Due date<input type="datetime-local" value={form.dueDate} onChange={update("dueDate")} className={adminFieldClass} /></label>
