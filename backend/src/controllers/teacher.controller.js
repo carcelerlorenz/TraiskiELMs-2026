@@ -5,6 +5,7 @@ import { getClassStudentIds, notifyUsers } from "../utils/notify.js";
 import { taughtBy } from "../utils/classAccess.js";
 import { gradingPeriods, syncLessonRows } from "../utils/lessons.js";
 import { removeUpload, saveUpload, UploadError } from "../utils/files.js";
+import { syncActivityPoints } from "../utils/rubric.js";
 
 // Returns the class if it is active and taught (or co-taught) by this teacher, otherwise null.
 async function findOwnClass(teacherId, classId) {
@@ -262,6 +263,8 @@ export async function updateAssignment(req, res) {
                 assignment.assignment_id
             ]
         );
+        // The linked activity page's rubric follows the new points.
+        await syncActivityPoints(pool, assignment.assignment_id);
 
         await logActivity(req, "Assignment updated", req.body.title.trim(), "Content");
 

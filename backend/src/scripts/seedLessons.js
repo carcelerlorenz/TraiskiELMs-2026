@@ -3,6 +3,7 @@ import dotenv from "dotenv";
 import { subjects } from "./content/index.js";
 import { handouts } from "./handoutContent.js";
 import { syncLessonRows } from "../utils/lessons.js";
+import { scaleRubric } from "../utils/rubric.js";
 
 dotenv.config();
 
@@ -67,7 +68,7 @@ async function seedClass(db, classRecord, subject) {
 
         const [[assignment]] = plan.assignment
             ? await db.query(
-                "SELECT assignment_id FROM assignments WHERE class_id = ? AND title = ? AND status <> 'archived' LIMIT 1",
+                "SELECT assignment_id, max_points FROM assignments WHERE class_id = ? AND title = ? AND status <> 'archived' LIMIT 1",
                 [classRecord.class_id, plan.assignment]
             )
             : [[]];
@@ -78,7 +79,13 @@ async function seedClass(db, classRecord, subject) {
         const handout = plan.handout ?? handouts[`${subject.code}:${plan.title}`];
         const content = [
             { kind: "reading", body: lessonGuide(handout), quiz: null, assignmentId: null },
-            { kind: "activity", body: plan.activity, quiz: null, assignmentId: assignment?.assignment_id ?? null },
+            {
+                kind: "activity",
+                // The rubric adds up to the linked assignment's points.
+                body: assignment ? scaleRubric(plan.activity, assignment.max_points).body : plan.activity,
+                quiz: null,
+                assignmentId: assignment?.assignment_id ?? null
+            },
             { kind: "quiz", body: null, quiz: plan.quiz, assignmentId: null },
         ];
         for (const [lessonIndex, lesson] of content.entries()) {
