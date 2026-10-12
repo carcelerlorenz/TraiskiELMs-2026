@@ -35,6 +35,7 @@ export const discussionRequests = {
   removeDiscussion: (discussionId) => API.delete(`/discussions/${discussionId}`),
   removeReply: (replyId) => API.delete(`/discussions/replies/${replyId}`),
   report: (report) => API.post("/discussions/reports", report),
+  resolveReports: (discussionId) => API.patch(`/discussions/${discussionId}/reports/resolve`),
 };
 
 // Downloads a submitted file with the signed-in user's token and saves it.
@@ -80,5 +81,17 @@ export async function openModuleHandout(moduleId, fileName) {
     throw new Error(apiErrorMessage(error, "The handout could not be opened."), { cause: error });
   }
 }
+
+export function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("The file could not be read. Please choose it again."));
+    reader.readAsDataURL(file);
+  });
+}
+
+// The server's limit for one uploaded file.
+export const maxUploadBytes = 10 * 1024 * 1024;
 
 export { apiErrorMessage };

@@ -2,6 +2,7 @@ import API from "./api";
 import { formatSchoolDate, schoolTimeZone } from "./dateTime";
 import { enrolledSubjects } from "../data/courseData";
 import { apiErrorMessage } from "./adminApi";
+import { readFileAsDataUrl } from "./sharedApi";
 
 // Teacher portal <-> backend. `buildTeacherData` turns the /teacher/overview
 // payload into the same shapes the teacher pages used to import from the
@@ -176,6 +177,18 @@ export function buildTeacherData(overview) {
     (assignmentsByClass[row.class_id] ??= []).push(assignment);
   }
 
+  // Each module's lesson pages, in order (module_lessons rows).
+  const sectionsByModule = {};
+  for (const row of overview.lessons ?? []) {
+    (sectionsByModule[row.module_id] ??= []).push({
+      id: row.lesson_id,
+      title: row.title,
+      kind: row.kind,
+      questionCount: Number(row.question_count ?? 0),
+      assignmentId: row.assignment_id,
+    });
+  }
+
   const modulesByClass = {};
   for (const row of overview.modules) {
     const list = (modulesByClass[row.class_id] ??= []);
@@ -185,6 +198,8 @@ export function buildTeacherData(overview) {
       title: row.title,
       description: row.description ?? "",
       lessons: Array.isArray(row.lessons) ? row.lessons : [],
+      sections: sectionsByModule[row.module_id] ?? [],
+      handout: row.handout_name ? { name: row.handout_name, size: row.handout_size } : null,
       gradingPeriod: row.grading_period ?? gradingPeriods[0],
       published: Boolean(row.published),
       adminStatus: row.status,
@@ -392,6 +407,7 @@ export const emptyOverview = {
   assignments: [],
   submissions: [],
   modules: [],
+  lessons: [],
   announcements: [],
 };
 
@@ -417,6 +433,17 @@ export const teacherRequests = {
   createModule: (classId, form) => API.post(`/teacher/classes/${classId}/modules`, modulePayload(form)),
   updateModule: (moduleId, changes) => API.put(`/teacher/modules/${moduleId}`, changes),
   archiveModule: (moduleId) => API.patch(`/teacher/modules/${moduleId}/archive`),
+  lesson: (lessonId) => API.get(`/teacher/lessons/${lessonId}`).then((response) => response.data.data),
+  // The caller checks the size first (see maxUploadBytes in sharedApi).
+  saveHandout: async (moduleId, file) => {
+    const data = await readFileAsDataUrl(file);
+    return API.put(
+      `/teacher/modules/${moduleId}/handout`,
+      { file: { name: file.name, type: file.type, data } },
+      { timeout: 5 * 60_000 },
+    );
+  },
+  removeHandout: (moduleId) => API.delete(`/teacher/modules/${moduleId}/handout`),
 
   postAnnouncement: (section, title, message) =>
     API.post("/announcements", {

@@ -246,16 +246,9 @@ export const emptyStudentOverview = {
   classmates: [],
 };
 
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("The file could not be read. Please choose it again."));
-    reader.readAsDataURL(file);
-  });
-}
+import { maxUploadBytes, readFileAsDataUrl } from "./sharedApi";
 
-export const maxUploadBytes = 10 * 1024 * 1024;
+export { maxUploadBytes };
 
 export const studentRequests = {
   overview: () => API.get("/student/overview").then((response) => response.data.data),

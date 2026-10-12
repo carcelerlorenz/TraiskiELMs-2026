@@ -4,6 +4,7 @@ import { logActivity } from "../utils/activityLog.js";
 import { getClassStudentIds, notifyUsers } from "../utils/notify.js";
 import { taughtBy } from "../utils/classAccess.js";
 import { gradingPeriods, syncLessonRows } from "../utils/lessons.js";
+import { removeUpload, saveUpload, UploadError } from "../utils/files.js";
 
 // Returns the class if it is active and taught (or co-taught) by this teacher, otherwise null.
 async function findOwnClass(teacherId, classId) {
@@ -132,10 +133,21 @@ export async function getOverview(req, res) {
             : [[]];
 
         const [modules] = await pool.query(
-            `SELECT module_id, class_id, title, description, lessons, position, grading_period, published, status
+            `SELECT module_id, class_id, title, description, lessons, position, grading_period, published, status,
+                    handout_name, handout_size
              FROM modules
              WHERE class_id IN (?) AND status <> 'archived'
              ORDER BY position, module_id`,
+            [classIds]
+        );
+
+        const [lessons] = await pool.query(
+            `SELECT l.lesson_id, l.module_id, l.position, l.title, l.kind, l.assignment_id,
+                    COALESCE(JSON_LENGTH(l.quiz), 0) AS question_count
+             FROM module_lessons l
+             JOIN modules m ON m.module_id = l.module_id
+             WHERE m.class_id IN (?) AND m.status <> 'archived'
+             ORDER BY l.module_id, l.position`,
             [classIds]
         );
 
@@ -149,7 +161,7 @@ export async function getOverview(req, res) {
 
         res.status(200).json({
             success: true,
-            data: { classes, roster, assignments, submissions, modules, announcements }
+            data: { classes, roster, assignments, submissions, modules, lessons, announcements }
         });
 
     } catch (error) {
@@ -526,5 +538,114 @@ export async function archiveModule(req, res) {
             success: false,
             message: "Failed to archive module."
         });
+    }
+}
+
+
+// LESSON PREVIEW: the lesson as students see it, plus the quiz answers and how
+// far the class has got.
+export async function getLesson(req, res) {
+    try {
+        const [[lesson]] = await pool.query(
+            `SELECT l.lesson_id, l.module_id, l.title, l.kind, l.body, l.quiz, m.class_id,
+                    a.assignment_id, a.title AS assignment_title, a.due_date, a.max_points, a.status AS assignment_status
+             FROM module_lessons l
+             JOIN modules m ON m.module_id = l.module_id
+             JOIN classes c ON c.class_id = m.class_id
+             LEFT JOIN assignments a ON a.assignment_id = l.assignment_id AND a.status <> 'archived'
+             WHERE l.lesson_id = ? AND ${taughtBy} AND m.status <> 'archived'`,
+            [req.params.id, req.user.user_id, req.user.user_id]
+        );
+        if (!lesson) return notFound(res, "Lesson not found.");
+
+        const [[stats]] = await pool.query(
+            `SELECT COUNT(DISTINCT e.student_id) AS students,
+                    COUNT(p.completed_at) AS completed,
+                    ROUND(AVG(CASE WHEN p.total > 0 THEN 100 * p.score / p.total END)) AS average_score,
+                    COALESCE(SUM(p.attempts), 0) AS attempts
+             FROM class_enrollments e
+             JOIN users u ON u.user_id = e.student_id AND u.status = 'active'
+             LEFT JOIN lesson_progress p ON p.student_id = e.student_id AND p.lesson_id = ?
+             WHERE e.class_id = ?`,
+            [lesson.lesson_id, lesson.class_id]
+        );
+
+        res.status(200).json({
+            success: true,
+            data: {
+                lesson_id: lesson.lesson_id,
+                module_id: lesson.module_id,
+                title: lesson.title,
+                kind: lesson.kind,
+                body: Array.isArray(lesson.body) ? lesson.body : [],
+                assignment: lesson.assignment_id
+                    ? {
+                        assignment_id: lesson.assignment_id,
+                        title: lesson.assignment_title,
+                        due_date: lesson.due_date,
+                        max_points: lesson.max_points,
+                        status: lesson.assignment_status
+                    }
+                    : null,
+                questions: Array.isArray(lesson.quiz) ? lesson.quiz : [],
+                stats: {
+                    students: Number(stats.students),
+                    completed: Number(stats.completed),
+                    average_score: stats.average_score === null ? null : Number(stats.average_score),
+                    attempts: Number(stats.attempts)
+                }
+            }
+        });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Teacher lesson error:", error);
+        res.status(500).json({ success: false, message: "Failed to open the lesson." });
+    }
+}
+
+
+// MODULE HANDOUT: body { file: { name, type, data } } adds or replaces it.
+export async function saveModuleHandout(req, res) {
+    try {
+        const module = await findOwnModule(req.user.user_id, req.params.id);
+        if (!module) return notFound(res, "Module not found.");
+
+        const saved = await saveUpload("modules", req.body.file);
+        const [[old]] = await pool.query("SELECT handout_path FROM modules WHERE module_id = ?", [module.module_id]);
+        await pool.query(
+            "UPDATE modules SET handout_name = ?, handout_path = ?, handout_type = ?, handout_size = ? WHERE module_id = ?",
+            [saved.fileName, saved.filePath, saved.fileType, saved.fileSize, module.module_id]
+        );
+        await removeUpload(old?.handout_path);
+        await logActivity(req, "Module handout uploaded", `${module.title} • ${saved.fileName}`, "Content");
+
+        res.status(200).json({ success: true, message: "Handout saved." });
+    } catch (error) {
+        if (error instanceof UploadError) return badRequest(res, error.message);
+        if (dbErrorResponse(res, error)) return;
+        console.error("Save module handout error:", error);
+        res.status(500).json({ success: false, message: "Failed to save the handout." });
+    }
+}
+
+export async function removeModuleHandout(req, res) {
+    try {
+        const module = await findOwnModule(req.user.user_id, req.params.id);
+        if (!module) return notFound(res, "Module not found.");
+
+        const [[old]] = await pool.query("SELECT handout_path, handout_name FROM modules WHERE module_id = ?", [module.module_id]);
+        if (!old?.handout_path) return notFound(res, "This module has no handout.");
+        await pool.query(
+            "UPDATE modules SET handout_name = NULL, handout_path = NULL, handout_type = NULL, handout_size = NULL WHERE module_id = ?",
+            [module.module_id]
+        );
+        await removeUpload(old.handout_path);
+        await logActivity(req, "Module handout removed", `${module.title} • ${old.handout_name}`, "Content");
+
+        res.status(200).json({ success: true, message: "Handout removed." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Remove module handout error:", error);
+        res.status(500).json({ success: false, message: "Failed to remove the handout." });
     }
 }

@@ -70,7 +70,7 @@ app.use((req, res, next) => {
 
 // Limits are checked before a request body is read, so an abusive caller
 // cannot make the server download large bodies.
-const uploadPath = /^\/api\/student\/assignments\/\d+\/submission$/;
+const uploadPath = /^\/api\/(?:student\/assignments\/\d+\/submission|teacher\/modules\/\d+\/handout)$/;
 app.use("/api", apiLimit, writeLimit);
 app.use((req, res, next) => (req.method === "PUT" && uploadPath.test(req.path) ? uploadLimit(req, res, next) : next()));
 

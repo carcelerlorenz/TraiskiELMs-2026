@@ -89,6 +89,10 @@ export default function useTeacherStore(sessionKey) {
         run(() => teacherRequests.updateModule(moduleId, changes), "Could not save the module."),
       archiveModule: (moduleId) =>
         run(() => teacherRequests.archiveModule(moduleId), "Could not archive the module."),
+      saveHandout: (moduleId, file) =>
+        run(() => teacherRequests.saveHandout(moduleId, file), "Could not upload the handout."),
+      removeHandout: (moduleId) =>
+        run(() => teacherRequests.removeHandout(moduleId), "Could not remove the handout."),
       // Posts the same announcement to each of the given sections.
       postAnnouncement: (sections, title, message) =>
         run(
