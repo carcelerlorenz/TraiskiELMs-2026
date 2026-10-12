@@ -4,7 +4,9 @@ import {
   EyeOff,
   Flag,
   MessageCircle,
+  Plus,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
@@ -14,6 +16,7 @@ import {
   AdminStatCard,
   AdminStatusBadge,
   AdminToolbar,
+  adminFieldClass,
 } from "../../components/admin/AdminUI";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 
@@ -31,6 +34,98 @@ function getOpenReports(post) {
       })),
   );
   return [...postReports, ...commentReports];
+}
+
+// Words hidden as "****" in Peer Learning. The server does the hiding, in any
+// language on the list; see backend/src/utils/profanity.js.
+function BlockedWords({ store, onNotice, onError }) {
+  const [word, setWord] = useState("");
+  const [language, setLanguage] = useState("");
+  const [showList, setShowList] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const languages = [...new Set(store.blockedWords.map((item) => item.language))].sort();
+  const byLanguage = languages.map((name) => [name, store.blockedWords.filter((item) => item.language === name)]);
+
+  const save = async (action, message) => {
+    setSaving(true);
+    try {
+      await action();
+      onNotice(message);
+      return true;
+    } catch (error) {
+      onError(error.message);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const add = async (event) => {
+    event.preventDefault();
+    const entry = word.trim();
+    if (!entry) return;
+    const added = await save(
+      () => store.actions.addBlockedWord(entry, language.trim() || "English"),
+      `“${entry}” is now hidden as **** in Peer Learning.`,
+    );
+    if (added) setWord("");
+  };
+
+  return (
+    <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-semibold text-stone-900">Blocked words <span className="text-sm font-normal text-stone-500">({store.blockedWords.length})</span></h2>
+          <p className="mt-1 max-w-2xl text-sm text-stone-500">
+            Hidden as **** in Peer Learning posts, comments and tags, also when spelled with symbols or repeated letters (f*ck, sh1t, gagooo). Add words in any language. End a word with * to also block words that start with it (tangina* blocks tanginamo).
+          </p>
+        </div>
+        <button type="button" onClick={() => setShowList((current) => !current)} className="rounded-xl border border-stone-200 px-3 py-2 text-sm font-semibold text-stone-600 hover:bg-stone-50">
+          {showList ? "Hide list" : "Show list"}
+        </button>
+      </div>
+      <form onSubmit={add} className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto] sm:items-end">
+        <label className="text-sm font-semibold text-stone-700">
+          Word or phrase
+          <input value={word} onChange={(event) => setWord(event.target.value)} maxLength={100} placeholder="e.g. tangina*" className={adminFieldClass} />
+        </label>
+        <label className="text-sm font-semibold text-stone-700">
+          Language
+          <input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={40} list="blocked-word-languages" placeholder="English" className={adminFieldClass} />
+          <datalist id="blocked-word-languages">{languages.map((name) => <option key={name} value={name} />)}</datalist>
+        </label>
+        <button type="submit" disabled={saving || !word.trim()} className="flex items-center justify-center gap-2 rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-stone-300">
+          <Plus className="h-4 w-4" /> Block word
+        </button>
+      </form>
+      {showList && (
+        <div className="mt-4 space-y-3 border-t border-stone-100 pt-4">
+          {byLanguage.map(([name, items]) => (
+            <div key={name}>
+              <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">{name} • {items.length}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {items.map((item) => (
+                  <span key={item.id} className="flex items-center gap-1 rounded-full bg-stone-100 py-1 pl-3 pr-1 text-sm text-stone-700">
+                    {item.word}
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => save(() => store.actions.removeBlockedWord(item.id), `“${item.word}” is no longer blocked.`)}
+                      aria-label={`Unblock ${item.word}`}
+                      className="grid h-6 w-6 place-items-center rounded-full text-stone-400 hover:bg-red-50 hover:text-school-red"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+          {!store.blockedWords.length && <p className="text-sm text-stone-500">No words are blocked yet.</p>}
+        </div>
+      )}
+    </section>
+  );
 }
 
 function PeerModeration({ store }) {
@@ -288,6 +383,12 @@ function PeerModeration({ store }) {
           />
         )}
       </section>
+
+      <BlockedWords
+        store={store}
+        onNotice={(message) => { setErrorNotice(""); setNotice(message); }}
+        onError={(message) => { setNotice(""); setErrorNotice(message); }}
+      />
 
       {selected && (
         <AdminModal

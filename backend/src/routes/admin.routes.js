@@ -1,10 +1,13 @@
 import express from "express";
 import {
+    addBlockedWord,
     getActivityLogs,
+    getBlockedWords,
     getContent,
     getDiscussionsForModeration,
     moderateDiscussion,
     moderateReply,
+    removeBlockedWord,
     updateContentStatus
 } from "../controllers/admin.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
@@ -23,6 +26,9 @@ router.patch("/content/:source/:id/status", updateContentStatus);
 router.get("/discussions", getDiscussionsForModeration);
 router.patch("/discussions/:id/status", moderateDiscussion);
 router.patch("/discussion-replies/:id/status", moderateReply);
+router.get("/blocked-words", getBlockedWords);
+router.post("/blocked-words", addBlockedWord);
+router.delete("/blocked-words/:id", removeBlockedWord);
 router.get("/logs", getActivityLogs);
 
 export default router;

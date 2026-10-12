@@ -109,6 +109,10 @@ export default function useAdminStore() {
         run(() => adminRequests.moderatePost(postId, status), ["peerPosts"], "Could not update the discussion."),
       moderateComment: (postId, commentId, status) =>
         run(() => adminRequests.moderateComment(commentId, status), ["peerPosts"], "Could not update the comment."),
+      addBlockedWord: (word, language) =>
+        run(() => adminRequests.addBlockedWord(word, language), ["blockedWords"], "Could not block the word."),
+      removeBlockedWord: (wordId) =>
+        run(() => adminRequests.removeBlockedWord(wordId), ["blockedWords"], "Could not unblock the word."),
       // Closes every open report on a discussion and its comments.
       resolveAllReports: (postId) => {
         const post = find("peerPosts", postId);

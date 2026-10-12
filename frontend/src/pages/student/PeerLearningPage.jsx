@@ -21,7 +21,8 @@ import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFe
 import { apiErrorMessage, discussionRequests } from "../../utils/sharedApi";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 
-const discussionTypes = ["Question", "Study Tip", "Resource", "Idea"];
+// Subject filter option for the subjects the user teaches or is enrolled in.
+const MY_SUBJECTS = "My subjects";
 
 const typeStyles = {
   Question: "bg-red-50 text-school-red",
@@ -50,8 +51,11 @@ function toDiscussion(row, myId) {
     text: reply.content,
     helpful: Boolean(reply.helpful),
     mine: reply.user_id === myId,
+    byTeacher: reply.author_role === "teacher",
     reported: Boolean(reply.reported),
+    openReports: Number(reply.open_reports ?? 0),
   }));
+  const openReports = Number(row.open_reports ?? 0) + comments.reduce((sum, comment) => sum + comment.openReports, 0);
   return {
     id: row.discussion_id,
     author: row.author_name,
@@ -67,6 +71,8 @@ function toDiscussion(row, myId) {
     liked: Boolean(row.liked),
     reported: Boolean(row.reported),
     mine: row.created_by === myId,
+    byTeacher: row.author_role === "teacher",
+    openReports,
     comments,
     solved: comments.some((comment) => comment.helpful),
   };
@@ -89,7 +95,10 @@ function PeerLearningPage({ role = "student" }) {
   const [commentDrafts, setCommentDrafts] = useState({});
   const [newDiscussion, setNewDiscussion] = useState(emptyDiscussion);
   const [reportTarget, setReportTarget] = useState(null);
-  const [reportReason, setReportReason] = useState("Inappropriate language");
+  const [discussionTypes, setDiscussionTypes] = useState([]);
+  const [reportReasons, setReportReasons] = useState([]);
+  const [reviewOnly, setReviewOnly] = useState(false);
+  const [reportReason, setReportReason] = useState("");
   const [reportDetails, setReportDetails] = useState("");
   const [pendingAction, setPendingAction] = useState(null);
   const [notice, setNotice] = useState("");
@@ -104,11 +113,19 @@ function PeerLearningPage({ role = "student" }) {
         Object.values(commentDrafts).some((value) => value.trim()),
     ),
   );
-  const subjects = ["All subjects", ...subjectRows.map((row) => row.subject_name)];
+  const mySubjectNames = useMemo(() => subjectRows.filter((row) => row.mine).map((row) => row.subject_name), [subjectRows]);
+  // The user's own subjects first, then the rest of the school's.
+  const subjectNames = [
+    ...mySubjectNames,
+    ...subjectRows.filter((row) => !row.mine).map((row) => row.subject_name),
+  ];
+  const subjects = ["All subjects", ...(mySubjectNames.length ? [MY_SUBJECTS] : []), ...subjectNames];
 
   const applyData = useCallback(
     (data) => {
       setSubjectRows(data.subjects);
+      setDiscussionTypes(data.types);
+      setReportReasons(data.reportReasons);
       setDiscussions(data.discussions.map((row) => toDiscussion(row, myId)));
       setLoading(false);
     },
@@ -126,11 +143,13 @@ function PeerLearningPage({ role = "student" }) {
   }, [applyData, showError]);
 
   // Runs a change, then reloads; shows the server's message if it fails.
+  // successMessage may be a function of the response.
   const run = async (request, successMessage) => {
     try {
-      await request();
+      const response = await request();
       setErrorNotice("");
-      if (successMessage) setNotice(successMessage);
+      const message = typeof successMessage === "function" ? successMessage(response) : successMessage;
+      if (message) setNotice(message);
       await reload();
       return true;
     } catch (error) {
@@ -164,14 +183,17 @@ function PeerLearningPage({ role = "student" }) {
   );
 
   const visibleDiscussions = useMemo(() => discussions.filter((discussion) => {
-    const matchesSubject = selectedSubject === "All subjects" || discussion.subject === selectedSubject;
+    const matchesSubject =
+      selectedSubject === "All subjects" ||
+      (selectedSubject === MY_SUBJECTS ? mySubjectNames.includes(discussion.subject) : discussion.subject === selectedSubject);
     const matchesType = selectedType === "All" || discussion.type === selectedType;
     const query = search.toLowerCase();
-    return matchesSubject && matchesType && (!query || `${discussion.title} ${discussion.body} ${discussion.author} ${discussion.tags}`.toLowerCase().includes(query));
-  }), [discussions, search, selectedSubject, selectedType]);
+    return matchesSubject && matchesType && (!reviewOnly || discussion.openReports > 0) && (!query || `${discussion.title} ${discussion.body} ${discussion.author} ${discussion.tags}`.toLowerCase().includes(query));
+  }), [discussions, mySubjectNames, reviewOnly, search, selectedSubject, selectedType]);
+  const reviewCount = discussions.filter((discussion) => discussion.openReports > 0).length;
 
   const openComposer = () => {
-    setNewDiscussion((current) => ({ ...current, subject: current.subject || subjects[1] || "" }));
+    setNewDiscussion((current) => ({ ...current, subject: current.subject || subjectNames[0] || "" }));
     setComposerOpen(true);
   };
 
@@ -202,7 +224,10 @@ function PeerLearningPage({ role = "student" }) {
         content: newDiscussion.body.trim(),
         tags: newDiscussion.tags.trim(),
       }),
-      "Your discussion was published.",
+      (response) =>
+        response?.data?.filtered
+          ? "Your discussion was published. Some words were hidden as **** because they are not allowed."
+          : "Your discussion was published.",
     );
     if (ok) {
       setNewDiscussion(emptyDiscussion);
@@ -213,7 +238,10 @@ function PeerLearningPage({ role = "student" }) {
   const addComment = (discussionId) => once(async () => {
     const text = commentDrafts[discussionId]?.trim();
     if (!text) return;
-    const ok = await run(() => discussionRequests.reply(discussionId, text));
+    const ok = await run(
+      () => discussionRequests.reply(discussionId, text),
+      (response) => (response?.data?.filtered ? "Your comment was posted. Some words were hidden as **** because they are not allowed." : ""),
+    );
     if (ok) setCommentDrafts((current) => ({ ...current, [discussionId]: "" }));
   });
 
@@ -227,7 +255,7 @@ function PeerLearningPage({ role = "student" }) {
 
   const openReport = (target) => {
     setReportTarget(target);
-    setReportReason("Inappropriate language");
+    setReportReason(reportReasons[0] ?? "");
     setReportDetails("");
   };
 
@@ -257,6 +285,17 @@ function PeerLearningPage({ role = "student" }) {
     });
   };
 
+  // A teacher keeps a reported discussion and closes its reports.
+  const keepDiscussion = (discussion) =>
+    setPendingAction({
+      type: "resolve",
+      discussion,
+      title: "Keep this discussion?",
+      message: "Its open reports will be closed and it stays visible to the community.",
+      confirmLabel: "Keep and resolve",
+      variant: "success",
+    });
+
   const deleteComment = (discussionId, comment) => {
     if (!isTeacher && !comment.mine) return;
     setPendingAction({
@@ -283,6 +322,8 @@ function PeerLearningPage({ role = "student" }) {
         "Your report was sent to the school moderation team.",
       );
       if (ok) setReportTarget(null);
+    } else if (pendingAction.type === "resolve") {
+      await run(() => discussionRequests.resolveReports(pendingAction.discussion.id), "The reports were resolved.");
     } else if (pendingAction.type === "post") {
       await run(() => discussionRequests.removeDiscussion(pendingAction.discussion.id), "The discussion was removed.");
     } else {
@@ -312,20 +353,21 @@ function PeerLearningPage({ role = "student" }) {
               <label className="relative"><select value={selectedSubject} onChange={(event) => setSelectedSubject(event.target.value)} className="w-full appearance-none rounded-xl border border-stone-200 bg-white px-3 py-2.5 pr-9 text-sm font-semibold text-stone-700 outline-none focus:border-school-red">{subjects.map((subject) => <option key={subject}>{subject}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-stone-400" /></label>
               <label className="relative"><select value={selectedType} onChange={(event) => setSelectedType(event.target.value)} className="w-full appearance-none rounded-xl border border-stone-200 bg-white px-3 py-2.5 pr-9 text-sm font-semibold text-stone-700 outline-none focus:border-school-red"><option>All</option>{discussionTypes.map((type) => <option key={type}>{type}</option>)}</select><ChevronDown className="pointer-events-none absolute right-3 top-3 h-4 w-4 text-stone-400" /></label>
             </div>
+            {isTeacher && <div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" onClick={() => setReviewOnly((current) => !current)} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold ${reviewOnly ? "bg-school-red text-white" : "bg-red-50 text-school-red"}`}><Flag className="h-4 w-4" /> Needs review <span className={`rounded-full px-2 py-0.5 text-xs ${reviewOnly ? "bg-white/20" : "bg-white"}`}>{reviewCount}</span></button><p className="text-xs text-stone-500">Posts and comments that students reported. Keep a post to close its reports, or remove it.</p></div>}
           </div>
 
           {visibleDiscussions.map((discussion) => (
             <article key={discussion.id} className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm transition hover:border-school-red/20 hover:shadow-md">
               <div className="p-5 sm:p-6">
-                <div className="flex gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">{discussion.initials}</span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="font-black text-stone-900">{discussion.author}</p><span className="text-xs text-stone-400">• {discussion.section} • {discussion.createdAt ? formatRelativeTime(discussion.createdAt, currentTime.getTime()) : discussion.time}</span></div><div className="mt-2 flex flex-wrap gap-2"><span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600">{discussion.subject}</span><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${typeStyles[discussion.type]}`}>{discussion.type}</span>{discussion.solved && <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" /> Answered</span>}</div></div></div>
+                <div className="flex gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">{discussion.initials}</span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="font-black text-stone-900">{discussion.author}</p><span className="text-xs text-stone-400">• {discussion.section} • {discussion.createdAt ? formatRelativeTime(discussion.createdAt, currentTime.getTime()) : discussion.time}</span></div><div className="mt-2 flex flex-wrap gap-2"><span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600">{discussion.subject}</span><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${typeStyles[discussion.type] ?? "bg-stone-100 text-stone-600"}`}>{discussion.type}</span>{discussion.solved && <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" /> Answered</span>}{discussion.byTeacher && <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">Teacher</span>}{isTeacher && discussion.openReports > 0 && <span className="flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-bold text-school-red"><Flag className="h-3.5 w-3.5" /> {discussion.openReports} open {discussion.openReports === 1 ? "report" : "reports"}</span>}</div></div></div>
                 <h2 className="mt-4 text-lg font-black text-stone-900">{discussion.title}</h2><p className="mt-2 text-sm leading-6 text-stone-600">{discussion.body}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2 border-t border-stone-100 px-3 py-3 sm:px-5">
                 <button type="button" onClick={() => toggleHelpful(discussion)} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold transition ${discussion.liked ? "bg-red-50 text-school-red" : "text-stone-500 hover:bg-stone-100"}`}><ThumbsUp className={`h-4 w-4 ${discussion.liked ? "fill-school-red" : ""}`} /> Helpful <span>{discussion.helpful}</span></button>
                 <button type="button" onClick={() => setExpandedComments((current) => ({ ...current, [discussion.id]: !current[discussion.id] }))} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-stone-500 hover:bg-stone-100"><MessageCircle className="h-4 w-4" /> Comments {discussion.comments.length}</button>
-                <div className="ml-auto flex items-center gap-1">{(isTeacher || discussion.mine) && <button type="button" onClick={() => deletePost(discussion)} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-stone-400 hover:bg-red-50 hover:text-school-red"><Trash2 className="h-4 w-4" />{isTeacher && !discussion.mine ? "Remove" : "Delete"}</button>}{!isTeacher && <button type="button" disabled={reportedItems[`post-${discussion.id}`]} onClick={() => openReport({ key: `post-${discussion.id}`, kind: "post", label: discussion.title, discussionId: discussion.id })} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-stone-400 hover:bg-red-50 hover:text-school-red disabled:cursor-default disabled:text-emerald-600"><Flag className="h-4 w-4" />{reportedItems[`post-${discussion.id}`] ? "Reported" : "Report"}</button>}</div>
+                <div className="ml-auto flex items-center gap-1">{isTeacher && discussion.openReports > 0 && <button type="button" onClick={() => keepDiscussion(discussion)} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-emerald-700 hover:bg-emerald-50"><CheckCircle2 className="h-4 w-4" />Keep</button>}{(isTeacher || discussion.mine) && <button type="button" onClick={() => deletePost(discussion)} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-stone-400 hover:bg-red-50 hover:text-school-red"><Trash2 className="h-4 w-4" />{isTeacher && !discussion.mine ? "Remove" : "Delete"}</button>}{!isTeacher && <button type="button" disabled={reportedItems[`post-${discussion.id}`]} onClick={() => openReport({ key: `post-${discussion.id}`, kind: "post", label: discussion.title, discussionId: discussion.id })} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-stone-400 hover:bg-red-50 hover:text-school-red disabled:cursor-default disabled:text-emerald-600"><Flag className="h-4 w-4" />{reportedItems[`post-${discussion.id}`] ? "Reported" : "Report"}</button>}</div>
               </div>
-              {expandedComments[discussion.id] && <div className="border-t border-stone-100 bg-stone-50/70 p-4 sm:px-6">{discussion.comments.map((comment) => <div key={comment.id} className="mb-3 flex gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-stone-700 text-[10px] font-black text-white">{comment.author.split(" ").map((name) => name[0]).join("")}</span><div className="min-w-0 rounded-xl bg-white px-3 py-2 shadow-sm"><div className="flex items-center justify-between gap-3"><p className="text-xs font-black text-stone-800">{comment.author}</p><div className="flex items-center gap-2">{(isTeacher || discussion.mine) && !comment.mine && <button type="button" onClick={() => markHelpful(comment)} className="flex items-center gap-1 text-[10px] font-bold text-stone-400 hover:text-emerald-700"><CheckCircle2 className="h-3 w-3" />{comment.helpful ? "Unmark" : "Mark helpful"}</button>}{(isTeacher || comment.mine) && <button type="button" onClick={() => deleteComment(discussion.id, comment)} className="flex items-center gap-1 text-[10px] font-bold text-stone-400 hover:text-school-red"><Trash2 className="h-3 w-3" />{isTeacher && !comment.mine ? "Remove" : "Delete"}</button>}{!isTeacher && <button type="button" disabled={reportedItems[`comment-${discussion.id}-${comment.id}`]} onClick={() => openReport({ key: `comment-${discussion.id}-${comment.id}`, kind: "comment", label: `Comment by ${comment.author}`, discussionId: discussion.id, replyId: comment.id })} className="flex items-center gap-1 text-[10px] font-bold text-stone-400 hover:text-school-red disabled:text-emerald-600"><Flag className="h-3 w-3" />{reportedItems[`comment-${discussion.id}-${comment.id}`] ? "Reported" : "Report"}</button>}</div></div><p className="mt-1 text-sm text-stone-600">{comment.text}</p>{comment.helpful && <p className="mt-1 text-[10px] font-bold text-emerald-700">Helpful answer</p>}</div></div>)}<div className="flex gap-2"><input value={commentDrafts[discussion.id] ?? ""} onChange={(event) => setCommentDrafts((current) => ({ ...current, [discussion.id]: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") addComment(discussion.id); }} placeholder="Share a helpful response..." className="min-w-0 flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-school-red" /><button type="button" onClick={() => addComment(discussion.id)} disabled={posting} aria-label="Send reply" className="grid h-10 w-10 place-items-center rounded-xl bg-school-red text-white disabled:cursor-not-allowed disabled:bg-stone-300"><Send className="h-4 w-4" /></button></div></div>}
+              {expandedComments[discussion.id] && <div className="border-t border-stone-100 bg-stone-50/70 p-4 sm:px-6">{discussion.comments.map((comment) => <div key={comment.id} className="mb-3 flex gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-stone-700 text-[10px] font-black text-white">{comment.author.split(" ").map((name) => name[0]).join("")}</span><div className="min-w-0 rounded-xl bg-white px-3 py-2 shadow-sm"><div className="flex items-center justify-between gap-3"><p className="flex flex-wrap items-center gap-1.5 text-xs font-black text-stone-800">{comment.author}{comment.byTeacher && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Teacher</span>}{isTeacher && comment.openReports > 0 && <span className="flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-school-red"><Flag className="h-3 w-3" />Reported</span>}</p><div className="flex items-center gap-2">{(isTeacher || discussion.mine) && !comment.mine && <button type="button" onClick={() => markHelpful(comment)} className="flex items-center gap-1 text-[10px] font-bold text-stone-400 hover:text-emerald-700"><CheckCircle2 className="h-3 w-3" />{comment.helpful ? "Unmark" : "Mark helpful"}</button>}{(isTeacher || comment.mine) && <button type="button" onClick={() => deleteComment(discussion.id, comment)} className="flex items-center gap-1 text-[10px] font-bold text-stone-400 hover:text-school-red"><Trash2 className="h-3 w-3" />{isTeacher && !comment.mine ? "Remove" : "Delete"}</button>}{!isTeacher && <button type="button" disabled={reportedItems[`comment-${discussion.id}-${comment.id}`]} onClick={() => openReport({ key: `comment-${discussion.id}-${comment.id}`, kind: "comment", label: `Comment by ${comment.author}`, discussionId: discussion.id, replyId: comment.id })} className="flex items-center gap-1 text-[10px] font-bold text-stone-400 hover:text-school-red disabled:text-emerald-600"><Flag className="h-3 w-3" />{reportedItems[`comment-${discussion.id}-${comment.id}`] ? "Reported" : "Report"}</button>}</div></div><p className="mt-1 text-sm text-stone-600">{comment.text}</p>{comment.helpful && <p className="mt-1 text-[10px] font-bold text-emerald-700">Helpful answer</p>}</div></div>)}<div className="flex gap-2"><input value={commentDrafts[discussion.id] ?? ""} onChange={(event) => setCommentDrafts((current) => ({ ...current, [discussion.id]: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") addComment(discussion.id); }} placeholder="Share a helpful response..." className="min-w-0 flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-school-red" /><button type="button" onClick={() => addComment(discussion.id)} disabled={posting} aria-label="Send reply" className="grid h-10 w-10 place-items-center rounded-xl bg-school-red text-white disabled:cursor-not-allowed disabled:bg-stone-300"><Send className="h-4 w-4" /></button></div></div>}
             </article>
           ))}
           {!visibleDiscussions.length && <div className="rounded-2xl border border-dashed border-stone-300 bg-white"><EmptyState icon={Search} title={discussions.length ? "No discussions match your filters" : "No discussions yet"} description={discussions.length ? "Clear the search or choose different subject and type filters." : "Start the first study discussion for the SRTVHS learning community."} action={!discussions.length ? <button type="button" onClick={openComposer} className="rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white">Start a discussion</button> : undefined} /></div>}
@@ -338,8 +380,8 @@ function PeerLearningPage({ role = "student" }) {
         </aside>
       </section>
 
-      {composerOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-stone-950/45 p-4 backdrop-blur-sm"><section className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-stone-100 px-5 py-4"><div><p className="text-xs font-black uppercase tracking-wider text-school-red">SRTVHS Community</p><h2 className="mt-1 text-xl font-black text-stone-900">Start a study discussion</h2></div><button type="button" onClick={() => setComposerOpen(false)} className="grid h-9 w-9 place-items-center rounded-lg text-stone-500 hover:bg-stone-100"><X className="h-5 w-5" /></button></div><div className="space-y-4 p-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-bold text-stone-700">Subject<select value={newDiscussion.subject} onChange={(event) => setNewDiscussion((current) => ({ ...current, subject: event.target.value }))} className="mt-2 w-full rounded-xl border border-stone-200 px-3 py-2.5 outline-none focus:border-school-red">{subjects.slice(1).map((subject) => <option key={subject}>{subject}</option>)}{subjects.length === 1 && <option value="">No subjects available</option>}</select></label><label className="text-sm font-bold text-stone-700">Discussion type<select value={newDiscussion.type} onChange={(event) => setNewDiscussion((current) => ({ ...current, type: event.target.value }))} className="mt-2 w-full rounded-xl border border-stone-200 px-3 py-2.5 outline-none focus:border-school-red">{discussionTypes.map((type) => <option key={type}>{type}</option>)}</select></label></div><label className="block text-sm font-bold text-stone-700">Question or topic<input value={newDiscussion.title} onChange={(event) => setNewDiscussion((current) => ({ ...current, title: event.target.value }))} placeholder="What would you like to discuss?" className="mt-2 w-full rounded-xl border border-stone-200 px-3 py-2.5 outline-none focus:border-school-red" /></label><label className="block text-sm font-bold text-stone-700">Details<textarea value={newDiscussion.body} onChange={(event) => setNewDiscussion((current) => ({ ...current, body: event.target.value }))} rows="5" placeholder="Add context, explain what you tried, or share your learning idea..." className="mt-2 w-full resize-none rounded-xl border border-stone-200 px-3 py-2.5 outline-none focus:border-school-red" /></label><label className="block text-sm font-bold text-stone-700">Tags <span className="font-normal text-stone-400">(optional)</span><input value={newDiscussion.tags} onChange={(event) => setNewDiscussion((current) => ({ ...current, tags: event.target.value }))} placeholder="e.g. parabola, speech, cells" className="mt-2 w-full rounded-xl border border-stone-200 px-3 py-2.5 outline-none focus:border-school-red" /></label><div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-stone-600"><BookOpen className="mr-2 inline h-4 w-4 text-school-red" />Posts must be related to learning and follow SRTVHS community guidelines.</div></div><div className="flex justify-end gap-2 border-t border-stone-100 px-5 py-4"><button type="button" onClick={() => setComposerOpen(false)} className="rounded-xl px-4 py-2.5 text-sm font-bold text-stone-500 hover:bg-stone-100">Cancel</button><button type="button" onClick={publishDiscussion} disabled={posting || !newDiscussion.title.trim() || !newDiscussion.body.trim()} className="rounded-xl bg-school-red px-5 py-2.5 text-sm font-black text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300">Publish discussion</button></div></section></div>}
-      {reportTarget && <div className="fixed inset-0 z-[70] grid place-items-center bg-stone-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="report-title"><section className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-stone-100 px-5 py-4"><div><p className="text-xs font-black uppercase tracking-wider text-school-red">Community safety</p><h2 id="report-title" className="mt-1 text-xl font-black text-stone-900">Report {reportTarget.kind}</h2></div><button type="button" onClick={() => setReportTarget(null)} className="grid h-9 w-9 place-items-center rounded-lg text-stone-500 hover:bg-stone-100"><X className="h-5 w-5" /></button></div><div className="space-y-4 p-5"><p className="rounded-xl bg-stone-50 px-3 py-2 text-sm font-semibold text-stone-600">{reportTarget.label}</p><label className="block text-sm font-bold text-stone-700">Reason<select value={reportReason} onChange={(event) => setReportReason(event.target.value)} className="mt-2 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 outline-none focus:border-school-red"><option>Inappropriate language</option><option>Bullying or harassment</option><option>Spam or unrelated content</option><option>Sharing answers to graded work</option><option>False or misleading information</option><option>Other</option></select></label><label className="block text-sm font-bold text-stone-700">Additional details <span className="font-normal text-stone-400">(optional)</span><textarea value={reportDetails} onChange={(event) => setReportDetails(event.target.value)} rows="3" className="mt-2 w-full resize-none rounded-xl border border-stone-200 bg-white px-3 py-2.5 outline-none focus:border-school-red" placeholder="Tell the moderator what happened..." /></label><p className="text-xs leading-5 text-stone-500">Reports are sent to school moderators for review. The author will not see who submitted the report.</p></div><div className="flex justify-end gap-2 border-t border-stone-100 px-5 py-4"><button type="button" onClick={() => setReportTarget(null)} className="rounded-xl px-4 py-2.5 text-sm font-bold text-stone-500 hover:bg-stone-100">Cancel</button><button type="button" onClick={submitReport} className="flex items-center gap-2 rounded-xl bg-school-red px-4 py-2.5 text-sm font-black text-white hover:bg-school-red-dark"><Flag className="h-4 w-4" />Submit report</button></div></section></div>}
+      {composerOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-stone-950/45 p-4 backdrop-blur-sm"><section className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-stone-100 px-5 py-4"><div><p className="text-xs font-black uppercase tracking-wider text-school-red">SRTVHS Community</p><h2 className="mt-1 text-xl font-black text-stone-900">Start a study discussion</h2></div><button type="button" onClick={() => setComposerOpen(false)} className="grid h-9 w-9 place-items-center rounded-lg text-stone-500 hover:bg-stone-100"><X className="h-5 w-5" /></button></div><div className="space-y-4 p-5"><div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-bold text-stone-700">Subject<select value={newDiscussion.subject} onChange={(event) => setNewDiscussion((current) => ({ ...current, subject: event.target.value }))} className="mt-2 w-full rounded-xl border border-stone-200 px-3 py-2.5 outline-none focus:border-school-red">{subjectNames.map((subject) => <option key={subject}>{subject}</option>)}{!subjectNames.length && <option value="">No subjects available</option>}</select></label><label className="text-sm font-bold text-stone-700">Discussion type<select value={newDiscussion.type} onChange={(event) => setNewDiscussion((current) => ({ ...current, type: event.target.value }))} className="mt-2 w-full rounded-xl border border-stone-200 px-3 py-2.5 outline-none focus:border-school-red">{discussionTypes.map((type) => <option key={type}>{type}</option>)}</select></label></div><label className="block text-sm font-bold text-stone-700">Question or topic<input value={newDiscussion.title} onChange={(event) => setNewDiscussion((current) => ({ ...current, title: event.target.value }))} placeholder="What would you like to discuss?" className="mt-2 w-full rounded-xl border border-stone-200 px-3 py-2.5 outline-none focus:border-school-red" /></label><label className="block text-sm font-bold text-stone-700">Details<textarea value={newDiscussion.body} onChange={(event) => setNewDiscussion((current) => ({ ...current, body: event.target.value }))} rows="5" placeholder="Add context, explain what you tried, or share your learning idea..." className="mt-2 w-full resize-none rounded-xl border border-stone-200 px-3 py-2.5 outline-none focus:border-school-red" /></label><label className="block text-sm font-bold text-stone-700">Tags <span className="font-normal text-stone-400">(optional)</span><input value={newDiscussion.tags} onChange={(event) => setNewDiscussion((current) => ({ ...current, tags: event.target.value }))} placeholder="e.g. parabola, speech, cells" className="mt-2 w-full rounded-xl border border-stone-200 px-3 py-2.5 outline-none focus:border-school-red" /></label><div className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-stone-600"><BookOpen className="mr-2 inline h-4 w-4 text-school-red" />Posts must be related to learning and follow SRTVHS community guidelines. Bad words are hidden automatically as ****.</div></div><div className="flex justify-end gap-2 border-t border-stone-100 px-5 py-4"><button type="button" onClick={() => setComposerOpen(false)} className="rounded-xl px-4 py-2.5 text-sm font-bold text-stone-500 hover:bg-stone-100">Cancel</button><button type="button" onClick={publishDiscussion} disabled={posting || !newDiscussion.title.trim() || !newDiscussion.body.trim()} className="rounded-xl bg-school-red px-5 py-2.5 text-sm font-black text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300">Publish discussion</button></div></section></div>}
+      {reportTarget && <div className="fixed inset-0 z-[70] grid place-items-center bg-stone-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="report-title"><section className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl"><div className="flex items-center justify-between border-b border-stone-100 px-5 py-4"><div><p className="text-xs font-black uppercase tracking-wider text-school-red">Community safety</p><h2 id="report-title" className="mt-1 text-xl font-black text-stone-900">Report {reportTarget.kind}</h2></div><button type="button" onClick={() => setReportTarget(null)} className="grid h-9 w-9 place-items-center rounded-lg text-stone-500 hover:bg-stone-100"><X className="h-5 w-5" /></button></div><div className="space-y-4 p-5"><p className="rounded-xl bg-stone-50 px-3 py-2 text-sm font-semibold text-stone-600">{reportTarget.label}</p><label className="block text-sm font-bold text-stone-700">Reason<select value={reportReason} onChange={(event) => setReportReason(event.target.value)} className="mt-2 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 outline-none focus:border-school-red">{reportReasons.map((reason) => <option key={reason}>{reason}</option>)}</select></label><label className="block text-sm font-bold text-stone-700">Additional details <span className="font-normal text-stone-400">(optional)</span><textarea value={reportDetails} onChange={(event) => setReportDetails(event.target.value)} rows="3" className="mt-2 w-full resize-none rounded-xl border border-stone-200 bg-white px-3 py-2.5 outline-none focus:border-school-red" placeholder="Tell the moderator what happened..." /></label><p className="text-xs leading-5 text-stone-500">Reports are sent to the subject's teachers and the school moderators for review. The author will not see who submitted the report.</p></div><div className="flex justify-end gap-2 border-t border-stone-100 px-5 py-4"><button type="button" onClick={() => setReportTarget(null)} className="rounded-xl px-4 py-2.5 text-sm font-bold text-stone-500 hover:bg-stone-100">Cancel</button><button type="button" onClick={submitReport} className="flex items-center gap-2 rounded-xl bg-school-red px-4 py-2.5 text-sm font-black text-white hover:bg-school-red-dark"><Flag className="h-4 w-4" />Submit report</button></div></section></div>}
       <ConfirmDialog open={Boolean(pendingAction)} title={pendingAction?.title} message={pendingAction?.message} confirmLabel={pendingAction?.confirmLabel} processingLabel="Processing..." variant={pendingAction?.variant} onCancel={() => setPendingAction(null)} onConfirm={applyConfirmedAction} />
     </div>
   );
