@@ -155,8 +155,28 @@ export function buildTeacherData(overview) {
     (submissionsByAssignment[row.assignment_id] ??= {})[row.student_id] = row;
   }
 
+  // Given assignments drive every class page; pre-made ones (not given yet:
+  // no deadline, hidden from students) wait in their module until given.
   const assignmentsByClass = {};
+  const premadeByClass = {};
+  const assignmentById = {};
   for (const row of overview.assignments) {
+    if (!row.assigned_at) {
+      const premade = {
+        id: row.assignment_id,
+        classId: row.class_id,
+        moduleId: row.module_id,
+        title: row.title,
+        description: row.description ?? "",
+        maxPoints: row.max_points,
+        gradingPeriod: row.grading_period,
+        competency: row.competency ?? "",
+        given: false,
+      };
+      (premadeByClass[row.class_id] ??= []).push(premade);
+      assignmentById[row.assignment_id] = premade;
+      continue;
+    }
     const roster = rosterByClass[row.class_id] ?? [];
     const records = submissionsByAssignment[row.assignment_id] ?? {};
     const assignment = summarizeAssignment(
@@ -171,10 +191,13 @@ export function buildTeacherData(overview) {
         gradingPeriod: row.grading_period,
         competency: row.competency ?? "",
         adminStatus: row.status,
+        moduleId: row.module_id,
+        given: true,
       },
       roster.map((student) => toSubmission(student, records[student.user_id], row)),
     );
     (assignmentsByClass[row.class_id] ??= []).push(assignment);
+    assignmentById[row.assignment_id] = assignment;
   }
 
   // Each module's lesson pages, in order (module_lessons rows).
@@ -186,6 +209,8 @@ export function buildTeacherData(overview) {
       kind: row.kind,
       questionCount: Number(row.question_count ?? 0),
       assignmentId: row.assignment_id,
+      // The linked assignment (given or pre-made); null if archived.
+      assignment: row.assignment_id ? assignmentById[row.assignment_id] ?? null : null,
     });
   }
 
@@ -246,6 +271,8 @@ export function buildTeacherData(overview) {
 
   const getClassAssignments = (subject, section) => assignmentsByClass[section.id] ?? [];
   const getClassModules = (subject, section) => modulesByClass[section?.id] ?? [];
+  const getModulesByClassId = (classId) => modulesByClass[classId] ?? [];
+  const getClassPremade = (section) => premadeByClass[section?.id] ?? [];
   const getClassAnnouncements = (subject, section) => announcementsByClass[section.id] ?? [];
   const getClassRoster = (section) => rosterByClass[section.id] ?? [];
 
@@ -393,6 +420,8 @@ export function buildTeacherData(overview) {
     findSection,
     getClassAssignments,
     getClassModules,
+    getModulesByClassId,
+    getClassPremade,
     getClassAnnouncements,
     getClassRoster,
     getTeacherScheduleForDate,
@@ -427,6 +456,12 @@ export const teacherRequests = {
   updateAssignment: (assignmentId, form) =>
     API.put(`/teacher/assignments/${assignmentId}`, assignmentPayload(form)),
   archiveAssignment: (assignmentId) => API.patch(`/teacher/assignments/${assignmentId}/archive`),
+  giveAssignment: (assignmentId, { dueDate, maxPoints }) =>
+    API.patch(`/teacher/assignments/${assignmentId}/give`, {
+      due_date: fromDateTimeInput(dueDate),
+      max_points: Number(maxPoints),
+    }),
+  takeBackAssignment: (assignmentId) => API.patch(`/teacher/assignments/${assignmentId}/take-back`),
   saveGrade: (assignmentId, studentId, score, feedback) =>
     API.put(`/teacher/assignments/${assignmentId}/grades/${studentId}`, { score, feedback }),
 
@@ -458,14 +493,18 @@ export const teacherRequests = {
   submitConcern: (concern) => API.post("/support-concerns", concern),
 };
 
+// `moduleId` and `give` apply when creating: the module it belongs to, and
+// whether to give it now (false keeps it pre-made, with no deadline).
 function assignmentPayload(form) {
   return {
     title: form.title.trim(),
     description: form.description.trim(),
-    due_date: fromDateTimeInput(form.dueDate),
+    due_date: form.dueDate ? fromDateTimeInput(form.dueDate) : null,
     max_points: Number(form.maxPoints),
     grading_period: form.gradingPeriod,
     competency: form.competency.trim(),
+    module_id: form.moduleId ? Number(form.moduleId) : null,
+    give: form.give !== false,
   };
 }
 

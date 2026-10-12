@@ -21,7 +21,8 @@ async function findOwnClass(teacherId, classId) {
 
 async function findOwnAssignment(teacherId, assignmentId) {
     const [rows] = await pool.query(
-        `SELECT a.assignment_id, a.title, a.class_id, a.max_points, s.subject_code
+        `SELECT a.assignment_id, a.title, a.class_id, a.module_id, a.max_points, a.assigned_at,
+                s.subject_code, s.subject_name, c.name AS class_name
          FROM assignments a
          JOIN classes c ON c.class_id = a.class_id
          JOIN subjects s ON s.subject_id = c.subject_id
@@ -33,7 +34,7 @@ async function findOwnAssignment(teacherId, assignmentId) {
 
 async function findOwnModule(teacherId, moduleId) {
     const [rows] = await pool.query(
-        `SELECT m.module_id, m.title, m.class_id
+        `SELECT m.module_id, m.title, m.class_id, m.lessons, m.grading_period
          FROM modules m
          JOIN classes c ON c.class_id = m.class_id
          WHERE m.module_id = ? AND ${taughtBy} AND m.status <> 'archived'`,
@@ -50,10 +51,15 @@ function badRequest(res, message) {
     return res.status(400).json({ success: false, message });
 }
 
-function validateAssignment(body) {
+// A problem the teacher can fix, reported as a 400 with this message.
+class UserError extends Error {}
+
+// `needsDue`: given assignments need a deadline; pre-made ones have none yet.
+function validateAssignment(body, { needsDue = true } = {}) {
     const maxPoints = Number(body.max_points ?? 100);
     if (!body.title?.trim()) return "Assignment title is required.";
-    if (!body.due_date || Number.isNaN(new Date(body.due_date).getTime())) return "A valid due date is required.";
+    if (body.title.trim().length > 200) return "The title must be 200 characters or fewer.";
+    if (needsDue && (!body.due_date || Number.isNaN(new Date(body.due_date).getTime()))) return "A valid due date is required.";
     if (!Number.isInteger(maxPoints) || maxPoints < 1 || maxPoints > 1000) return "Points must be a whole number from 1 to 1000.";
     if (body.grading_period && !gradingPeriods.includes(body.grading_period)) return "Choose a valid grading period.";
     return "";
@@ -114,8 +120,8 @@ export async function getOverview(req, res) {
         );
 
         const [assignments] = await pool.query(
-            `SELECT assignment_id, class_id, title, description, due_date, max_points,
-                    grading_period, competency, status, created_at
+            `SELECT assignment_id, class_id, module_id, title, description, due_date, max_points,
+                    grading_period, competency, status, assigned_at, created_at
              FROM assignments
              WHERE class_id IN (?) AND status <> 'archived'
              ORDER BY due_date, assignment_id`,
@@ -177,49 +183,137 @@ export async function getOverview(req, res) {
 }
 
 
-// CREATE ASSIGNMENT in one of the teacher's classes
+// An assignment added to a module gets its own activity page there, titled
+// like the assignment and listed with the module's lessons. Its content is
+// the instructions, one paragraph per blank-line-separated block.
+function assignmentPage(description) {
+    const paragraphs = String(description ?? "")
+        .split(/\n\s*\n/)
+        .map((text) => text.trim())
+        .filter(Boolean);
+    return (paragraphs.length ? paragraphs : ["Complete this assignment and submit your work in the Assignments tab."])
+        .map((text) => ["p", text]);
+}
+
+const lessonTitlesOf = (module) => (Array.isArray(module.lessons) ? module.lessons : []);
+
+// The page an assignment added to a module has (same title), if any.
+async function findAssignmentPage(db, assignment, title = assignment.title) {
+    if (!assignment.module_id) return null;
+    const [[page]] = await db.query(
+        `SELECT l.lesson_id, m.module_id, m.lessons
+         FROM module_lessons l
+         JOIN modules m ON m.module_id = l.module_id
+         WHERE l.assignment_id = ? AND l.module_id = ? AND l.title = ?
+         FOR UPDATE`,
+        [assignment.assignment_id, assignment.module_id, title]
+    );
+    return page ?? null;
+}
+
+async function notifyAssignmentGiven(assignment) {
+    await notifyUsers(await getClassStudentIds(assignment.class_id), {
+        title: assignment.subject_name,
+        message: `New assignment: ${assignment.title}`,
+        category: "Assignment",
+        page: "Modules",
+        courseCode: assignment.subject_code,
+        courseTab: "Assignments"
+    });
+}
+
+// Runs `work(connection)` in a transaction.
+async function inTransaction(work) {
+    const connection = await pool.getConnection();
+    try {
+        await connection.beginTransaction();
+        const result = await work(connection);
+        await connection.commit();
+        return result;
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+    } finally {
+        connection.release();
+    }
+}
+
+
+// CREATE ASSIGNMENT in one of the teacher's classes.
+// body: title, description, due_date, max_points, grading_period, competency,
+//       module_id (optional: the module it belongs to; its term is used),
+//       give (default true; false saves it as pre-made, without a deadline)
 export async function createAssignment(req, res) {
     try {
         const classRecord = await findOwnClass(req.user.user_id, req.params.classId);
         if (!classRecord) return notFound(res, "Class not found.");
 
-        const problem = validateAssignment(req.body);
+        const give = req.body.give !== false;
+        const problem = validateAssignment(req.body, { needsDue: give });
         if (problem) return badRequest(res, problem);
+        const title = req.body.title.trim();
 
-        const [result] = await pool.query(
-            `INSERT INTO assignments
-                (subject_id, class_id, created_by, title, description, due_date, max_points, grading_period, competency)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-                classRecord.subject_id,
-                classRecord.class_id,
-                req.user.user_id,
-                req.body.title.trim(),
-                req.body.description || null,
-                new Date(req.body.due_date),
-                Number(req.body.max_points ?? 100),
-                req.body.grading_period || gradingPeriods[0],
-                req.body.competency?.trim() || null
-            ]
-        );
+        let moduleRecord = null;
+        if (req.body.module_id) {
+            moduleRecord = await findOwnModule(req.user.user_id, req.body.module_id);
+            if (!moduleRecord || moduleRecord.class_id !== classRecord.class_id) {
+                return badRequest(res, "Choose a module from this class.");
+            }
+        }
 
-        await logActivity(req, "Assignment created", `${req.body.title.trim()} • ${classRecord.name}`, "Content");
-        await notifyUsers(await getClassStudentIds(classRecord.class_id), {
-            title: classRecord.subject_name,
-            message: `New assignment: ${req.body.title.trim()}`,
-            category: "Assignment",
-            page: "Modules",
-            courseCode: classRecord.subject_code,
-            courseTab: "Assignments"
+        const assignmentId = await inTransaction(async (connection) => {
+            let lessons = [];
+            if (moduleRecord) {
+                const [[module]] = await connection.query("SELECT lessons FROM modules WHERE module_id = ? FOR UPDATE", [moduleRecord.module_id]);
+                lessons = lessonTitlesOf(module);
+                if (lessons.includes(title)) {
+                    throw new UserError(`“${moduleRecord.title}” already has a page named “${title}”. Use a different title.`);
+                }
+                if (lessons.length >= 50) throw new UserError("This module already has 50 pages.");
+            }
+
+            const [result] = await connection.query(
+                `INSERT INTO assignments
+                    (subject_id, class_id, module_id, created_by, title, description, due_date, max_points, grading_period, competency, assigned_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    classRecord.subject_id,
+                    classRecord.class_id,
+                    moduleRecord?.module_id ?? null,
+                    req.user.user_id,
+                    title,
+                    req.body.description || null,
+                    give ? new Date(req.body.due_date) : null,
+                    Number(req.body.max_points ?? 100),
+                    moduleRecord?.grading_period ?? (req.body.grading_period || gradingPeriods[0]),
+                    req.body.competency?.trim() || null,
+                    give ? new Date() : null
+                ]
+            );
+
+            if (moduleRecord) {
+                lessons = [...lessons, title];
+                await connection.query("UPDATE modules SET lessons = ? WHERE module_id = ?", [JSON.stringify(lessons), moduleRecord.module_id]);
+                await connection.query(
+                    `INSERT INTO module_lessons (module_id, position, title, kind, body, assignment_id)
+                     VALUES (?, ?, ?, 'activity', ?, ?)`,
+                    [moduleRecord.module_id, lessons.length, title, JSON.stringify(assignmentPage(req.body.description)), result.insertId]
+                );
+            }
+            return result.insertId;
         });
+
+        await logActivity(req, give ? "Assignment created" : "Pre-made assignment created", `${title} • ${classRecord.name}`, "Content");
+        if (give) await notifyAssignmentGiven({ ...classRecord, title });
 
         res.status(201).json({
             success: true,
-            message: "Assignment created.",
-            data: { assignment_id: result.insertId }
+            message: give ? "Assignment created." : "Assignment saved. Give it to the class when you are ready.",
+            data: { assignment_id: assignmentId }
         });
 
     } catch (error) {
+        if (error instanceof UserError) return badRequest(res, error.message);
         if (dbErrorResponse(res, error)) return;
         console.error("Create assignment error:", error);
 
@@ -231,14 +325,17 @@ export async function createAssignment(req, res) {
 }
 
 
-// UPDATE ASSIGNMENT
+// UPDATE ASSIGNMENT. A pre-made assignment keeps no deadline until it is
+// given; an assignment in a module keeps its module's grading period.
 export async function updateAssignment(req, res) {
     try {
         const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
         if (!assignment) return notFound(res, "Assignment not found.");
 
-        const problem = validateAssignment(req.body);
+        const given = Boolean(assignment.assigned_at);
+        const problem = validateAssignment(req.body, { needsDue: given });
         if (problem) return badRequest(res, problem);
+        const title = req.body.title.trim();
 
         const maxPoints = Number(req.body.max_points ?? 100);
         const [[highest]] = await pool.query(
@@ -249,24 +346,50 @@ export async function updateAssignment(req, res) {
             return badRequest(res, `A student already has ${Number(highest.score)} points. Points cannot be lower than that.`);
         }
 
-        await pool.query(
-            `UPDATE assignments
-             SET title = ?, description = ?, due_date = ?, max_points = ?, grading_period = ?, competency = ?
-             WHERE assignment_id = ?`,
-            [
-                req.body.title.trim(),
-                req.body.description || null,
-                new Date(req.body.due_date),
-                maxPoints,
-                req.body.grading_period || gradingPeriods[0],
-                req.body.competency?.trim() || null,
-                assignment.assignment_id
-            ]
-        );
+        let gradingPeriod = req.body.grading_period || gradingPeriods[0];
+        if (assignment.module_id) {
+            const [[module]] = await pool.query("SELECT grading_period FROM modules WHERE module_id = ?", [assignment.module_id]);
+            if (module) gradingPeriod = module.grading_period;
+        }
+
+        await inTransaction(async (connection) => {
+            await connection.query(
+                `UPDATE assignments
+                 SET title = ?, description = ?, due_date = ?, max_points = ?, grading_period = ?, competency = ?
+                 WHERE assignment_id = ?`,
+                [
+                    title,
+                    req.body.description || null,
+                    given ? new Date(req.body.due_date) : null,
+                    maxPoints,
+                    gradingPeriod,
+                    req.body.competency?.trim() || null,
+                    assignment.assignment_id
+                ]
+            );
+
+            // An assignment added to a module: its page follows the new title
+            // and instructions.
+            const page = await findAssignmentPage(connection, assignment);
+            if (page) {
+                const lessons = lessonTitlesOf(page);
+                if (title !== assignment.title && lessons.includes(title)) {
+                    throw new UserError(`This module already has a page named “${title}”. Use a different title.`);
+                }
+                await connection.query(
+                    "UPDATE module_lessons SET title = ?, body = ? WHERE lesson_id = ?",
+                    [title, JSON.stringify(assignmentPage(req.body.description)), page.lesson_id]
+                );
+                await connection.query(
+                    "UPDATE modules SET lessons = ? WHERE module_id = ?",
+                    [JSON.stringify(lessons.map((item) => (item === assignment.title ? title : item))), page.module_id]
+                );
+            }
+        });
         // The linked activity page's rubric follows the new points.
         await syncActivityPoints(pool, assignment.assignment_id);
 
-        await logActivity(req, "Assignment updated", req.body.title.trim(), "Content");
+        await logActivity(req, "Assignment updated", title, "Content");
 
         res.status(200).json({
             success: true,
@@ -274,6 +397,7 @@ export async function updateAssignment(req, res) {
         });
 
     } catch (error) {
+        if (error instanceof UserError) return badRequest(res, error.message);
         if (dbErrorResponse(res, error)) return;
         console.error("Update assignment error:", error);
 
@@ -285,13 +409,87 @@ export async function updateAssignment(req, res) {
 }
 
 
-// ARCHIVE ASSIGNMENT ("delete" keeps the record and its grades)
+// GIVE a pre-made assignment to the class: body { due_date, max_points? }.
+// Students see it (and its activity page) from now on.
+export async function giveAssignment(req, res) {
+    try {
+        const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
+        if (!assignment) return notFound(res, "Assignment not found.");
+        if (assignment.assigned_at) return badRequest(res, "This assignment was already given. Edit it to change the deadline.");
+
+        const dueDate = new Date(req.body.due_date);
+        if (!req.body.due_date || Number.isNaN(dueDate.getTime())) return badRequest(res, "Choose the deadline date and time.");
+        if (dueDate.getTime() <= Date.now()) return badRequest(res, "The deadline must be later than now.");
+        const maxPoints = Number(req.body.max_points ?? assignment.max_points);
+        if (!Number.isInteger(maxPoints) || maxPoints < 1 || maxPoints > 1000) {
+            return badRequest(res, "Points must be a whole number from 1 to 1000.");
+        }
+
+        const [result] = await pool.query(
+            "UPDATE assignments SET due_date = ?, max_points = ?, assigned_at = NOW() WHERE assignment_id = ? AND assigned_at IS NULL",
+            [dueDate, maxPoints, assignment.assignment_id]
+        );
+        if (result.affectedRows === 0) return badRequest(res, "This assignment was already given.");
+        await syncActivityPoints(pool, assignment.assignment_id);
+
+        await logActivity(req, "Assignment given", `${assignment.title} • ${assignment.class_name}`, "Content");
+        await notifyAssignmentGiven(assignment);
+
+        res.status(200).json({ success: true, message: "Assignment given to the class." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Give assignment error:", error);
+        res.status(500).json({ success: false, message: "Failed to give the assignment." });
+    }
+}
+
+
+// TAKE BACK an assignment given by mistake, before any student has started
+// it: it becomes pre-made again (no deadline, hidden from students).
+export async function takeBackAssignment(req, res) {
+    try {
+        const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
+        if (!assignment) return notFound(res, "Assignment not found.");
+        if (!assignment.assigned_at) return badRequest(res, "This assignment has not been given yet.");
+
+        const [[started]] = await pool.query("SELECT COUNT(*) AS count FROM submissions WHERE assignment_id = ?", [assignment.assignment_id]);
+        if (Number(started.count) > 0) {
+            return badRequest(res, "Students have already started or submitted this assignment, so it cannot be taken back. You can archive it instead.");
+        }
+
+        await pool.query(
+            "UPDATE assignments SET assigned_at = NULL, due_date = NULL WHERE assignment_id = ?",
+            [assignment.assignment_id]
+        );
+        await logActivity(req, "Assignment taken back", `${assignment.title} • ${assignment.class_name}`, "Content");
+
+        res.status(200).json({ success: true, message: "Assignment taken back." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Take back assignment error:", error);
+        res.status(500).json({ success: false, message: "Failed to take back the assignment." });
+    }
+}
+
+
+// ARCHIVE ASSIGNMENT ("delete" keeps the record and its grades). An
+// assignment added to a module also leaves the module's page list.
 export async function archiveAssignment(req, res) {
     try {
         const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
         if (!assignment) return notFound(res, "Assignment not found.");
 
-        await pool.query("UPDATE assignments SET status = 'archived' WHERE assignment_id = ?", [assignment.assignment_id]);
+        await inTransaction(async (connection) => {
+            await connection.query("UPDATE assignments SET status = 'archived' WHERE assignment_id = ?", [assignment.assignment_id]);
+            const page = await findAssignmentPage(connection, assignment);
+            if (page) {
+                await connection.query("DELETE FROM module_lessons WHERE lesson_id = ?", [page.lesson_id]);
+                await connection.query(
+                    "UPDATE modules SET lessons = ? WHERE module_id = ?",
+                    [JSON.stringify(lessonTitlesOf(page).filter((item) => item !== assignment.title)), page.module_id]
+                );
+            }
+        });
         await logActivity(req, "Assignment archived", assignment.title, "Content");
 
         res.status(200).json({
@@ -317,6 +515,7 @@ export async function saveGrade(req, res) {
     try {
         const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
         if (!assignment) return notFound(res, "Assignment not found.");
+        if (!assignment.assigned_at) return badRequest(res, "Give this assignment to the class before grading it.");
 
         const studentId = Number(req.params.studentId);
         const [enrolled] = await pool.query(
@@ -486,6 +685,12 @@ export async function updateModule(req, res) {
             await connection.beginTransaction();
             await connection.query(`UPDATE modules SET ${fields.join(", ")} WHERE module_id = ?`, [...values, moduleRecord.module_id]);
             if (lessons) await syncLessonRows(connection, moduleRecord.module_id, lessons);
+            if (req.body.grading_period !== undefined) {
+                await connection.query(
+                    "UPDATE assignments SET grading_period = ? WHERE module_id = ? AND status <> 'archived'",
+                    [req.body.grading_period, moduleRecord.module_id]
+                );
+            }
             await connection.commit();
         } catch (error) {
             await connection.rollback();
@@ -550,8 +755,9 @@ export async function archiveModule(req, res) {
 export async function getLesson(req, res) {
     try {
         const [[lesson]] = await pool.query(
-            `SELECT l.lesson_id, l.module_id, l.title, l.kind, l.body, l.quiz, m.class_id,
-                    a.assignment_id, a.title AS assignment_title, a.due_date, a.max_points, a.status AS assignment_status
+            `SELECT l.lesson_id, l.module_id, l.title, l.kind, l.body, l.quiz, l.answer_key, m.class_id,
+                    a.assignment_id, a.title AS assignment_title, a.due_date, a.max_points, a.status AS assignment_status,
+                    a.assigned_at
              FROM module_lessons l
              JOIN modules m ON m.module_id = l.module_id
              JOIN classes c ON c.class_id = m.class_id
@@ -587,10 +793,12 @@ export async function getLesson(req, res) {
                         title: lesson.assignment_title,
                         due_date: lesson.due_date,
                         max_points: lesson.max_points,
-                        status: lesson.assignment_status
+                        status: lesson.assignment_status,
+                        assigned_at: lesson.assigned_at
                     }
                     : null,
                 questions: Array.isArray(lesson.quiz) ? lesson.quiz : [],
+                answer_key: Array.isArray(lesson.answer_key) ? lesson.answer_key : [],
                 stats: {
                     students: Number(stats.students),
                     completed: Number(stats.completed),

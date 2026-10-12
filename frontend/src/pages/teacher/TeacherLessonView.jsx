@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, FileText } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, FileText, KeyRound, Send } from "lucide-react";
 import { lessonIcons } from "../student/lessonIcons";
 import LessonBlocks from "../../components/LessonBlocks";
 import { FeedbackBanner } from "../../components/UIFeedback";
 import { teacherRequests } from "../../utils/teacherApi";
 import { apiErrorMessage } from "../../utils/adminApi";
-import { formatSchoolDate } from "../../utils/dateTime";
 
 const kindLabels = { reading: "Lesson", activity: "Activity", quiz: "Quiz" };
 
@@ -19,7 +18,7 @@ function Stat({ label, value }) {
 }
 
 // The quiz with its answer key: the correct choice is marked and explained.
-function AnswerKey({ questions }) {
+function QuizKey({ questions }) {
   if (!questions.length) {
     return <p className="rounded-xl bg-stone-50 px-4 py-3 text-sm text-stone-500">This quiz has no questions yet.</p>;
   }
@@ -52,34 +51,83 @@ function AnswerKey({ questions }) {
   );
 }
 
-// A lesson page as the teacher sees it: the student content, the quiz answer
-// key, the linked assignment, and how many students have finished it.
-function TeacherLessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }) {
-  const [page, setPage] = useState({ id: null, data: null, error: "" });
+// The activity's assignment: given (deadline and submissions) or pre-made
+// (not given yet, hidden from students, with a way to give it).
+function AssignmentPanel({ assignment, students, onGive, onOpenAssignment }) {
+  if (!assignment) {
+    return <p className="rounded-xl bg-stone-50 px-4 py-3 text-sm text-stone-500">No assignment is linked to this activity, so students finish it by opening it.</p>;
+  }
+  if (!assignment.given) {
+    return (
+      <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center">
+        <ClipboardCheck className="h-5 w-5 shrink-0 text-school-red" />
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">Pre-made assignment • not given yet</p>
+          <p className="font-semibold text-stone-900">{assignment.title}</p>
+          <p className="text-sm text-stone-600">{assignment.maxPoints} points. Students cannot see this activity until you give it and set the deadline.</p>
+        </div>
+        <button type="button" onClick={() => onGive(assignment)} className="flex items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark">
+          <Send className="h-4 w-4" />
+          Give assignment
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-stone-200 bg-white p-4 sm:flex-row sm:items-center">
+      <ClipboardCheck className="h-5 w-5 shrink-0 text-school-red" />
+      <div className="min-w-0 flex-1">
+        <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">Assignment • given</p>
+        <p className="font-semibold text-stone-900">{assignment.title}</p>
+        <p className="text-sm text-stone-500">
+          {[
+            `Due ${assignment.due}`,
+            `${assignment.maxPoints} points`,
+            `${assignment.submitted} of ${students} submitted`,
+            assignment.adminStatus && assignment.adminStatus !== "visible" && "Hidden by an administrator",
+          ].filter(Boolean).join(" • ")}
+        </p>
+      </div>
+      <button type="button" onClick={() => onOpenAssignment(assignment.id)} className="rounded-lg bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark">
+        View submissions
+      </button>
+    </div>
+  );
+}
+
+// A lesson page as the teacher sees it: the student content, the answer key,
+// the module's assignment, and how many students have finished it.
+function TeacherLessonView({ module, lessonId, students, onBack, onOpenLesson, onOpenAssignment, onGiveAssignment }) {
+  const [page, setPage] = useState({ key: null, data: null, error: "" });
   const index = module.sections.findIndex((section) => section.id === lessonId);
   const lesson = module.sections[index];
   const next = module.sections[index + 1];
   const previous = module.sections[index - 1];
-  const loading = page.id !== lessonId;
+  const assignment = lesson?.assignment ?? null;
+  // Giving the assignment or changing its points rewrites the page's rubric,
+  // so the page reloads when they change.
+  const pageKey = `${lessonId}:${assignment?.given ?? ""}:${assignment?.maxPoints ?? ""}`;
+  const loading = page.key !== pageKey;
 
   useEffect(() => {
     let cancelled = false;
     teacherRequests.lesson(lessonId).then(
       (data) => {
-        if (!cancelled) setPage({ id: lessonId, data, error: "" });
+        if (!cancelled) setPage({ key: pageKey, data, error: "" });
       },
       (error) => {
-        if (!cancelled) setPage({ id: lessonId, data: null, error: apiErrorMessage(error, "This lesson could not be opened.") });
+        if (!cancelled) setPage({ key: pageKey, data: null, error: apiErrorMessage(error, "This lesson could not be opened.") });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [lessonId]);
+  }, [lessonId, pageKey]);
 
   if (!lesson) return null;
   const Icon = lessonIcons[lesson.kind] ?? FileText;
-  const data = loading ? null : page.data;
+  // While a reload runs, keep showing the page that was already open.
+  const data = page.data && page.key?.startsWith(`${lessonId}:`) ? page.data : null;
   const stats = data?.stats;
 
   return (
@@ -106,15 +154,20 @@ function TeacherLessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssig
       </div>
 
       <div className="mt-4 space-y-3">
-        {loading && <p className="py-6 text-sm text-stone-500">Opening the lesson...</p>}
+        {!data && loading && <p className="py-6 text-sm text-stone-500">Opening the lesson...</p>}
         {!loading && page.error && <FeedbackBanner type="error">{page.error}</FeedbackBanner>}
         {data && (
           <>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Stat label="Students finished" value={`${stats.completed} of ${stats.students}`} />
-              {data.kind === "quiz" && <Stat label="Average best score" value={stats.average_score === null ? "No attempts yet" : `${stats.average_score}%`} />}
-              {data.kind === "quiz" && <Stat label="Quiz attempts" value={stats.attempts} />}
-            </div>
+            {lesson.kind === "activity" && (
+              <AssignmentPanel assignment={assignment} students={students} onGive={onGiveAssignment} onOpenAssignment={onOpenAssignment} />
+            )}
+            {!(lesson.kind === "activity" && assignment) && (
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Stat label="Students finished" value={`${stats.completed} of ${stats.students}`} />
+                {data.kind === "quiz" && <Stat label="Average best score" value={stats.average_score === null ? "No attempts yet" : `${stats.average_score}%`} />}
+                {data.kind === "quiz" && <Stat label="Quiz attempts" value={stats.attempts} />}
+              </div>
+            )}
 
             {data.body.length > 0 ? (
               <LessonBlocks blocks={data.body} />
@@ -122,32 +175,20 @@ function TeacherLessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssig
               data.kind !== "quiz" && <p className="rounded-xl bg-stone-50 px-4 py-3 text-sm text-stone-500">No content has been added to this lesson yet.</p>
             )}
 
-            {data.kind === "activity" && (data.assignment ? (
-              <div className="flex flex-col gap-3 rounded-xl border border-stone-200 bg-white p-4 sm:flex-row sm:items-center">
-                <ClipboardCheck className="h-5 w-5 shrink-0 text-school-red" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">Linked assignment</p>
-                  <p className="font-semibold text-stone-900">{data.assignment.title}</p>
-                  <p className="text-sm text-stone-500">
-                    {[
-                      data.assignment.due_date && `Due ${formatSchoolDate(new Date(data.assignment.due_date), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`,
-                      `${data.assignment.max_points} points`,
-                      data.assignment.status !== "visible" && "Hidden from students",
-                    ].filter(Boolean).join(" • ")}
-                  </p>
-                </div>
-                <button type="button" onClick={() => onOpenAssignment(data.assignment.assignment_id)} className="rounded-lg bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark">
-                  View submissions
-                </button>
-              </div>
-            ) : (
-              <p className="rounded-xl bg-stone-50 px-4 py-3 text-sm text-stone-500">No assignment is linked to this activity, so students finish it by opening it.</p>
-            ))}
+            {data.answer_key.length > 0 && (
+              <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                <h4 className="flex items-center gap-2 text-base font-semibold text-stone-900">
+                  <KeyRound className="h-4 w-4 text-school-red" />
+                  Answer key <span className="text-sm font-normal text-stone-500">• only teachers see this</span>
+                </h4>
+                <LessonBlocks blocks={data.answer_key.filter((block, position) => !(position === 0 && block[0] === "h"))} />
+              </section>
+            )}
 
             {data.kind === "quiz" && (
               <>
                 <h4 className="pt-2 text-base font-semibold text-stone-900">Answer key <span className="text-sm font-normal text-stone-500">• students do not see the answers until they submit</span></h4>
-                <AnswerKey questions={data.questions} />
+                <QuizKey questions={data.questions} />
               </>
             )}
           </>

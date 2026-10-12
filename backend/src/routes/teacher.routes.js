@@ -6,9 +6,11 @@ import {
     createModule,
     getLesson,
     getOverview,
+    giveAssignment,
     removeModuleHandout,
     saveGrade,
     saveModuleHandout,
+    takeBackAssignment,
     updateAssignment,
     updateModule
 } from "../controllers/teacher.controller.js";
@@ -23,6 +25,8 @@ router.get("/overview", getOverview);
 router.post("/classes/:classId/assignments", createAssignment);
 router.put("/assignments/:id", updateAssignment);
 router.patch("/assignments/:id/archive", archiveAssignment);
+router.patch("/assignments/:id/give", giveAssignment);
+router.patch("/assignments/:id/take-back", takeBackAssignment);
 router.put("/assignments/:id/grades/:studentId", saveGrade);
 router.post("/classes/:classId/modules", createModule);
 router.put("/modules/:id", updateModule);

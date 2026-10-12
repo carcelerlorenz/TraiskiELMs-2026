@@ -73,7 +73,7 @@ export default {
             title: "Developing the Whole Person",
             description: "Physical, cognitive, emotional, social, and spiritual aspects",
             term: "Prelim",
-            assignment: null,
+            assignment: "Developing the Whole Person Activity",
             handout: {
                 objectives: [
                     "describe the physical, cognitive, emotional, social, and spiritual aspects of the whole person;",
@@ -123,7 +123,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. You will check the balance of the five aspects of your life and practice reframing an unhelpful thought."],
+                ["p", "This Learning Activity is your class assignment, \"Developing the Whole Person Activity\". You will check the balance of the five aspects of your life and practice reframing an unhelpful thought. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Part A: My balance check"],
                 ["bullet", "Step 1: Rate each aspect from 1 (needs a lot of attention) to 5 (doing very well): physical, cognitive, emotional, social, spiritual."],
                 ["bullet", "Step 2: For each rating, write one sentence explaining why you gave it."],
@@ -141,11 +141,23 @@ export default {
                         ["Behavior", "Stops trying in the subject", "Reviews and asks the teacher"]
                     ]
                 }],
-                ["h", "Self-check"],
+                ["h", "Before you submit, check that"],
                 ["term", "Honest ratings", "each rating is explained with a specific reason."],
                 ["term", "Realistic action", "your action is small enough to do this week."],
                 ["term", "Balanced thought", "the new thought is realistic, not just \"positive\"; it is something you can actually believe."],
-                ["note", "Keep this page. You can repeat the balance check at the end of the term to see how you have grown."]
+                ["note", "Keep this page. You can repeat the balance check at the end of the term to see how you have grown."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done", "6"],
+                        ["Honest, specific examples from your own life", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
             ],
             quiz: [
                 {
@@ -247,7 +259,7 @@ export default {
             title: "The Powers of the Mind",
             description: "The brain, learning styles, and multiple intelligences",
             term: "Midterm",
-            assignment: null,
+            assignment: "The Powers of the Mind Activity",
             handout: {
                 objectives: [
                     "identify the main parts of the brain and their functions;",
@@ -314,7 +326,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. You will reflect on your own mix of intelligences and design a study plan that uses them."],
+                ["p", "This Learning Activity is your class assignment, \"The Powers of the Mind Activity\". You will reflect on your own mix of intelligences and design a study plan that uses them. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Task: My intelligence profile"],
                 ["bullet", "Step 1: For each of Gardner's eight intelligences, rate yourself from 1 (not like me) to 5 (very much like me). Give one example from your life for each rating of 4 or 5."],
                 ["bullet", "Step 2: Ask a classmate or family member which two intelligences they see as your strongest. Compare with your own ratings."],
@@ -331,10 +343,22 @@ export default {
                         ["Evidence-based", "Quiz myself with flashcards on three different days."]
                     ]
                 }],
-                ["h", "Self-check"],
+                ["h", "Before you submit, check that"],
                 ["term", "Honest profile", "ratings are supported by real examples."],
                 ["term", "Specific plan", "each study method names exactly what you will do."],
-                ["note", "There is no \"best\" intelligence. The goal is to know your strengths and keep growing in all areas."]
+                ["note", "There is no \"best\" intelligence. The goal is to know your strengths and keep growing in all areas."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done", "6"],
+                        ["Honest, specific examples from your own life", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
             ],
             quiz: [
                 {
@@ -373,7 +397,7 @@ export default {
             title: "Mental Health and Coping with Stress",
             description: "Recognizing stress and seeking help",
             term: "Pre-final",
-            assignment: null,
+            assignment: "Mental Health and Coping with Stress Activity",
             handout: {
                 objectives: [
                     "explain what mental health is and why it matters;",
@@ -428,7 +452,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. You will make a personal stress management plan. Keep it private or share it only if you want to; it will not be graded."],
+                ["p", "This Learning Activity is your class assignment, \"Mental Health and Coping with Stress Activity\". You will make a personal stress management plan. Only your teacher will see what you submit. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Part A: My stress signals"],
                 ["bullet", "Step 1: List three situations that commonly cause you stress (e.g. many deadlines in one week, conflict at home, performing in front of others)."],
                 ["bullet", "Step 2: For each, write the signs you notice in yourself: physical, emotional, cognitive, or behavioral."],
@@ -449,7 +473,19 @@ export default {
                 ["bullet", "Write down that the National Center for Mental Health (NCMH) has a crisis hotline; ask your guidance counselor for the current number and save it in your phone."],
                 ["h", "Practice: slow breathing"],
                 ["p", "Try this for one minute: breathe in slowly through your nose for about four counts, hold briefly, then breathe out slowly through your mouth for about six counts. Notice how your body feels before and after."],
-                ["note", "If working on this activity brings up difficult feelings, pause and talk to a trusted adult or your guidance counselor. Reaching out is a healthy and brave step."]
+                ["note", "If working on this activity brings up difficult feelings, pause and talk to a trusted adult or your guidance counselor. Reaching out is a healthy and brave step."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done", "6"],
+                        ["Honest, specific examples from your own life", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
             ],
             quiz: [
                 {
@@ -488,7 +524,7 @@ export default {
             title: "Emotional Intelligence",
             description: "Understanding and managing emotions",
             term: "Pre-final",
-            assignment: null,
+            assignment: "Emotional Intelligence Activity",
             handout: {
                 objectives: [
                     "define emotional intelligence and explain why it matters;",
@@ -539,7 +575,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. You will keep a short emotion journal and practice responding to emotional situations using Goleman's five components."],
+                ["p", "This Learning Activity is your class assignment, \"Emotional Intelligence Activity\". You will keep a short emotion journal and practice responding to emotional situations using Goleman's five components. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Part A: Three-day emotion journal"],
                 ["bullet", "Step 1: Once a day for three days, write down one moment when you felt a strong emotion."],
                 ["bullet", "Step 2: For each moment, record: the situation, the emotion (use a precise word), how strong it was from 1 to 10, what you did, and what you could do next time."],
@@ -557,10 +593,22 @@ export default {
                 ["bullet", "2. Your friend suddenly stops replying to your messages."],
                 ["bullet", "3. A classmate laughs when you make a mistake during a report."],
                 ["bullet", "4. Two groupmates argue about whose idea to use."],
-                ["h", "Self-check"],
+                ["h", "Before you submit, check that"],
                 ["term", "Precise emotion words", "you used specific words, not only \"good\" or \"bad\"."],
                 ["term", "Respectful responses", "each response respects both yourself and others."],
-                ["note", "Noticing patterns in your journal (what triggers strong emotions) is self-awareness in action. It is the foundation of the other four components."]
+                ["note", "Noticing patterns in your journal (what triggers strong emotions) is self-awareness in action. It is the foundation of the other four components."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done", "6"],
+                        ["Honest, specific examples from your own life", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
             ],
             quiz: [
                 {
@@ -599,7 +647,7 @@ export default {
             title: "Personal Relationships",
             description: "Attraction, love, commitment, and healthy relationships",
             term: "Final",
-            assignment: null,
+            assignment: "Personal Relationships Activity",
             handout: {
                 objectives: [
                     "identify factors that influence attraction between people;",
@@ -669,7 +717,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity done in pairs or small groups. You will analyze relationship scenarios and practice respectful communication."],
+                ["p", "This Learning Activity is your class assignment, \"Personal Relationships Activity\", done in pairs or small groups. You will analyze relationship scenarios and practice respectful communication. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Part A: Healthy or unhealthy?"],
                 ["p", "Read each scenario. Decide whether it shows a healthy or unhealthy behavior, explain why, and suggest what the person could do or say."],
                 ["bullet", "1. Jen's friend gets upset whenever Jen spends time with other classmates and tells her to choose."],
@@ -681,7 +729,7 @@ export default {
                 ["p", "For scenarios 1, 3, and 5, write one \"I\" statement or boundary-setting line the person could use, then role-play it with your partner. Example: \"I value our friendship, but I also want to spend time with other people.\""],
                 ["h", "Part C: Reflection"],
                 ["p", "Write 3-4 sentences: Using Sternberg's three components, which component do you think is most important in a good friendship, and why?"],
-                ["h", "Self-check"],
+                ["h", "Before you submit, check that"],
                 ["table", {
                     widths: [0.3, 0.7],
                     labels: true,
@@ -692,7 +740,22 @@ export default {
                         ["Reflection", "Uses Sternberg's terms correctly with a personal example."]
                     ]
                 }],
-                ["note", "Answer guide for Part A: 1 unhealthy (isolation), 2 healthy (consent and respect), 3 unhealthy (control), 4 healthy (calm conflict resolution), 5 unhealthy (not respecting a no)."]
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done", "6"],
+                        ["Honest, specific examples from your own life", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
+                ["p", "Answer guide for Part A: 1 unhealthy (isolation), 2 healthy (consent and respect), 3 unhealthy (control), 4 healthy (calm conflict resolution), 5 unhealthy (not respecting a no)."]
             ],
             quiz: [
                 {

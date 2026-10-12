@@ -198,7 +198,7 @@ export default {
             title: "Systems of Nonlinear Equations",
             description: "Solving systems involving conic sections",
             term: "Midterm",
-            assignment: null,
+            assignment: "Systems of Nonlinear Equations Activity",
             handout: {
                 objectives: [
                     "describe a system of nonlinear equations and its possible number of solutions;",
@@ -250,7 +250,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Work on paper, then compare your answers with the self-check at the end."],
+                ["p", "This Learning Activity is your class assignment, \"Systems of Nonlinear Equations Activity\". Work on paper and show your complete solutions. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Tasks"],
                 ["bullet", "1. Solve by substitution: x^2 + y^2 = 25 and y = x - 1."],
                 ["bullet", "2. Solve by elimination: 2x^2 + y^2 = 17 and x^2 - y^2 = -5."],
@@ -258,7 +258,20 @@ export default {
                 ["bullet", "4. Solve: x^2 + y^2 = 8 and y = x + 4. What does the number of solutions tell you about the line?"],
                 ["bullet", "5. A rectangle has an area of 12 cm^2 and a perimeter of 14 cm. Find its dimensions."],
                 ["bullet", "6. Sketch the graphs for Tasks 1 and 3 to confirm your solutions."],
-                ["h", "Self-check"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["Correct answers", "10"],
+                        ["Complete solution shown for each task", "6"],
+                        ["Neat and organized work", "4"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["term", "1", "x^2 - x - 12 = 0, so x = 4 or x = -3: (4, 3) and (-3, -4)."],
                 ["term", "2", "Adding gives 3x^2 = 12, so x = +-2 and y^2 = 9: (2, 3), (2, -3), (-2, 3), (-2, -3)."],
                 ["term", "3", "x^2 - 3x = 0, so x = 0 or x = 3: (0, 0) and (3, 3)."],
@@ -302,7 +315,7 @@ export default {
             title: "Sequences and Series",
             description: "Arithmetic and geometric sequences and series",
             term: "Pre-final",
-            assignment: null,
+            assignment: "Sequences and Series Activity",
             handout: {
                 objectives: [
                     "write the terms of a sequence and evaluate a series in sigma notation;",
@@ -357,7 +370,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Work on paper, then compare your answers with the self-check at the end."],
+                ["p", "This Learning Activity is your class assignment, \"Sequences and Series Activity\". Work on paper and show your complete solutions. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Tasks"],
                 ["bullet", "1. For -4, -1, 2, ..., find a_15 and S_15."],
                 ["bullet", "2. For 5, 10, 20, ..., find a_10 and S_10."],
@@ -365,7 +378,20 @@ export default {
                 ["bullet", "4. In an arithmetic sequence, a_5 = 17 and a_12 = 38. Find d and a_1."],
                 ["bullet", "5. Evaluate the sum of k^2 for k = 1 to 4."],
                 ["bullet", "6. A theater has 20 rows. The first row has 15 seats, and each row has 2 more seats than the row in front. How many seats are in the last row, and in the whole theater?"],
-                ["h", "Self-check"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["Correct answers", "10"],
+                        ["Complete solution shown for each task", "6"],
+                        ["Neat and organized work", "4"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["term", "1", "d = 3: a_15 = -4 + 14(3) = 38; S_15 = (15/2)(-4 + 38) = 255."],
                 ["term", "2", "r = 2: a_10 = 5(2^9) = 2,560; S_10 = 5(2^10 - 1) = 5,115."],
                 ["term", "3", "r = -1/3: S = 18 / (1 + 1/3) = 13.5."],
@@ -410,7 +436,7 @@ export default {
             title: "Mathematical Induction and the Binomial Theorem",
             description: "Proof by induction and binomial expansion",
             term: "Pre-final",
-            assignment: null,
+            assignment: "Mathematical Induction and the Binomial Theorem Activity",
             handout: {
                 objectives: [
                     "explain the steps of a proof by mathematical induction;",
@@ -464,14 +490,27 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Work on paper, then compare your answers with the self-check at the end."],
+                ["p", "This Learning Activity is your class assignment, \"Mathematical Induction and the Binomial Theorem Activity\". Work on paper and show your complete solutions. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Tasks"],
                 ["bullet", "1. Prove by induction: 1 + 3 + 5 + ... + (2n - 1) = n^2."],
                 ["bullet", "2. Prove by induction: 3 + 7 + 11 + ... + (4n - 1) = n(2n + 1)."],
                 ["bullet", "3. Write row 6 of Pascal's triangle."],
                 ["bullet", "4. Expand (x - 2)^5 and (2x + 3)^3."],
                 ["bullet", "5. Find the 4th term of (x + 2)^6."],
-                ["h", "Self-check"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["Correct answers", "10"],
+                        ["Complete solution shown for each task", "6"],
+                        ["Neat and organized work", "4"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["term", "1", "Base: 1 = 1^2. Step: k^2 + (2(k + 1) - 1) = k^2 + 2k + 1 = (k + 1)^2."],
                 ["term", "2", "Base: 3 = 1(3). Step: k(2k + 1) + (4(k + 1) - 1) = 2k^2 + 5k + 3 = (k + 1)(2k + 3) = (k + 1)(2(k + 1) + 1)."],
                 ["term", "3", "1  6  15  20  15  6  1"],
@@ -515,7 +554,7 @@ export default {
             title: "Angles and the Unit Circle",
             description: "Degree and radian measure and circular functions",
             term: "Final",
-            assignment: null,
+            assignment: "Angles and the Unit Circle Activity",
             handout: {
                 objectives: [
                     "convert angle measures between degrees and radians;",
@@ -574,14 +613,27 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Work on paper, then compare your answers with the self-check at the end."],
+                ["p", "This Learning Activity is your class assignment, \"Angles and the Unit Circle Activity\". Work on paper and show your complete solutions. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Tasks"],
                 ["bullet", "1. Convert to radians: 120, 330, and -60 degrees. Convert to degrees: 5pi/3 and 7pi/6."],
                 ["bullet", "2. For 480 degrees and -150 degrees, find the coterminal angle between 0 and 360 degrees and the reference angle."],
                 ["bullet", "3. A bicycle wheel has a radius of 30 cm. How far does it roll in one full turn? A pizza slice is a sector with radius 12 cm and central angle 45 degrees. Find its arc length and area."],
                 ["bullet", "4. Give exact values: sin 135, cos 240, tan 300, and sec 60 (angles in degrees)."],
                 ["bullet", "5. Draw a large unit circle and label the points for all multiples of 30 and 45 degrees with their coordinates."],
-                ["h", "Self-check"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["Correct answers", "10"],
+                        ["Complete solution shown for each task", "6"],
+                        ["Neat and organized work", "4"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["term", "1", "2pi/3, 11pi/6, -pi/3; 300 degrees and 210 degrees."],
                 ["term", "2", "480: coterminal 120, reference 60. -150: coterminal 210, reference 30."],
                 ["term", "3", "Wheel: 2pi(30) = 60pi, about 188.50 cm. Slice: s = 12(pi/4) = 3pi, about 9.42 cm; A = (1/2)(144)(pi/4) = 18pi, about 56.55 cm^2."],
@@ -624,7 +676,7 @@ export default {
             title: "Trigonometric Functions and Identities",
             description: "Graphs, identities, and solving trigonometric equations",
             term: "Final",
-            assignment: null,
+            assignment: "Trigonometric Functions and Identities Activity",
             handout: {
                 objectives: [
                     "graph sine and cosine functions and identify their amplitude, period, and phase shift;",
@@ -679,14 +731,27 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Work on paper, then compare your answers with the self-check at the end."],
+                ["p", "This Learning Activity is your class assignment, \"Trigonometric Functions and Identities Activity\". Work on paper and show your complete solutions. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Tasks"],
                 ["bullet", "1. Sketch one period of y = 2 sin x, y = cos 2x, and y = -3 cos x. Give the amplitude, period, and range of each."],
                 ["bullet", "2. For y = 4 sin(3x - pi) + 2, give the amplitude, period, phase shift, vertical shift, and range."],
                 ["bullet", "3. Prove: (a) cot x sec x = csc x  (b) (sin x + cos x)^2 = 1 + sin 2x."],
                 ["bullet", "4. If sin x = 3/5 and x is in Quadrant II, find cos x, tan x, sin 2x, and cos 2x."],
                 ["bullet", "5. Solve for 0 <= x < 2pi: (a) tan x = 1  (b) 2 sin^2 x - sin x = 0."],
-                ["h", "Self-check"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["Correct answers", "10"],
+                        ["Complete solution shown for each task", "6"],
+                        ["Neat and organized work", "4"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["term", "1", "2, 2pi, -2 to 2; 1, pi, -1 to 1; 3, 2pi, -3 to 3."],
                 ["term", "2", "Amplitude 4, period 2pi/3, phase shift pi/3 to the right, up 2, range -2 to 6."],
                 ["term", "3", "(a) (cos x / sin x)(1 / cos x) = 1 / sin x = csc x. (b) sin^2 x + 2 sin x cos x + cos^2 x = 1 + sin 2x."],

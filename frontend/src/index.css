@@ -119,6 +119,12 @@
     color: #7fd8b0 !important;
   }
 
+  .dark .text-amber-600,
+  .dark .text-amber-700,
+  .dark .text-amber-800 {
+    color: #f3c97a !important;
+  }
+
   .dark .bg-violet-50 {
     background-color: #251d35 !important;
   }
