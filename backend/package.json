@@ -12,6 +12,7 @@
     "seed:examples": "node src/scripts/seedExamples.js",
     "seed:lessons": "node src/scripts/seedLessons.js",
     "seed:handout": "node src/scripts/seedHandout.js",
+    "sync:rubrics": "node src/scripts/syncRubrics.js",
     "backup": "node src/scripts/backup.js"
   },
   "keywords": [],
