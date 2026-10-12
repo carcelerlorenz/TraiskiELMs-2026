@@ -8,10 +8,10 @@ export default {
             title: "Communication Foundations",
             description: "Models, elements, and purposes of communication",
             term: "Prelim",
-            assignment: null,
+            assignment: "Communication Foundations Activity",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
-                ["p", "This is an ungraded practice activity. It helps you apply the elements, models, and functions of communication to a real conversation from your own day."],
+                ["p", "This Learning Activity is your class assignment, \"Communication Foundations Activity\". It helps you apply the elements, models, and functions of communication to a real conversation from your own day. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Task: Map a real conversation"],
                 ["bullet", "Step 1: Recall one conversation you had today or yesterday (with a family member, classmate, teacher, or friend). Write a short description of it in 3-4 sentences."],
                 ["bullet", "Step 2: Identify each element of communication in that conversation: sender, message, channel, receiver, feedback, context, and any barrier (noise)."],
@@ -32,11 +32,23 @@ export default {
                         ["Barrier", "The TV was loud, so she had to repeat it."]
                     ]
                 }],
-                ["h", "Self-check"],
+                ["h", "Before you submit, check that"],
                 ["term", "Complete", "all seven elements are identified with details from your conversation."],
                 ["term", "Accurate", "the model and function you chose match the definitions in the handout."],
                 ["term", "Explained", "your reason for the model mentions how feedback happened (one-way, taking turns, or at the same time)."],
-                ["note", "Most face-to-face conversations are transactional: both people send and receive messages, including nonverbal ones, at the same time."]
+                ["note", "Most face-to-face conversations are transactional: both people send and receive messages, including nonverbal ones, at the same time."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
             ],
             quiz: [
                 {
@@ -75,7 +87,7 @@ export default {
             title: "Communication Breakdown and Intercultural Communication",
             description: "Barriers to communication and communicating across cultures",
             term: "Prelim",
-            assignment: null,
+            assignment: "Communication Breakdown and Intercultural Communication Activity",
             handout: {
                 objectives: [
                     "identify the common barriers that cause communication breakdown;",
@@ -141,7 +153,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity done in pairs. You will diagnose communication breakdowns and practice responding with cultural sensitivity."],
+                ["p", "This Learning Activity is your class assignment, \"Communication Breakdown and Intercultural Communication Activity\", done in pairs. You will diagnose communication breakdowns and practice responding with cultural sensitivity. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Part A: Diagnose the breakdown"],
                 ["p", "Read each situation with your partner. Name the barrier and write one way to fix it."],
                 ["bullet", "1. A Grade 11 student explains a computer error to her lola using words like \"cache\", \"RAM\", and \"reboot\"."],
@@ -152,7 +164,7 @@ export default {
                 ["bullet", "Step 1: Choose a situation: welcoming a classmate from another region or country, or working on a project with a classmate who speaks a different first language."],
                 ["bullet", "Step 2: Act out a 1-minute conversation twice: first showing an ethnocentric stage (denial, defense, or minimization), then showing an ethnorelative stage (acceptance, adaptation, or integration)."],
                 ["bullet", "Step 3: Write 3-4 sentences on what changed in the words, tone, and body language between the two versions."],
-                ["h", "Self-check"],
+                ["h", "Before you submit, check that"],
                 ["table", {
                     widths: [0.3, 0.7],
                     labels: true,
@@ -164,7 +176,22 @@ export default {
                         ["Reflection", "Explains specific differences in language and behavior."]
                     ]
                 }],
-                ["note", "Answer key for Part A: 1 semantic (jargon), 2 physiological, 3 psychological, 4 cultural (different ideas about time)."]
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
+                ["p", "Answer key for Part A: 1 semantic (jargon), 2 physiological, 3 psychological, 4 cultural (different ideas about time)."]
             ],
             quiz: [
                 {
@@ -270,7 +297,7 @@ export default {
             title: "Speech Acts",
             description: "Locutionary, illocutionary, and perlocutionary acts",
             term: "Midterm",
-            assignment: null,
+            assignment: "Speech Acts Activity",
             handout: {
                 objectives: [
                     "explain what a speech act is according to J. L. Austin;",
@@ -331,7 +358,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. You will collect real speech acts from your day and analyze them using Austin's three levels and Searle's five types."],
+                ["p", "This Learning Activity is your class assignment, \"Speech Acts Activity\". You will collect real speech acts from your day and analyze them using Austin's three levels and Searle's five types. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Task: Speech act log"],
                 ["bullet", "Step 1: For one day, listen for five utterances at home, in school, or online (a teacher's instruction, a friend's invitation, a parent's reminder, a store sign, a vlogger's line)."],
                 ["bullet", "Step 2: Write each one down exactly as it was said."],
@@ -348,11 +375,23 @@ export default {
                         ["\"Congrats sa contest!\"", "Congratulating", "Friend feels proud", "Expressive", "No"]
                     ]
                 }],
-                ["h", "Self-check"],
+                ["h", "Before you submit, check that"],
                 ["term", "Accurate levels", "the illocution names an action (request, promise, warning), not just a restatement of the words."],
                 ["term", "Correct type", "each Searle type matches the speaker's intention."],
                 ["term", "Variety", "your five entries include at least three different Searle types."],
-                ["note", "Compare your log with a classmate's. If you classified the same kind of utterance differently, discuss what context clues might change the speech act."]
+                ["note", "Compare your log with a classmate's. If you classified the same kind of utterance differently, discuss what context clues might change the speech act."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
             ],
             quiz: [
                 {
@@ -391,7 +430,7 @@ export default {
             title: "Communicative Strategies",
             description: "Nomination, topic control, turn-taking, and repair",
             term: "Pre-final",
-            assignment: null,
+            assignment: "Communicative Strategies Activity",
             handout: {
                 objectives: [
                     "identify the seven communicative strategies used in conversation;",
@@ -445,7 +484,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity done in groups of four or five. You will hold a short discussion and observe which communicative strategies are used."],
+                ["p", "This Learning Activity is your class assignment, \"Communicative Strategies Activity\", done in groups of four or five. You will hold a short discussion and observe which communicative strategies are used. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Task: Fishbowl discussion"],
                 ["bullet", "Step 1: Choose one topic: \"Should cellphones be allowed during class breaks?\", \"Best way to celebrate our section's Christmas party\", or \"How to reduce plastic waste in the canteen\"."],
                 ["bullet", "Step 2: Assign roles: one facilitator, two or three discussants, and one observer."],
@@ -469,7 +508,19 @@ export default {
                 }],
                 ["h", "Reflection"],
                 ["p", "Each member writes 3-4 sentences: Which strategy did your group use most? Which was missing? What would you do differently next time?"],
-                ["note", "A good discussion shows all seven strategies. If your group had no repair, ask yourselves whether everyone really understood each other."]
+                ["note", "A good discussion shows all seven strategies. If your group had no repair, ask yourselves whether everyone really understood each other."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
             ],
             quiz: [
                 {
@@ -508,7 +559,7 @@ export default {
             title: "Types of Speeches",
             description: "Informative, persuasive, and entertainment speeches",
             term: "Pre-final",
-            assignment: null,
+            assignment: "Types of Speeches Activity",
             handout: {
                 objectives: [
                     "distinguish informative, persuasive, and entertainment speeches by purpose;",
@@ -571,7 +622,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. You will plan three short speeches on the same topic, one for each purpose, to see how purpose changes content and language."],
+                ["p", "This Learning Activity is your class assignment, \"Types of Speeches Activity\". You will plan three short speeches on the same topic, one for each purpose, to see how purpose changes content and language. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Task: One topic, three purposes"],
                 ["bullet", "Step 1: Choose one broad topic: \"social media\", \"Filipino food\", \"public transportation\", or \"saving money\"."],
                 ["bullet", "Step 2: Write a specific purpose statement for each speech type, e.g. Informative: \"To explain how jeepney routes are planned.\""],
@@ -579,7 +630,7 @@ export default {
                 ["bullet", "Step 4: For the persuasive speech, write one sentence for each step of Monroe's Motivated Sequence, and label where you use ethos, pathos, and logos."],
                 ["bullet", "Step 5: For the entertainment speech, write a funny or lively opening (3-4 sentences) that still connects to a central idea."],
                 ["bullet", "Step 6: Deliver one of the three openings to a partner for 30 seconds. Your partner guesses its purpose."],
-                ["h", "Self-check"],
+                ["h", "Before you submit, check that"],
                 ["table", {
                     widths: [0.3, 0.7],
                     labels: true,
@@ -591,7 +642,19 @@ export default {
                         ["Entertainment", "Light and engaging; humor is respectful and fits the topic."]
                     ]
                 }],
-                ["note", "If your partner could not guess the purpose of your opening, revise it so the purpose is obvious within the first few lines."]
+                ["note", "If your partner could not guess the purpose of your opening, revise it so the purpose is obvious within the first few lines."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
             ],
             quiz: [
                 {

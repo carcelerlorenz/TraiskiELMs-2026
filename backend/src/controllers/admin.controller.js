@@ -38,6 +38,7 @@ export async function getContent(req, res) {
              FROM assignments a
              JOIN subjects s ON s.subject_id = a.subject_id
              LEFT JOIN users u ON u.user_id = a.created_by
+             WHERE a.assigned_at IS NOT NULL
              UNION ALL
              SELECT
                 'modules',

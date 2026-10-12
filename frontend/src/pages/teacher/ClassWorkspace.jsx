@@ -16,6 +16,7 @@ import {
   Megaphone,
   Pencil,
   Plus,
+  RotateCcw,
   Save,
   Search,
   Send,
@@ -105,6 +106,10 @@ function ClassWorkspace({
     setActiveTab("Assignments");
   };
 
+  const classOptions = teacherData.teacherSubjects.flatMap((item) =>
+    item.sections.map((option) => ({ id: option.id, label: `${item.name} – ${option.name}` })),
+  );
+
   let workspaceContent;
 
   if (activeTab === "Overview") {
@@ -160,9 +165,9 @@ function ClassWorkspace({
           assignments={assignments}
           subject={subject}
           section={section}
-          classOptions={teacherData.teacherSubjects.flatMap((item) =>
-            item.sections.map((option) => ({ id: option.id, label: `${item.name} – ${option.name}` })),
-          )}
+          classOptions={classOptions}
+          premade={teacherData.getClassPremade(section)}
+          modulesFor={teacherData.getModulesByClassId}
           actions={actions}
           onSelect={(assignmentId) => {
             setSelectedAssignmentId(assignmentId);
@@ -186,6 +191,8 @@ function ClassWorkspace({
         subject={subject}
         section={section}
         actions={actions}
+        classOptions={classOptions}
+        modulesFor={teacherData.getModulesByClassId}
         onOpenAssignment={openAssignment}
       />
     );
@@ -546,7 +553,7 @@ function StudentsPanel({ assignments, subject, section }) {
 
 const handoutTypes = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip";
 
-function ModulesPanel({ modules, subject, section, actions, onOpenAssignment }) {
+function ModulesPanel({ modules, subject, section, actions, classOptions, modulesFor, onOpenAssignment }) {
   const [expandedModuleId, setExpandedModuleId] = useState(
     modules[0]?.id ?? null,
   );
@@ -558,6 +565,8 @@ function ModulesPanel({ modules, subject, section, actions, onOpenAssignment }) 
   const [openLessonId, setOpenLessonId] = useState(null);
   const [handoutBusyId, setHandoutBusyId] = useState(null);
   const [removingHandout, setRemovingHandout] = useState(null);
+  const [givingAssignment, setGivingAssignment] = useState(null);
+  const [addingToModule, setAddingToModule] = useState(null);
 
   const runAction = async (action, successMessage) => {
     try {
@@ -596,16 +605,71 @@ function ModulesPanel({ modules, subject, section, actions, onOpenAssignment }) 
     setHandoutBusyId(null);
   };
 
+  const banners = (
+    <>
+      {notice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner></div>}
+      {errorNotice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner></div>}
+    </>
+  );
+
+  // Giving a pre-made assignment, and adding a teacher's own assignment to a
+  // module; both work from the module list and from a lesson page.
+  const assignmentDialogs = (
+    <>
+      {givingAssignment && (
+        <GiveAssignmentDialog
+          assignment={givingAssignment}
+          subject={subject}
+          section={section}
+          onClose={() => setGivingAssignment(null)}
+          onGive={async (details) => {
+            await actions.giveAssignment(givingAssignment.id, details);
+            setErrorNotice("");
+            setNotice(`${givingAssignment.title} was given to ${section.name}. Students can see it now.`);
+            setGivingAssignment(null);
+          }}
+        />
+      )}
+      {addingToModule && (
+        <AssignmentForm
+          assignment={{}}
+          subject={subject}
+          section={section}
+          classOptions={classOptions}
+          modulesFor={modulesFor}
+          initialModuleId={addingToModule.id}
+          onClose={() => setAddingToModule(null)}
+          onSave={async (form) => {
+            await actions.createAssignment(section.id, form);
+            setErrorNotice("");
+            setNotice(
+              form.give
+                ? `${form.title.trim()} was given to ${section.name}.`
+                : `${form.title.trim()} was saved as pre-made. Give it when you are ready.`,
+            );
+            setAddingToModule(null);
+          }}
+        />
+      )}
+    </>
+  );
+
   const lessonModule = openLessonId && modules.find((module) => module.sections.some((item) => item.id === openLessonId));
   if (lessonModule) {
     return (
-      <TeacherLessonView
-        module={lessonModule}
-        lessonId={openLessonId}
-        onBack={() => setOpenLessonId(null)}
-        onOpenLesson={setOpenLessonId}
-        onOpenAssignment={onOpenAssignment}
-      />
+      <div>
+        {banners}
+        <TeacherLessonView
+          module={lessonModule}
+          lessonId={openLessonId}
+          students={section.students}
+          onBack={() => setOpenLessonId(null)}
+          onOpenLesson={setOpenLessonId}
+          onOpenAssignment={onOpenAssignment}
+          onGiveAssignment={setGivingAssignment}
+        />
+        {assignmentDialogs}
+      </div>
     );
   }
 
@@ -614,7 +678,7 @@ function ModulesPanel({ modules, subject, section, actions, onOpenAssignment }) 
       <WorkspaceHeading
         eyebrow={section.name}
         title="Modules"
-        description="Create learning modules and control which ones are visible to students."
+        description="Each module has its handout, lessons and an assignment. Give an assignment when the class reaches it, or add your own."
         action={
           <button type="button" onClick={() => setEditingModule({})} className="flex items-center gap-2 rounded-lg bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark">
             <Plus className="h-4 w-4" />
@@ -622,12 +686,12 @@ function ModulesPanel({ modules, subject, section, actions, onOpenAssignment }) 
           </button>
         }
       />
-      {notice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner></div>}
-      {errorNotice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner></div>}
+      {banners}
       <div className="grid gap-3 p-4 sm:p-5">
         {!modules.length && <div className="rounded-xl border border-dashed border-stone-300"><EmptyState compact icon={FileText} title="No modules yet" description="Create the first learning module for this section." /></div>}
         {modules.map((module) => {
           const expanded = expandedModuleId === module.id;
+          const waiting = module.sections.filter((item) => item.assignment && !item.assignment.given).length;
           return (
             <article
               key={module.id}
@@ -652,6 +716,11 @@ function ModulesPanel({ modules, subject, section, actions, onOpenAssignment }) 
                       <span className="font-semibold text-school-red">{module.gradingPeriod}</span>
                       {module.description && ` • ${module.description}`}
                     </span>
+                    {waiting > 0 && (
+                      <span className="mt-1.5 inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                        {waiting === 1 ? "1 assignment not given yet" : `${waiting} assignments not given yet`}
+                      </span>
+                    )}
                   </span>
                   {expanded ? (
                     <ChevronUp className="h-5 w-5 text-school-red" />
@@ -726,20 +795,39 @@ function ModulesPanel({ modules, subject, section, actions, onOpenAssignment }) 
                   {module.sections.map((item) => {
                     const LessonIcon = lessonIcons[item.kind] ?? FileText;
                     return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setOpenLessonId(item.id)}
-                        className="flex w-full items-center gap-3 border-b border-stone-200 py-2.5 text-left last:border-0 hover:text-school-red"
-                      >
-                        <LessonIcon className="h-4 w-4 shrink-0 text-school-red" />
-                        <span className="min-w-0 flex-1 text-sm font-bold text-stone-700 hover:underline">{item.title}</span>
-                        {item.kind === "quiz" && item.questionCount > 0 && <span className="shrink-0 text-xs text-stone-500">{item.questionCount} questions</span>}
-                        {item.kind === "activity" && item.assignmentId && <span className="shrink-0 text-xs text-stone-500">Linked assignment</span>}
-                        <ChevronRight className="h-4 w-4 shrink-0 text-stone-400" />
-                      </button>
+                      <div key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-stone-200 py-2.5 last:border-0">
+                        <button type="button" onClick={() => setOpenLessonId(item.id)} className="group flex min-w-0 flex-1 items-center gap-3 text-left">
+                          <LessonIcon className="h-4 w-4 shrink-0 text-school-red" />
+                          <span className="min-w-0 flex-1 text-sm font-bold text-stone-700 group-hover:text-school-red group-hover:underline">{item.title}</span>
+                          {item.kind === "quiz" && item.questionCount > 0 && <span className="shrink-0 text-xs text-stone-500">{item.questionCount} questions</span>}
+                        </button>
+                        {item.assignment && !item.assignment.given && (
+                          <span className="flex shrink-0 items-center gap-2">
+                            <span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-semibold text-stone-600">Not given yet</span>
+                            <button type="button" onClick={() => setGivingAssignment(item.assignment)} className="flex items-center gap-1.5 rounded-lg bg-school-red px-3 py-1.5 text-xs font-semibold text-white hover:bg-school-red-dark">
+                              <Send className="h-3.5 w-3.5" />
+                              Give
+                            </button>
+                          </span>
+                        )}
+                        {item.assignment?.given && (
+                          <button type="button" onClick={() => onOpenAssignment(item.assignment.id)} className="shrink-0 text-xs text-stone-500 hover:text-school-red hover:underline">
+                            Due {item.assignment.due} • {item.assignment.submitted}/{section.students} submitted
+                          </button>
+                        )}
+                        {item.kind === "activity" && item.assignmentId && !item.assignment && (
+                          <span className="shrink-0 text-xs text-stone-500">Assignment archived</span>
+                        )}
+                        <button type="button" onClick={() => setOpenLessonId(item.id)} aria-label={`Open ${item.title}`} className="shrink-0 rounded p-0.5 text-stone-400 hover:text-school-red">
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
                     );
                   })}
+                  <button type="button" onClick={() => setAddingToModule(module)} className="mt-2 flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-school-red hover:bg-amber-50">
+                    <Plus className="h-4 w-4" />
+                    Add your own assignment to this module
+                  </button>
                 </div>
               )}
             </article>
@@ -811,6 +899,7 @@ function ModulesPanel({ modules, subject, section, actions, onOpenAssignment }) 
           }}
         />
       )}
+      {assignmentDialogs}
     </div>
   );
 }
@@ -1093,18 +1182,38 @@ function AnnouncementsPanel({ announcements, subject, section, subjects, actions
   );
 }
 
-function AssignmentList({ assignments, subject, section, classOptions, actions, onSelect }) {
+function AssignmentList({ assignments, premade, subject, section, classOptions, modulesFor, actions, onSelect }) {
   const [editingAssignment, setEditingAssignment] = useState(null);
   const [archivingAssignment, setArchivingAssignment] = useState(null);
+  const [givingAssignment, setGivingAssignment] = useState(null);
+  const [takingBack, setTakingBack] = useState(null);
   const [notice, setNotice] = useState("");
   const [errorNotice, setErrorNotice] = useState("");
+  const modules = modulesFor(section.id);
+  const moduleLabel = (moduleId) => {
+    const module = modules.find((item) => item.id === moduleId);
+    return module ? `Module ${module.number}: ${module.title}` : "";
+  };
+  const premadeByTerm = gradingPeriods
+    .map((term) => [term, premade.filter((item) => item.gradingPeriod === term)])
+    .filter(([, items]) => items.length);
+  const runAction = async (action, successMessage) => {
+    try {
+      await action();
+      setErrorNotice("");
+      setNotice(successMessage);
+    } catch (error) {
+      setNotice("");
+      setErrorNotice(error.message);
+    }
+  };
 
   return (
     <div>
       <WorkspaceHeading
         eyebrow={section.name}
         title="Assignments"
-        description="Activities assigned specifically to this section."
+        description="Assignments given to this section, and the pre-made ones waiting to be given."
         action={
           <button type="button" onClick={() => setEditingAssignment({})} className="flex items-center gap-2 rounded-lg bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark">
             <Plus className="h-4 w-4" />
@@ -1114,8 +1223,43 @@ function AssignmentList({ assignments, subject, section, classOptions, actions, 
       />
       {notice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner></div>}
       {errorNotice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner></div>}
+      {premadeByTerm.length > 0 && (
+        <section className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:mx-5">
+          <h3 className="font-semibold text-stone-900">Ready to give <span className="text-sm font-normal text-stone-500">({premade.length})</span></h3>
+          <p className="mt-1 text-sm text-stone-600">Pre-made assignments, one for each module. Students do not see them until you give them and set the deadline.</p>
+          <div className="mt-3 space-y-4">
+            {premadeByTerm.map(([term, items]) => (
+              <div key={term}>
+                <p className="text-xs font-semibold uppercase tracking-wider text-school-red">{term}</p>
+                <div className="mt-2 overflow-hidden rounded-lg border border-amber-200 bg-white">
+                  {items.map((item) => (
+                    <div key={item.id} className="flex flex-wrap items-center gap-3 border-b border-stone-200 px-3 py-2.5 last:border-0">
+                      <span className="min-w-0 flex-1">
+                        <b className="block text-sm text-stone-900">{item.title}</b>
+                        <span className="text-xs text-stone-500">{[moduleLabel(item.moduleId), `${item.maxPoints} points`].filter(Boolean).join(" • ")}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        <button type="button" onClick={() => setGivingAssignment(item)} className="flex items-center gap-1.5 rounded-lg bg-school-red px-3 py-1.5 text-xs font-semibold text-white hover:bg-school-red-dark">
+                          <Send className="h-3.5 w-3.5" />
+                          Give
+                        </button>
+                        <button type="button" onClick={() => setEditingAssignment(item)} aria-label={`Edit ${item.title}`} className="rounded-lg p-2 text-stone-400 hover:bg-amber-50 hover:text-school-red">
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button type="button" onClick={() => setArchivingAssignment(item)} aria-label={`Archive ${item.title}`} className="rounded-lg p-2 text-stone-400 hover:bg-red-50 hover:text-school-red">
+                          <Archive className="h-4 w-4" />
+                        </button>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="grid gap-3 p-4 sm:p-5">
-        {!assignments.length && <div className="rounded-xl border border-dashed border-stone-300"><EmptyState compact icon={ClipboardList} title="No assignments yet" description="Create the first assignment for this section." /></div>}
+        {!assignments.length && <div className="rounded-xl border border-dashed border-stone-300"><EmptyState compact icon={ClipboardList} title="No assignments given yet" description={premade.length ? "Give a pre-made assignment above, or create your own." : "Create the first assignment for this section."} /></div>}
         {assignments.map((assignment) => (
           <div key={assignment.id} className="flex items-stretch gap-2">
           <button
@@ -1134,6 +1278,7 @@ function AssignmentList({ assignments, subject, section, classOptions, actions, 
                 <span className="mt-1 flex items-center gap-1 text-xs text-stone-500">
                   <Clock3 className="h-3.5 w-3.5" />
                   Due: {assignment.due}
+                  {assignment.moduleId && moduleLabel(assignment.moduleId) && ` • ${moduleLabel(assignment.moduleId)}`}
                 </span>
               </span>
             </span>
@@ -1153,6 +1298,11 @@ function AssignmentList({ assignments, subject, section, classOptions, actions, 
             <button type="button" onClick={() => setEditingAssignment(assignment)} aria-label={`Edit ${assignment.title}`} className="rounded-lg p-2 text-stone-400 hover:bg-amber-50 hover:text-school-red">
               <Pencil className="h-4 w-4" />
             </button>
+            {assignment.submitted === 0 && (
+              <button type="button" onClick={() => setTakingBack(assignment)} aria-label={`Take back ${assignment.title}`} title="Take back (no student has submitted yet)" className="rounded-lg p-2 text-stone-400 hover:bg-amber-50 hover:text-school-red">
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            )}
             <button type="button" onClick={() => setArchivingAssignment(assignment)} aria-label={`Archive ${assignment.title}`} className="rounded-lg p-2 text-stone-400 hover:bg-red-50 hover:text-school-red">
               <Archive className="h-4 w-4" />
             </button>
@@ -1160,6 +1310,33 @@ function AssignmentList({ assignments, subject, section, classOptions, actions, 
           </div>
         ))}
       </div>
+      <ConfirmDialog
+        open={Boolean(takingBack)}
+        title="Take back this assignment?"
+        message={`“${takingBack?.title ?? "This assignment"}” goes back to pre-made: the deadline is cleared and students stop seeing it. You can give it again later.`}
+        confirmLabel="Take back"
+        processingLabel="Taking back..."
+        variant="warning"
+        onCancel={() => setTakingBack(null)}
+        onConfirm={async () => {
+          await runAction(() => actions.takeBackAssignment(takingBack.id), `${takingBack.title} was taken back. It is ready to give again.`);
+          setTakingBack(null);
+        }}
+      />
+      {givingAssignment && (
+        <GiveAssignmentDialog
+          assignment={givingAssignment}
+          subject={subject}
+          section={section}
+          onClose={() => setGivingAssignment(null)}
+          onGive={async (details) => {
+            await actions.giveAssignment(givingAssignment.id, details);
+            setErrorNotice("");
+            setNotice(`${givingAssignment.title} was given to ${section.name}. Students can see it now.`);
+            setGivingAssignment(null);
+          }}
+        />
+      )}
       <ConfirmDialog
         open={Boolean(archivingAssignment)}
         title="Archive this assignment?"
@@ -1186,16 +1363,18 @@ function AssignmentList({ assignments, subject, section, classOptions, actions, 
           subject={subject}
           section={section}
           classOptions={classOptions}
+          modulesFor={modulesFor}
           onClose={() => setEditingAssignment(null)}
           onSave={async (form) => {
             if (editingAssignment.id) await actions.updateAssignment(editingAssignment.id, form);
             else await actions.createAssignment(form.classId, form);
             const target = classOptions.find((option) => option.id === form.classId);
+            const where = form.classId === section.id || !target ? "" : ` to ${target.label}`;
             setErrorNotice("");
             setNotice(
-              form.classId === section.id || !target
-                ? `${form.title.trim()} was saved.`
-                : `${form.title.trim()} was saved to ${target.label}.`,
+              editingAssignment.id || form.give
+                ? `${form.title.trim()} was saved${where}.`
+                : `${form.title.trim()} was saved as pre-made${where}. Give it when you are ready.`,
             );
             setEditingAssignment(null);
           }}
@@ -1210,11 +1389,21 @@ function defaultDueDate() {
   return `${toDateTimeInput(date).slice(0, 10)}T23:59`;
 }
 
+// The deadline must be in the future; datetime-local values are school time.
+const isFutureDeadline = (value) => new Date(`${value}:00+08:00`).getTime() > Date.now();
+
 // New assignments name the class they go to (subject and section) and can be
 // sent to any class the teacher handles; it starts on the class being viewed.
-function AssignmentForm({ assignment, subject, section, classOptions, onClose, onSave }) {
+// An assignment can belong to a module of that class (it gets its own page
+// there and follows the module's grading period), and can be given now (with
+// a deadline) or saved as pre-made to give later. Pre-made assignments have
+// no deadline until they are given.
+function AssignmentForm({ assignment, subject, section, classOptions, modulesFor, initialModuleId = null, onClose, onSave }) {
+  const isNew = !assignment.id;
   const [form, setForm] = useState({
     classId: section.id,
+    moduleId: initialModuleId ? String(initialModuleId) : "",
+    give: true,
     title: assignment.title ?? "",
     description: assignment.description ?? "",
     dueDate: assignment.dueDate ? toDateTimeInput(assignment.dueDate) : defaultDueDate(),
@@ -1227,17 +1416,28 @@ function AssignmentForm({ assignment, subject, section, classOptions, onClose, o
   const [error, setError] = useState("");
   useUnsavedChanges(JSON.stringify(form) !== baseline);
   const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
-  const selectClass = (event) => setForm((current) => ({ ...current, classId: Number(event.target.value) }));
+  const selectClass = (event) => setForm((current) => ({ ...current, classId: Number(event.target.value), moduleId: "" }));
+
+  const classModules = modulesFor(isNew ? form.classId : section.id);
+  const moduleId = isNew ? Number(form.moduleId) || null : assignment.moduleId ?? null;
+  const module = moduleId ? classModules.find((item) => item.id === moduleId) ?? null : null;
+  // Given assignments have a deadline; pre-made ones get it when given.
+  const needsDue = isNew ? form.give : assignment.given !== false;
 
   const submit = async () => {
     const points = Number(form.maxPoints);
     if (!form.title.trim()) return setError("Enter an assignment title.");
-    if (!form.dueDate) return setError("Choose a due date.");
+    if (needsDue && !form.dueDate) return setError("Choose a due date.");
+    if (isNew && needsDue && !isFutureDeadline(form.dueDate)) return setError("The deadline must be later than now.");
     if (!Number.isInteger(points) || points < 1 || points > 1000) return setError("Points must be a whole number from 1 to 1000.");
     setSaving(true);
     setError("");
     try {
-      await onSave(form);
+      await onSave({
+        ...form,
+        dueDate: needsDue ? form.dueDate : "",
+        gradingPeriod: module ? module.gradingPeriod : form.gradingPeriod,
+      });
     } catch (saveError) {
       setError(saveError.message);
     } finally {
@@ -1245,15 +1445,17 @@ function AssignmentForm({ assignment, subject, section, classOptions, onClose, o
     }
   };
 
+  const saveLabel = !isNew ? "Save assignment" : form.give ? "Give assignment" : "Save as pre-made";
+
   return (
     <AdminModal
       eyebrow={`${subject.name} / ${section.name}`}
-      title={assignment.id ? "Edit assignment" : "New assignment"}
+      title={isNew ? "New assignment" : assignment.given === false ? "Edit pre-made assignment" : "Edit assignment"}
       onClose={onClose}
-      footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : "Save assignment"}</button></>}
+      footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : saveLabel}</button></>}
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        {!assignment.id && (
+        {isNew && !initialModuleId && (
           <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
             Class
             <select value={form.classId} onChange={selectClass} className={adminFieldClass}>
@@ -1261,13 +1463,108 @@ function AssignmentForm({ assignment, subject, section, classOptions, onClose, o
             </select>
           </label>
         )}
-        <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Title<input value={form.title} onChange={update("title")} className={adminFieldClass} placeholder="e.g. Speech Outline" /></label>
+        {isNew && (
+          <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
+            Module
+            <select value={form.moduleId} onChange={update("moduleId")} className={adminFieldClass}>
+              <option value="">Not in a module</option>
+              {classModules.map((item) => (
+                <option key={item.id} value={item.id}>Module {item.number}: {item.title} ({item.gradingPeriod})</option>
+              ))}
+            </select>
+            <span className="mt-1 block text-xs font-normal text-stone-500">
+              {module ? "It gets its own page in this module and uses the module's grading period." : "Choose the module (handout) this assignment is for, if any."}
+            </span>
+          </label>
+        )}
+        {!isNew && module && (
+          <p className="rounded-xl bg-stone-50 px-3 py-2.5 text-sm text-stone-600 sm:col-span-2">In Module {module.number}: {module.title}</p>
+        )}
+        <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Title<input value={form.title} onChange={update("title")} maxLength={200} className={adminFieldClass} placeholder="e.g. Speech Outline" /></label>
         <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Instructions<textarea rows="4" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students need to do and submit" /></label>
-        <label className="text-sm font-semibold text-stone-700">Due date<input type="datetime-local" value={form.dueDate} onChange={update("dueDate")} className={adminFieldClass} /></label>
+        {isNew && (
+          <label className="flex items-start gap-3 rounded-xl border border-stone-200 px-3 py-2.5 text-sm text-stone-700 sm:col-span-2">
+            <input type="checkbox" checked={form.give} onChange={(event) => setForm((current) => ({ ...current, give: event.target.checked }))} className="mt-0.5 h-4 w-4 accent-school-red" />
+            <span>
+              <b className="block font-semibold">Give it to students now</b>
+              <span className="text-xs text-stone-500">
+                {form.give ? "Students see it right away and get a notification." : "It is saved as pre-made: no deadline yet, and students do not see it until you give it."}
+              </span>
+            </span>
+          </label>
+        )}
+        {!isNew && !needsDue && (
+          <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-stone-600 sm:col-span-2">Not given yet. Use Give to set the deadline when the class is ready.</p>
+        )}
+        {needsDue && (
+          <label className="text-sm font-semibold text-stone-700">Due date and time<input type="datetime-local" value={form.dueDate} onChange={update("dueDate")} className={adminFieldClass} /></label>
+        )}
         <label className="text-sm font-semibold text-stone-700">Points<input type="number" min="1" max="1000" value={form.maxPoints} onChange={update("maxPoints")} className={adminFieldClass} /></label>
-        <label className="text-sm font-semibold text-stone-700">Grading period<select value={form.gradingPeriod} onChange={update("gradingPeriod")} className={adminFieldClass}>{gradingPeriods.map((period) => <option key={period}>{period}</option>)}</select></label>
+        <label className="text-sm font-semibold text-stone-700">
+          Grading period
+          {module ? (
+            <select value={module.gradingPeriod} disabled className={`${adminFieldClass} opacity-70`}><option>{module.gradingPeriod}</option></select>
+          ) : (
+            <select value={form.gradingPeriod} onChange={update("gradingPeriod")} className={adminFieldClass}>{gradingPeriods.map((period) => <option key={period}>{period}</option>)}</select>
+          )}
+        </label>
         <label className="text-sm font-semibold text-stone-700">Learning competency<input value={form.competency} onChange={update("competency")} className={adminFieldClass} placeholder="Used for the mastery report" /></label>
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red sm:col-span-2">{error}</p>}
+      </div>
+    </AdminModal>
+  );
+}
+
+// Gives a pre-made assignment to the class: the teacher sets the deadline
+// (date and time) and can change the points.
+function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive }) {
+  const [dueDate, setDueDate] = useState(defaultDueDate);
+  const [maxPoints, setMaxPoints] = useState(String(assignment.maxPoints ?? 100));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async () => {
+    const points = Number(maxPoints);
+    if (!dueDate) return setError("Choose the deadline date and time.");
+    if (!isFutureDeadline(dueDate)) return setError("The deadline must be later than now.");
+    if (!Number.isInteger(points) || points < 1 || points > 1000) return setError("Points must be a whole number from 1 to 1000.");
+    setSaving(true);
+    setError("");
+    try {
+      await onGive({ dueDate, maxPoints: points });
+    } catch (giveError) {
+      setError(giveError.message);
+      setSaving(false);
+    }
+  };
+
+  return (
+    <AdminModal
+      eyebrow={`${subject.name} / ${section.name}`}
+      title="Give assignment"
+      onClose={onClose}
+      footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Giving..." : "Give to students"}</button></>}
+    >
+      <div className="space-y-4">
+        <div className="rounded-xl bg-stone-50 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">{assignment.gradingPeriod}</p>
+          <p className="mt-1 font-semibold text-stone-900">{assignment.title}</p>
+          {assignment.description && <p className="mt-1 text-sm text-stone-600">{assignment.description}</p>}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="text-sm font-semibold text-stone-700">
+            Deadline (date and time)
+            <input type="datetime-local" value={dueDate} min={toDateTimeInput(new Date())} onChange={(event) => setDueDate(event.target.value)} className={adminFieldClass} />
+          </label>
+          <label className="text-sm font-semibold text-stone-700">
+            Points
+            <input type="number" min="1" max="1000" value={maxPoints} onChange={(event) => setMaxPoints(event.target.value)} className={adminFieldClass} />
+          </label>
+        </div>
+        <p className="text-sm text-stone-500">
+          The {section.students} students in {section.name} will see it right away and get a notification. Its activity page appears in the module, and the grading table on that page matches the points.
+        </p>
+        {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
       </div>
     </AdminModal>
   );

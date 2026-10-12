@@ -12,11 +12,17 @@ import precal from "./precal.js";
 // Each module:
 //   title, description, term      "Prelim" | "Midterm" | "Pre-final" | "Final"
 //   assignment                    title of the class assignment its Learning
-//                                 Activity links to, or null
+//                                 Activity links to; seedLessons.js adds it as
+//                                 a pre-made assignment (not given yet) when
+//                                 the class does not have it
 //   handout                       { objectives, content, questions, answers }
 //                                 (see handoutContent.js); modules that already
 //                                 had a handout keep it there and omit this
-//   activity                      content blocks: what the student does
+//   activity                      content blocks: what the student does,
+//                                 ending with "How your work is checked
+//                                 (N points)" and its Points table
+//   activityKey                   optional content blocks: answers that only
+//                                 the teacher sees
 //   quiz                          five { question, choices (4), answer (index
 //                                 0-3), explanation } items
 //

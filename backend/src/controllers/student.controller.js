@@ -3,6 +3,11 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
 import { getClassTeacherIds, notifyUsers } from "../utils/notify.js";
 
+// For a lesson row l joined to its assignment a: students see a lesson with
+// no assignment, or one whose assignment the teacher has given (and an admin
+// has not hidden).
+const givenOrNoAssignment = "(l.assignment_id IS NULL OR (a.status = 'visible' AND a.assigned_at IS NOT NULL))";
+
 export const maxAttempts = 2;
 
 
@@ -59,7 +64,7 @@ export async function getOverview(req, res) {
         const [assignments] = await pool.query(
             `SELECT assignment_id, class_id, title, description, due_date, max_points, created_at
              FROM assignments
-             WHERE class_id IN (?) AND status = 'visible'
+             WHERE class_id IN (?) AND status = 'visible' AND assigned_at IS NOT NULL
              ORDER BY due_date, assignment_id`,
             [classIds]
         );
@@ -83,15 +88,17 @@ export async function getOverview(req, res) {
         );
 
         // Lesson list (not the page content, which loads when a lesson opens)
-        // and this student's progress on each lesson.
+        // and this student's progress on each lesson. An activity appears once
+        // the teacher has given its assignment.
         const moduleIds = modules.map((item) => item.module_id);
         const [lessons] = moduleIds.length
             ? await pool.query(
-                `SELECT lesson_id, module_id, position, title, kind, assignment_id,
-                        COALESCE(JSON_LENGTH(quiz), 0) AS question_count
-                 FROM module_lessons
-                 WHERE module_id IN (?)
-                 ORDER BY module_id, position, lesson_id`,
+                `SELECT l.lesson_id, l.module_id, l.position, l.title, l.kind, l.assignment_id,
+                        COALESCE(JSON_LENGTH(l.quiz), 0) AS question_count
+                 FROM module_lessons l
+                 LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
+                 WHERE l.module_id IN (?) AND ${givenOrNoAssignment}
+                 ORDER BY l.module_id, l.position, l.lesson_id`,
                 [moduleIds]
             )
             : [[]];
@@ -169,7 +176,7 @@ export async function saveSubmission(req, res) {
              JOIN classes c ON c.class_id = a.class_id
              JOIN subjects s ON s.subject_id = c.subject_id
              JOIN class_enrollments e ON e.class_id = c.class_id AND e.student_id = ?
-             WHERE a.assignment_id = ? AND a.status = 'visible' AND c.status = 'active'`,
+             WHERE a.assignment_id = ? AND a.status = 'visible' AND a.assigned_at IS NOT NULL AND c.status = 'active'`,
             [studentId, req.params.id]
         );
 
@@ -376,9 +383,9 @@ async function findStudentLesson(studentId, lessonId) {
          FROM module_lessons l
          JOIN modules m ON m.module_id = l.module_id
          JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
-         LEFT JOIN assignments a ON a.assignment_id = l.assignment_id AND a.status = 'visible'
+         LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
          LEFT JOIN lesson_progress p ON p.lesson_id = l.lesson_id AND p.student_id = e.student_id
-         WHERE l.lesson_id = ? AND m.published = 1 AND m.status = 'visible'`,
+         WHERE l.lesson_id = ? AND m.published = 1 AND m.status = 'visible' AND ${givenOrNoAssignment}`,
         [studentId, lessonId]
     );
     return lesson ?? null;

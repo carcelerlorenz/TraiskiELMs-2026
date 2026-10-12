@@ -56,6 +56,7 @@ for (const subject of subjects) {
         }
 
         checkBlocks(`${where} activity`, module.activity);
+        if (module.activityKey !== undefined) checkBlocks(`${where} activityKey`, module.activityKey);
 
         if (!Array.isArray(module.quiz) || module.quiz.length !== 5) {
             problems.push(`${where}: quiz must have exactly 5 questions`);

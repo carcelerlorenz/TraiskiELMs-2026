@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 import { subjects } from "./content/index.js";
 import { handouts } from "./handoutContent.js";
 import { syncLessonRows } from "../utils/lessons.js";
-import { scaleRubric } from "../utils/rubric.js";
+import { rubricTotal, scaleRubric } from "../utils/rubric.js";
 
 dotenv.config();
 
@@ -11,12 +11,17 @@ dotenv.config();
 // those subjects that already has modules from npm run seed:examples: eight
 // published modules, two per grading period, each with three lesson pages:
 //   n.1 Lesson Guide       reading (the module handout's objectives and text)
-//   n.2 Learning Activity  activity, linked to the class assignment if any
+//   n.2 Learning Activity  activity, linked to the module's assignment
 //   n.3 Knowledge Check    five-question quiz
 // Missing modules are added; existing ones are moved into place and
 // published. Lessons a teacher renamed are left alone, and content already
-// saved in a lesson is never replaced. A linked assignment moves to its
-// module's grading period. Each class is saved completely or not at all.
+// saved in a lesson is never replaced, except that an activity page gets the
+// assignment version of its content (and its answer key) when it is first
+// linked to its assignment. Each module's assignment is the class assignment
+// with that title, or else a new pre-made one that waits, with no deadline
+// and hidden from students, until the teacher gives it. A linked assignment
+// moves to its module and grading period. Each class is saved completely or
+// not at all.
 //
 // Run with: npm run seed:lessons (after npm run migrate and seed:examples),
 // then npm run seed:handout for the new modules' handout PDFs.
@@ -41,6 +46,7 @@ async function seedClass(db, classRecord, subject) {
         [classRecord.class_id]
     );
     let added = 0;
+    let premade = 0;
 
     for (const [index, plan] of subject.modules.entries()) {
         const position = index + 1;
@@ -66,48 +72,78 @@ async function seedClass(db, classRecord, subject) {
         if (!ownLessons) continue;
         await syncLessonRows(db, module.module_id, titles);
 
-        const [[assignment]] = plan.assignment
+        // An archived one counts as there (the teacher removed it on purpose).
+        let [[assignment]] = plan.assignment
             ? await db.query(
-                "SELECT assignment_id, max_points FROM assignments WHERE class_id = ? AND title = ? AND status <> 'archived' LIMIT 1",
+                `SELECT assignment_id, max_points, status FROM assignments
+                 WHERE class_id = ? AND title = ? ORDER BY status = 'archived', assignment_id LIMIT 1`,
                 [classRecord.class_id, plan.assignment]
             )
             : [[]];
+        const archived = assignment?.status === "archived";
+        if (archived) assignment = null;
+        if (plan.assignment && !assignment && !archived && classRecord.teacher_id) {
+            const maxPoints = rubricTotal(plan.activity) ?? 20;
+            const [result] = await db.query(
+                `INSERT INTO assignments
+                    (subject_id, class_id, module_id, created_by, title, description, due_date, max_points, grading_period, status, assigned_at)
+                 VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, 'visible', NULL)`,
+                [
+                    classRecord.subject_id,
+                    classRecord.class_id,
+                    module.module_id,
+                    classRecord.teacher_id,
+                    plan.assignment,
+                    `Do the Learning Activity in Module ${position}, "${plan.title}", and submit your work here.`,
+                    maxPoints,
+                    plan.term
+                ]
+            );
+            assignment = { assignment_id: result.insertId, max_points: maxPoints };
+            premade += 1;
+        }
         if (assignment) {
-            await db.query("UPDATE assignments SET grading_period = ? WHERE assignment_id = ?", [plan.term, assignment.assignment_id]);
+            await db.query(
+                "UPDATE assignments SET module_id = ?, grading_period = ? WHERE assignment_id = ?",
+                [module.module_id, plan.term, assignment.assignment_id]
+            );
         }
 
         const handout = plan.handout ?? handouts[`${subject.code}:${plan.title}`];
         const content = [
-            { kind: "reading", body: lessonGuide(handout), quiz: null, assignmentId: null },
+            { kind: "reading", body: lessonGuide(handout), quiz: null, assignmentId: null, answerKey: null },
             {
                 kind: "activity",
                 // The rubric adds up to the linked assignment's points.
                 body: assignment ? scaleRubric(plan.activity, assignment.max_points).body : plan.activity,
                 quiz: null,
-                assignmentId: assignment?.assignment_id ?? null
+                assignmentId: assignment?.assignment_id ?? null,
+                answerKey: plan.activityKey ?? null
             },
-            { kind: "quiz", body: null, quiz: plan.quiz, assignmentId: null },
+            { kind: "quiz", body: null, quiz: plan.quiz, assignmentId: null, answerKey: null },
         ];
+        const [rows] = await db.query(
+            "SELECT lesson_id, position, assignment_id FROM module_lessons WHERE module_id = ?",
+            [module.module_id]
+        );
         for (const [lessonIndex, lesson] of content.entries()) {
+            const row = rows.find((item) => item.position === lessonIndex + 1);
+            if (!row) continue;
+            const linking = lesson.assignmentId && !row.assignment_id;
+            const json = (value) => value && JSON.stringify(value);
             await db.query(
                 `UPDATE module_lessons
                  SET kind = ?,
-                     body = COALESCE(body, ?),
+                     body = ${linking ? "?" : "COALESCE(body, ?)"},
+                     answer_key = ${linking ? "?" : "COALESCE(answer_key, ?)"},
                      quiz = COALESCE(quiz, ?),
                      assignment_id = COALESCE(assignment_id, ?)
-                 WHERE module_id = ? AND position = ?`,
-                [
-                    lesson.kind,
-                    lesson.body && JSON.stringify(lesson.body),
-                    lesson.quiz && JSON.stringify(lesson.quiz),
-                    lesson.assignmentId,
-                    module.module_id,
-                    lessonIndex + 1
-                ]
+                 WHERE lesson_id = ?`,
+                [lesson.kind, json(lesson.body), json(lesson.answerKey), json(lesson.quiz), lesson.assignmentId, row.lesson_id]
             );
         }
     }
-    return added;
+    return { added, premade };
 }
 
 async function seedLessons() {
@@ -122,7 +158,7 @@ async function seedLessons() {
     try {
         for (const subject of subjects) {
             const [classes] = await db.query(
-                `SELECT c.class_id, c.name, c.teacher_id
+                `SELECT c.class_id, c.subject_id, c.name, c.teacher_id
                  FROM classes c
                  JOIN subjects s ON s.subject_id = c.subject_id
                  WHERE s.subject_code = ? AND c.status = 'active'
@@ -133,9 +169,10 @@ async function seedLessons() {
             for (const classRecord of classes) {
                 await db.beginTransaction();
                 try {
-                    const added = await seedClass(db, classRecord, subject);
+                    const { added, premade } = await seedClass(db, classRecord, subject);
                     await db.commit();
-                    console.log(`${subject.code} ${classRecord.name}: ${subject.modules.length} modules ready (${added} added).`);
+                    console.log(`${subject.code} ${classRecord.name}: ${subject.modules.length} modules ready (${added} added, ${premade} pre-made assignments added).`);
+                    if (!classRecord.teacher_id) console.log(`  ${classRecord.name} has no teacher, so no pre-made assignments were added.`);
                 } catch (error) {
                     await db.rollback();
                     throw error;

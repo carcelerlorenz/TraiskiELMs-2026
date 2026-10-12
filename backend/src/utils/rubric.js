@@ -28,14 +28,12 @@ function apportion(values, target) {
     return result;
 }
 
-// Returns { body, changed }; the body is a new array when changed.
-export function scaleRubric(body, target) {
-    if (!Array.isArray(body) || !Number.isInteger(target) || target <= 0) return { body, changed: false };
-    const start = body.findIndex((block) => block[0] === "h" && rubricHeading.test(block[1]));
-    if (start === -1) return { body, changed: false };
-
-    const blocks = body.map((block) => structuredClone(block));
+// The rubric's heading index and its scored criteria in `blocks` (each with
+// its points and a setter that writes new points into `blocks`).
+function rubricItems(blocks) {
+    const start = Array.isArray(blocks) ? blocks.findIndex((block) => block[0] === "h" && rubricHeading.test(block[1])) : -1;
     const items = [];
+    if (start === -1) return { start, items };
     for (let i = start + 1; i < blocks.length && blocks[i][0] !== "h"; i += 1) {
         const [type, value] = blocks[i];
         if (type === "table") {
@@ -54,6 +52,20 @@ export function scaleRubric(body, target) {
             });
         }
     }
+    return { start, items };
+}
+
+// The points a rubric adds up to, or null when the page has no rubric.
+export function rubricTotal(body) {
+    const { items } = rubricItems(body);
+    return items.length ? items.reduce((sum, item) => sum + item.points, 0) : null;
+}
+
+// Returns { body, changed }; the body is a new array when changed.
+export function scaleRubric(body, target) {
+    if (!Array.isArray(body) || !Number.isInteger(target) || target <= 0) return { body, changed: false };
+    const blocks = body.map((block) => structuredClone(block));
+    const { start, items } = rubricItems(blocks);
     if (!items.length) return { body, changed: false };
 
     apportion(items.map((item) => item.points), target).forEach((points, index) => items[index].set(points));

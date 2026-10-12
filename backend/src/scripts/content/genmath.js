@@ -135,7 +135,7 @@ export default {
             title: "Inverse Functions",
             description: "One-to-one functions and their inverses",
             term: "Midterm",
-            assignment: null,
+            assignment: "Inverse Functions Activity",
             handout: {
                 objectives: [
                     "tell whether a function is one-to-one;",
@@ -190,14 +190,27 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Work on paper, then compare your answers with the self-check at the end."],
+                ["p", "This Learning Activity is your class assignment, \"Inverse Functions Activity\". Work on paper and show your complete solutions. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Tasks"],
                 ["bullet", "1. Tell whether each is one-to-one: (a) {(1, 4), (2, 5), (3, 4)}  (b) f(x) = 5x - 7  (c) g(x) = |x|  (d) h(x) = x^3."],
                 ["bullet", "2. Find the inverse of f(x) = 4x + 3 and of g(x) = (x + 1) / (x - 2)."],
                 ["bullet", "3. Verify your first answer in Task 2 by showing that f(f^-1(x)) = x."],
                 ["bullet", "4. On one set of axes, graph f(x) = 2x - 4, its inverse, and the line y = x. Describe how the two graphs are related."],
                 ["bullet", "5. A print shop charges C(n) = 50 + 2n pesos for n pages (hypothetical rates). Find the inverse function and use it to find how many pages PHP 130 will pay for."],
-                ["h", "Self-check"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["Correct answers", "10"],
+                        ["Complete solution shown for each task", "6"],
+                        ["Neat and organized work", "4"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["term", "1", "(a) No, 4 comes from 1 and 3. (b) Yes. (c) No, g(-2) = g(2). (d) Yes."],
                 ["term", "2", "f^-1(x) = (x - 3) / 4; g^-1(x) = (2x + 1) / (x - 1)."],
                 ["term", "3", "f((x - 3) / 4) = 4[(x - 3) / 4] + 3 = x - 3 + 3 = x."],
@@ -241,7 +254,7 @@ export default {
             title: "Exponential and Logarithmic Functions",
             description: "Growth, decay, and the laws of logarithms",
             term: "Midterm",
-            assignment: null,
+            assignment: "Exponential and Logarithmic Functions Activity",
             handout: {
                 objectives: [
                     "describe exponential functions and use them to model growth and decay;",
@@ -304,14 +317,27 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Work on paper, then compare your answers with the self-check at the end."],
+                ["p", "This Learning Activity is your class assignment, \"Exponential and Logarithmic Functions Activity\". Work on paper and show your complete solutions. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Tasks"],
                 ["bullet", "1. Make tables of values for y = 2^x and y = (1/2)^x for x = -2 to 2, and graph both on one set of axes. Which shows growth and which shows decay?"],
                 ["bullet", "2. Solve: (a) 5^(x - 1) = 125  (b) 4^x = 32."],
                 ["bullet", "3. Evaluate: (a) log_3 81  (b) log 0.01  (c) log_2 (1/8)."],
                 ["bullet", "4. Solve: (a) log_3 (x + 1) = 2  (b) log x + log (x - 3) = 1."],
                 ["bullet", "5. A 200 mg dose of a medicine has a half-life of 4 hours. How much remains after 12 hours?"],
-                ["h", "Self-check"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["Correct answers", "10"],
+                        ["Complete solution shown for each task", "6"],
+                        ["Neat and organized work", "4"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["term", "1", "y = 2^x rises (growth); y = (1/2)^x falls (decay). Both pass through (0, 1)."],
                 ["term", "2", "(a) 5^(x - 1) = 5^3, so x = 4. (b) 2^(2x) = 2^5, so x = 5/2."],
                 ["term", "3", "(a) 4  (b) -2  (c) -3"],
@@ -419,7 +445,7 @@ export default {
             title: "Stocks, Bonds, and Loans",
             description: "Basic investments and business and consumer loans",
             term: "Pre-final",
-            assignment: null,
+            assignment: "Stocks, Bonds, and Loans Activity",
             handout: {
                 objectives: [
                     "describe stocks and bonds and tell how they differ;",
@@ -473,14 +499,27 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Work on paper, then compare your answers with the self-check at the end. All prices and rates are hypothetical."],
+                ["p", "This Learning Activity is your class assignment, \"Stocks, Bonds, and Loans Activity\". Work on paper and show your complete solutions. All prices and rates are hypothetical. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Tasks"],
                 ["bullet", "1. Ben buys 200 shares at PHP 45 each and later sells them at PHP 52 each. How much does he gain, ignoring fees?"],
                 ["bullet", "2. While he owned them, the company paid PHP 1.20 per share. Find his total dividends and the dividend yield based on a PHP 52 share price."],
                 ["bullet", "3. A PHP 200,000 bond pays a 5% coupon once a year for 5 years. Find each coupon and the total coupons received."],
                 ["bullet", "4. Find the monthly payment on a PHP 60,000 loan at 12% compounded monthly for 12 months and for 24 months. Compare the total interest."],
                 ["bullet", "5. Classify as business or consumer loan: a tricycle driver's loan for a new sidecar, a tuition loan, a sari-sari store's loan for stocks of goods."],
-                ["h", "Self-check"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["Correct answers", "10"],
+                        ["Complete solution shown for each task", "6"],
+                        ["Neat and organized work", "4"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["term", "1", "200(52 - 45) = PHP 1,400."],
                 ["term", "2", "200 x 1.20 = PHP 240; yield = 1.20 / 52, about 2.31%."],
                 ["term", "3", "200,000(0.05) = PHP 10,000 per year; PHP 50,000 in all."],
@@ -524,7 +563,7 @@ export default {
             title: "Propositions and Logical Connectives",
             description: "Propositions, negation, conjunction, disjunction, and conditionals",
             term: "Final",
-            assignment: null,
+            assignment: "Propositions and Logical Connectives Activity",
             handout: {
                 objectives: [
                     "identify propositions and give their truth values;",
@@ -588,13 +627,26 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Work on paper, then compare your answers with the self-check at the end."],
+                ["p", "This Learning Activity is your class assignment, \"Propositions and Logical Connectives Activity\". Work on paper and show your complete solutions. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Tasks"],
                 ["bullet", "1. Which are propositions? (a) \"Cebu is an island.\" (b) \"Is it Friday?\" (c) \"10 is a prime number.\" (d) \"Open your books.\" (e) \"y - 4 = 1\""],
                 ["bullet", "2. Let p be true, q be false, and r be true. Find the truth value of: (a) p ^ q (b) ~p v r (c) q -> r (d) p -> q (e) (p ^ r) <-> q"],
                 ["bullet", "3. Let p: \"I finish my homework\" and q: \"I play basketball.\" Write in words: p -> q, ~q, and p ^ ~q."],
                 ["bullet", "4. Write the converse, inverse, and contrapositive of \"If a polygon is a square, then it has four sides,\" and give the truth value of each."],
-                ["h", "Self-check"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["Correct answers", "10"],
+                        ["Complete solution shown for each task", "6"],
+                        ["Neat and organized work", "4"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["term", "1", "(a) and (c) are propositions (T and F). (b) is a question, (d) is a command, and (e) is an open sentence."],
                 ["term", "2", "(a) F  (b) T  (c) T  (d) F  (e) F"],
                 ["term", "3", "\"If I finish my homework, then I play basketball.\" \"I do not play basketball.\" \"I finish my homework and I do not play basketball.\""],
@@ -637,7 +689,7 @@ export default {
             title: "Truth Tables and Valid Arguments",
             description: "Tautologies, rules of inference, and fallacies",
             term: "Final",
-            assignment: null,
+            assignment: "Truth Tables and Valid Arguments Activity",
             handout: {
                 objectives: [
                     "construct truth tables for compound propositions;",
@@ -710,13 +762,26 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Work on paper, then compare your answers with the self-check at the end."],
+                ["p", "This Learning Activity is your class assignment, \"Truth Tables and Valid Arguments Activity\". Work on paper and show your complete solutions. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Tasks"],
                 ["bullet", "1. Construct truth tables for ~(p ^ q) and ~p v ~q. Are they equivalent?"],
                 ["bullet", "2. Construct the truth table of (p -> q) ^ (q -> p) and compare it with p <-> q."],
                 ["bullet", "3. Classify each as a tautology, contradiction, or contingency: (a) p ^ ~p (b) (p ^ q) -> p (c) p -> (p ^ q)."],
                 ["bullet", "4. Name the rule or fallacy, and say if the argument is valid: (a) \"If it is a holiday, the mall is crowded. It is a holiday. So the mall is crowded.\" (b) \"I take the jeep or the bus. I did not take the jeep. So I took the bus.\" (c) \"If you are a Grade 11 student, you take General Mathematics. You are not a Grade 11 student. So you do not take General Mathematics.\""],
-                ["h", "Self-check"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["Correct answers", "10"],
+                        ["Complete solution shown for each task", "6"],
+                        ["Neat and organized work", "4"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["term", "1", "Both columns read F, T, T, T, so they are equivalent (De Morgan's law)."],
                 ["term", "2", "Both columns read T, F, F, T, so they are equivalent."],
                 ["term", "3", "(a) Contradiction (b) Tautology (c) Contingency: it is F when p is T and q is F."],

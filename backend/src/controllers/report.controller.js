@@ -9,7 +9,7 @@ export const getSystemReport = async (req, res) => {
     const [[counts]] = await pool.query(
       `SELECT (SELECT COUNT(*) FROM users) AS total_users,
               (SELECT COUNT(*) FROM subjects) AS total_subjects,
-              (SELECT COUNT(*) FROM assignments) AS total_assignments,
+              (SELECT COUNT(*) FROM assignments WHERE assigned_at IS NOT NULL) AS total_assignments,
               (SELECT COUNT(*) FROM submissions) AS total_submissions`
     );
 

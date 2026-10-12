@@ -177,7 +177,7 @@ export default {
             title: "Exogenic Processes",
             description: "Weathering, erosion, and mass wasting",
             term: "Midterm",
-            assignment: null,
+            assignment: "Exogenic Processes Activity",
             handout: {
                 objectives: [
                     "distinguish exogenic processes from endogenic processes;",
@@ -245,7 +245,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Do it at home or in class using the safe, common materials listed. It shows three exogenic processes on a small scale."],
+                ["p", "This Learning Activity is your class assignment, \"Exogenic Processes Activity\". Do it at home or in class using the safe, common materials listed. It shows three exogenic processes on a small scale. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Part A: Mechanical weathering in a jar"],
                 ["term", "Materials", "6 sugar cubes (or small pieces of chalk), a plastic jar with a lid, a timer."],
                 ["term", "Procedure", "Set aside 1 cube as your control. Put the other cubes in the jar, close it, and shake hard for 1 minute. Compare them with the control. Shake for 2 more minutes and compare again."],
@@ -264,11 +264,25 @@ export default {
                         ["Part C: bare vs. covered soil", "", ""]
                     ]
                 }],
-                ["h", "Check your understanding"],
+                ["note", "Safety: do not eat the sugar cubes after the activity, keep vinegar away from your eyes, and clean up soil and water spills right away."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["bullet", "Part A: the cubes become rounder and smaller and leave fine grains, like rocks tumbling in a river (abrasion). The longer the shaking, the more weathering."],
                 ["bullet", "Part B: bubbles of carbon dioxide form in the vinegar, and the shell slowly dissolves; nothing much happens in water. This models acidic rainwater dissolving limestone (carbonation)."],
-                ["bullet", "Part C: the bare soil loses more soil and gives muddier runoff. Plant cover protects slopes from erosion and landslides."],
-                ["note", "Safety: do not eat the sugar cubes after the activity, keep vinegar away from your eyes, and clean up soil and water spills right away."]
+                ["bullet", "Part C: the bare soil loses more soil and gives muddier runoff. Plant cover protects slopes from erosion and landslides."]
             ],
             quiz: [
                 {
@@ -322,7 +336,7 @@ export default {
             title: "Endogenic Processes",
             description: "Magmatism, plate tectonics, and earthquakes",
             term: "Midterm",
-            assignment: null,
+            assignment: "Endogenic Processes Activity",
             handout: {
                 objectives: [
                     "describe the layers of the Earth's interior;",
@@ -386,7 +400,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Do it at home or in class using safe, common materials: modeling clay (or three folded towels of different colors), a plastic knife, paper, and colored pens."],
+                ["p", "This Learning Activity is your class assignment, \"Endogenic Processes Activity\". Do it at home or in class using safe, common materials: modeling clay (or three folded towels of different colors), a plastic knife, paper, and colored pens. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Part A: Model stress, folds, and faults"],
                 ["term", "Step 1", "Stack three flat layers of clay of different colors (or three folded towels) to represent rock layers."],
                 ["term", "Step 2", "Compression: push both ends toward the center. Draw what happens to the layers."],
@@ -406,7 +420,21 @@ export default {
                 ["p", "On an outline map of the Philippines, mark and label the Philippine Trench, the Manila Trench, the Philippine Fault Zone, and three active volcanoes (for example, Mayon, Taal, and Kanlaon). Then write two sentences explaining why your province does or does not lie near one of these features."],
                 ["h", "Part C: Magnitude practice"],
                 ["p", "Earthquake A has magnitude 5 and earthquake B has magnitude 7. About how many times more energy did B release? (Hint: about 32 times per step.)"],
-                ["h", "Check your answers"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["bullet", "Step 2: compression -> folds (and reverse faults) -> convergent boundary. Step 3: tension -> normal fault -> divergent boundary. Step 4: shear -> strike-slip fault -> transform boundary."],
                 ["bullet", "Part B: the trenches lie offshore east and west of the islands; the Philippine Fault Zone runs from northern Luzon through the Visayas to Mindanao."],
                 ["bullet", "Part C: 32 x 32 = about 1,000 times more energy."]
@@ -458,7 +486,7 @@ export default {
             title: "Natural Hazards and Disaster Preparedness",
             description: "Geologic and hydrometeorological hazards in the Philippines",
             term: "Pre-final",
-            assignment: null,
+            assignment: "Natural Hazards and Disaster Preparedness Activity",
             handout: {
                 objectives: [
                     "distinguish a hazard, a disaster, and disaster risk;",
@@ -528,7 +556,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity. Do it at home with your family. You only need paper, a pen, and items already found in your home."],
+                ["p", "This Learning Activity is your class assignment, \"Natural Hazards and Disaster Preparedness Activity\". Do it at home with your family. You only need paper, a pen, and items already found in your home. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Task: Make a family disaster preparedness plan"],
                 ["term", "Step 1", "Hazard check: list the hazards that can affect your barangay (earthquake, flood, landslide, storm surge, volcanic eruption, and so on). Use a hazard map such as HazardHunterPH or ask your barangay DRRM office."],
                 ["term", "Step 2", "Fill in the hazard table below for at least three hazards."],
@@ -545,11 +573,23 @@ export default {
                         ["", "", ""]
                     ]
                 }],
-                ["h", "Self-check"],
+                ["h", "Before you submit, check that"],
                 ["bullet", "Each hazard in your table is matched with a realistic effect and a specific action."],
                 ["bullet", "Your plan names who to contact and where to meet if family members are separated."],
                 ["bullet", "Your go bag covers water, food, light, first aid, communication, and documents."],
-                ["note", "Keep your plan where everyone can see it, and update it every year or when your family situation changes."]
+                ["note", "Keep your plan where everyone can see it, and update it every year or when your family situation changes."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
             ],
             quiz: [
                 {
@@ -697,7 +737,7 @@ export default {
             title: "Heredity and Genetics",
             description: "Genes, Mendelian inheritance, and DNA",
             term: "Final",
-            assignment: null,
+            assignment: "Heredity and Genetics Activity",
             handout: {
                 objectives: [
                     "define gene, allele, genotype, and phenotype;",
@@ -753,7 +793,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity you can do at home. You need two coins, masking tape, and a pen."],
+                ["p", "This Learning Activity is your class assignment, \"Heredity and Genetics Activity\". You can do it at home. You need two coins, masking tape, and a pen. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Part A: Coin-toss genetics"],
                 ["term", "Step 1", "Put tape on both sides of each coin. On each coin, write T (tall) on one side and t (short) on the other. Each coin is a heterozygous (Tt) parent."],
                 ["term", "Step 2", "Toss both coins together 40 times. Each toss is one offspring: record the pair of letters that land face up."],
@@ -775,7 +815,21 @@ export default {
                 ["bullet", "(b) Red (RR) x white (WW) four o'clock flowers (incomplete dominance)."],
                 ["bullet", "(c) A carrier mother (XBXb) and a father with normal color vision (XBY)."],
                 ["bullet", "(d) A parent with type AB blood (IAIB) and a parent with type O blood (ii)."],
-                ["h", "Check your answers"],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["bullet", "(a) 1 Tt : 1 tt -> half tall, half short. (b) All RW -> all pink."],
                 ["bullet", "(c) Daughters: all have normal vision (half are carriers). Sons: half have normal vision, half are color-blind."],
                 ["bullet", "(d) Half IAi (type A) and half IBi (type B); no type AB or type O children."]
@@ -832,7 +886,7 @@ export default {
             title: "Evolution and Natural Selection",
             description: "Evidence of evolution and how species change",
             term: "Final",
-            assignment: null,
+            assignment: "Evolution and Natural Selection Activity",
             handout: {
                 objectives: [
                     "describe the evidence that supports the theory of evolution;",
@@ -885,7 +939,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity for a small group in class or at home. It uses safe, common materials to simulate natural selection."],
+                ["p", "This Learning Activity is your class assignment, \"Evolution and Natural Selection Activity\", for a small group in class or at home. It uses safe, common materials to simulate natural selection. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Task: The beak game"],
                 ["term", "Materials", "\"beaks\": a spoon, a clothespin, a pair of chopsticks, and a fork; \"seeds\": a mix of monggo beans, corn kernels, and peanuts in their shells; one cup per player (the \"stomach\"); a tray or mat; a timer."],
                 ["term", "Step 1", "Each player chooses a different beak. Scatter the mixed seeds on the tray."],
@@ -903,12 +957,31 @@ export default {
                         ["Fork", "", "", "", ""]
                     ]
                 }],
-                ["h", "Reflect and check"],
+                ["h", "Reflect"],
+                ["bullet", "Which part of the game represents variation?"],
+                ["bullet", "Which part represents selection?"],
+                ["bullet", "Why did the best beak change when the seeds changed?"],
+                ["bullet", "How does this game resemble the Galapagos finches?"],
+                ["note", "This is a simplified model: real changes take many generations, and no bird chooses its beak. Do not eat the seeds, and wash your hands after the game."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Reflect: expected answers"],
                 ["bullet", "Which part of the game represents variation? (The different beak types in the population.)"],
                 ["bullet", "Which part represents selection? (Birds that collect less food do not survive to reproduce.)"],
                 ["bullet", "Why did the best beak change when the seeds changed? (A trait is only an advantage in a particular environment.)"],
-                ["bullet", "How does this game resemble the Galapagos finches? (Beak shapes in the population shifted toward the shapes best suited to the available seeds.)"],
-                ["note", "This is a simplified model: real changes take many generations, and no bird chooses its beak. Do not eat the seeds, and wash your hands after the game."]
+                ["bullet", "How does this game resemble the Galapagos finches? (Beak shapes in the population shifted toward the shapes best suited to the available seeds.)"]
             ],
             quiz: [
                 {

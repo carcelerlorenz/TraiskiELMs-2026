@@ -182,10 +182,10 @@ export default {
             title: "Application and Review",
             description: "Laboratory tasks and assessment preparation",
             term: "Midterm",
-            assignment: null,
+            assignment: "Application and Review Activity",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
-                ["p", "This is an ungraded practice activity to help you prepare for the midterm assessment. You can do it at home or in class with only paper, a pen, and a calculator."],
+                ["p", "This Learning Activity is your class assignment, \"Application and Review Activity\". It helps you prepare for the midterm assessment. You can do it at home or in class with only paper, a pen, and a calculator. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Part A: Safe or unsafe?"],
                 ["p", "For each situation, write SAFE or UNSAFE and give the reason."],
                 ["bullet", "1. A student carries the microscope by the arm with one hand."],
@@ -199,7 +199,22 @@ export default {
                 ["bullet", "7. A cell drawn 20 mm long at 1000x."],
                 ["h", "Part C: Concept map"],
                 ["p", "Make a one-page concept map linking: cell theory, microscope, prokaryotic cell, eukaryotic cell, plant cell, animal cell, and at least six organelles with their functions."],
-                ["h", "Check your answers"],
+                ["note", "Always divide the drawing size by the magnification. If your answer is larger than the drawing, you multiplied by mistake."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["table", {
                     widths: [0.12, 0.88],
                     labels: true,
@@ -213,8 +228,7 @@ export default {
                         ["6", "36 / 100 = 0.36 mm = 360 micrometers"],
                         ["7", "20 / 1000 = 0.02 mm = 20 micrometers"]
                     ]
-                }],
-                ["note", "Always divide the drawing size by the magnification. If your answer is larger than the drawing, you multiplied by mistake."]
+                }]
             ],
             quiz: [
                 {
@@ -415,7 +429,7 @@ export default {
             title: "The Cell Cycle",
             description: "Mitosis, meiosis, and their importance",
             term: "Pre-final",
-            assignment: null,
+            assignment: "The Cell Cycle Activity",
             handout: {
                 objectives: [
                     "describe the stages of the cell cycle;",
@@ -481,7 +495,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity you can do at home or in class. You need yarn, pipe cleaners, or paper strips in two colors, tape or paper clips, a large sheet of paper, and a pen."],
+                ["p", "This Learning Activity is your class assignment, \"The Cell Cycle Activity\". You can do it at home or in class. You need yarn, pipe cleaners, or paper strips in two colors, tape or paper clips, a large sheet of paper, and a pen. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Task: Model mitosis and meiosis"],
                 ["term", "Step 1", "Draw a large circle on the paper (the cell). Make a cell with 2n = 4: one long and one short chromosome in color 1 (from the mother), and one long and one short in color 2 (from the father)."],
                 ["term", "Step 2", "S phase: make a copy of each chromosome and join each pair of copies with a clip or tape. These are sister chromatids."],
@@ -498,11 +512,25 @@ export default {
                         ["Meiosis II", "", ""]
                     ]
                 }],
-                ["h", "Check your answers"],
+                ["note", "Keep track of the colors. If a cell after meiosis has two long chromosomes and no short one, the homologous pairs were not separated correctly."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["bullet", "After mitosis: 2 cells with 4 chromosomes each, identical to the parent."],
                 ["bullet", "After meiosis I: 2 cells with 2 chromosomes each (one long, one short), each still made of two chromatids."],
-                ["bullet", "After meiosis II: 4 cells with 2 chromosomes each. Because of crossing over, the cells are not identical; some chromosomes have pieces of both colors."],
-                ["note", "Keep track of the colors. If a cell after meiosis has two long chromosomes and no short one, the homologous pairs were not separated correctly."]
+                ["bullet", "After meiosis II: 4 cells with 2 chromosomes each. Because of crossing over, the cells are not identical; some chromosomes have pieces of both colors."]
             ],
             quiz: [
                 {
@@ -546,7 +574,7 @@ export default {
             title: "Biomolecules",
             description: "Carbohydrates, lipids, proteins, and nucleic acids",
             term: "Pre-final",
-            assignment: null,
+            assignment: "Biomolecules Activity",
             handout: {
                 objectives: [
                     "describe the building blocks, examples, and functions of carbohydrates, lipids, proteins, and nucleic acids;",
@@ -609,7 +637,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity you can do at home with adult help. It uses common, safe materials to test foods for starch and lipids."],
+                ["p", "This Learning Activity is your class assignment, \"Biomolecules Activity\". You can do it at home with adult help. It uses common, safe materials to test foods for starch and lipids. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["term", "Materials", "povidone-iodine antiseptic (diluted with an equal amount of water), dropper or cotton swab, brown paper bag, small saucers, and small samples of: cooked rice, bread, raw potato, ripe banana, cooking oil, peanuts, cooked egg white, and sugar dissolved in water."],
                 ["h", "Part A: Starch test"],
                 ["p", "Place each sample on a saucer and add 2 drops of the diluted iodine. A blue-black color means starch is present; if it stays yellow-brown, there is little or no starch."],
@@ -626,12 +654,26 @@ export default {
                         ["Sugar solution", "", "", ""]
                     ]
                 }],
-                ["h", "Check your results"],
+                ["note", "Do not eat any tested food. Iodine stains skin, clothes, and surfaces, so work on old newspaper and wash your hands afterward."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["bullet", "Rice, bread, and potato turn blue-black: they are rich in starch. Ripe banana gives a weaker result because much of its starch has turned into sugar."],
                 ["bullet", "Cooking oil and peanuts leave a translucent spot: they contain lipids. The water spot dries and disappears."],
                 ["bullet", "Egg white tests negative for starch; it is mostly protein, which needs the Biuret test."],
-                ["bullet", "Sugar solution tests negative for starch: sucrose is a carbohydrate, but not a polysaccharide."],
-                ["note", "Do not eat any tested food. Iodine stains skin, clothes, and surfaces, so work on old newspaper and wash your hands afterward."]
+                ["bullet", "Sugar solution tests negative for starch: sucrose is a carbohydrate, but not a polysaccharide."]
             ],
             quiz: [
                 {
@@ -680,7 +722,7 @@ export default {
             title: "Enzymes",
             description: "How enzymes work and what affects them",
             term: "Final",
-            assignment: null,
+            assignment: "Enzymes Activity",
             handout: {
                 objectives: [
                     "explain how enzymes speed up chemical reactions by lowering activation energy;",
@@ -732,7 +774,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity you can do at home or in class with adult supervision. It uses the enzyme catalase, found in potatoes, to break down hydrogen peroxide into water and oxygen."],
+                ["p", "This Learning Activity is your class assignment, \"Enzymes Activity\". You can do it at home or in class with adult supervision. It uses the enzyme catalase, found in potatoes, to break down hydrogen peroxide into water and oxygen. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["term", "Materials", "1 raw potato, a small piece of boiled potato (cooled), 3% hydrogen peroxide (agua oxigenada from a drugstore), vinegar, a grater, 4 clear glasses of the same size, measuring spoons, a ruler."],
                 ["term", "Setup", "Glass A: 1 tablespoon grated raw potato. Glass B: 1 tablespoon grated boiled potato. Glass C: 1 tablespoon grated raw potato soaked in 2 tablespoons of vinegar for 5 minutes. Glass D: no potato (control)."],
                 ["term", "Procedure", "Add 2 tablespoons of hydrogen peroxide to each glass at the same time. After 1 minute, measure the height of the foam in each glass with the ruler."],
@@ -751,12 +793,26 @@ export default {
                 ["bullet", "What gas forms the bubbles in the foam?"],
                 ["bullet", "Why is glass D needed?"],
                 ["bullet", "Explain the results of glasses B and C using the words \"active site\" and \"denature\"."],
-                ["h", "Check your answers"],
+                ["note", "Hydrogen peroxide can irritate the eyes and skin. Do not drink it or eat the potatoes, wash your hands afterward, and pour the mixtures down the sink with plenty of water."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["bullet", "Glass A should foam the most: catalase breaks down hydrogen peroxide and releases oxygen gas."],
                 ["bullet", "Glass B should foam very little: boiling denatured the catalase, so its active site lost its shape."],
                 ["bullet", "Glass C should foam less than A: the acidic vinegar is far from catalase's optimum pH and reduces its activity."],
-                ["bullet", "Glass D shows that hydrogen peroxide alone breaks down only very slowly; it is the control."],
-                ["note", "Hydrogen peroxide can irritate the eyes and skin. Do not drink it or eat the potatoes, wash your hands afterward, and pour the mixtures down the sink with plenty of water."]
+                ["bullet", "Glass D shows that hydrogen peroxide alone breaks down only very slowly; it is the control."]
             ],
             quiz: [
                 {
@@ -815,7 +871,7 @@ export default {
             title: "Energy in Cells",
             description: "ATP, photosynthesis, and cellular respiration",
             term: "Final",
-            assignment: null,
+            assignment: "Energy in Cells Activity",
             handout: {
                 objectives: [
                     "describe the structure of ATP and how the ATP-ADP cycle supplies energy to cells;",
@@ -884,7 +940,7 @@ export default {
                 ]
             },
             activity: [
-                ["p", "This is an ungraded practice activity you can do at home or in class. It uses yeast, sugar, and balloons to show fermentation, a process that releases energy from sugar."],
+                ["p", "This Learning Activity is your class assignment, \"Energy in Cells Activity\". You can do it at home or in class. It uses yeast, sugar, and balloons to show fermentation, a process that releases energy from sugar. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["term", "Materials", "3 small plastic bottles of the same size, 3 balloons, instant dry yeast, sugar, warm tap water (comfortably warm to the touch, not hot), cold water, measuring spoons, a measuring cup, string, and a ruler."],
                 ["term", "Setup", "Bottle A: 1 teaspoon yeast + 1 tablespoon sugar + 1/2 cup warm water. Bottle B: 1 teaspoon yeast + 1/2 cup warm water (no sugar). Bottle C: 1 teaspoon yeast + 1 tablespoon sugar + 1/2 cup cold water."],
                 ["term", "Procedure", "Swirl each bottle gently and stretch a balloon over its mouth. Every 10 minutes for 40 minutes, wrap the string around the widest part of each balloon and measure its circumference with the ruler."],
@@ -903,12 +959,26 @@ export default {
                 ["bullet", "Why did bottle B produce little or no gas?"],
                 ["bullet", "Why did bottle C inflate more slowly than bottle A?"],
                 ["bullet", "Smell bottle A carefully by wafting. What other product of fermentation can you detect?"],
-                ["h", "Check your answers"],
+                ["note", "Do not drink the mixtures. Pour them down the sink and rinse the bottles when you are done."],
+                ["h", "How your work is checked (20 points)"],
+                ["table", {
+                    widths: [0.75, 0.25],
+                    labels: false,
+                    rows: [
+                        ["Criterion", "Points"],
+                        ["All parts of the task are done and recorded", "6"],
+                        ["Accurate observations, answers, or examples", "6"],
+                        ["Clear explanations in your own words", "5"],
+                        ["Neat and organized work", "3"]
+                    ]
+                }]
+            ],
+            activityKey: [
+                ["h", "Answers"],
                 ["bullet", "The gas is carbon dioxide from alcoholic fermentation by the yeast (yeast respires aerobically at first, but oxygen in the closed bottle soon runs low)."],
                 ["bullet", "Bottle B had no sugar, so the yeast had little food to break down for energy."],
                 ["bullet", "Cold slows the yeast's enzymes, so fermentation in bottle C is slower."],
-                ["bullet", "The faint smell of alcohol comes from ethanol, the other product of alcoholic fermentation."],
-                ["note", "Do not drink the mixtures. Pour them down the sink and rinse the bottles when you are done."]
+                ["bullet", "The faint smell of alcohol comes from ethanol, the other product of alcoholic fermentation."]
             ],
             quiz: [
                 {
