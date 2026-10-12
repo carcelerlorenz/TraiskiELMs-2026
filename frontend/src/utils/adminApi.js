@@ -212,6 +212,15 @@ export function toPeerPost(row) {
   };
 }
 
+export function toBlockedWord(row) {
+  return {
+    id: row.word_id,
+    word: row.word,
+    language: row.language,
+    addedBy: row.added_by ?? "",
+  };
+}
+
 export function toLog(row) {
   return {
     id: row.log_id,
@@ -234,6 +243,7 @@ export const adminLoaders = {
   announcements: () => API.get("/announcements").then((r) => rows(r).map(toAnnouncement)),
   concerns: () => API.get("/support-concerns").then((r) => rows(r).map(toConcern)),
   peerPosts: () => API.get("/admin/discussions").then((r) => rows(r).map(toPeerPost)),
+  blockedWords: () => API.get("/admin/blocked-words").then((r) => rows(r).map(toBlockedWord)),
   logs: () => API.get("/admin/logs").then((r) => rows(r).map(toLog)),
 };
 
@@ -299,4 +309,7 @@ export const adminRequests = {
 
   moderateComment: (commentId, status) =>
     API.patch(`/admin/discussion-replies/${commentId}/status`, { status: status.toLowerCase() }),
+
+  addBlockedWord: (word, language) => API.post("/admin/blocked-words", { word, language }),
+  removeBlockedWord: (wordId) => API.delete(`/admin/blocked-words/${wordId}`),
 };

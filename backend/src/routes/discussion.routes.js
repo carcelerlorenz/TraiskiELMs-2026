@@ -6,6 +6,7 @@ import {
   deleteReply,
   getDiscussions,
   reportContent,
+  resolveReports,
   setReplyHelpful,
   toggleLike
 } from '../controllers/discussion.controller.js';
@@ -23,6 +24,7 @@ router.patch('/replies/:id/helpful', setReplyHelpful);
 router.delete('/replies/:id', deleteReply);
 router.post('/:id/replies', createReply);
 router.post('/:id/like', toggleLike);
+router.patch('/:id/reports/resolve', requireRole('teacher'), resolveReports);
 router.delete('/:id', deleteDiscussion);
 
 export default router;

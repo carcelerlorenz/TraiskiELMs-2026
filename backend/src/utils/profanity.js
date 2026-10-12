@@ -1,0 +1,109 @@
+import pool from "../config/database.js";
+
+// Hides blocked words (table blocked_words, managed by admins) as "****".
+// See migrations/010_blocked_words.sql for how a word is written.
+
+// Look-alike symbols people use to dodge a filter.
+const lookAlikes = { 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", "@": "a", $: "s" };
+const englishSuffix = "(?:s|es|ed|er|ers|ing|in|y|ies)?";
+const notWordChar = "(?<![\\p{L}\\p{N}])";
+const endOfWord = "(?![\\p{L}\\p{N}])";
+
+// One character, compared without case or accents. Always returns one UTF-16
+// unit so a match in the compared text lines up with the original text.
+function plainChar(char) {
+    const lower = char.toLowerCase();
+    if (lower.length !== 1) return char;
+    if (lookAlikes[lower]) return lookAlikes[lower];
+    const base = lower.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    return base.length === 1 ? base : lower;
+}
+
+export const plainText = (text) => Array.from({ length: text.length }, (_, i) => plainChar(text[i])).join("");
+
+const escape = (char) => char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// "shit" -> letters may repeat (shiiit), be split by . - _ ~ (s.h.i.t) or,
+// after the first, be a * (sh*t). Also matches it spelled out "s h i t".
+function wordPattern(word) {
+    const letters = [...word];
+    const compact = letters
+        .map((letter, i) => (i === 0 ? `${escape(letter)}+` : `(?:${escape(letter)}+|\\*)`))
+        .join("[._\\-~]?");
+    if (letters.length < 3) return compact;
+    return `(?:${compact}|${letters.map(escape).join(" ")})`;
+}
+
+function entryPattern(entry, language) {
+    const raw = plainText(entry.trim());
+    if (!/[a-z]/.test(raw)) return escape(raw); // No spaces between words in this script.
+
+    const anyStart = raw.startsWith("*");
+    const anyEnd = raw.endsWith("*");
+    const words = raw.replace(/^\*|\*$/g, "").split(/[\s-]+/).filter(Boolean);
+    if (!words.length) return null;
+
+    const body = words.map(wordPattern).join("[\\s._\\-]+");
+    const before = anyStart ? `${notWordChar}[\\p{L}\\p{N}]*` : notWordChar;
+    const after = anyEnd ? "[\\p{L}\\p{N}]*" : language === "English" ? englishSuffix : "";
+    return `${before}${body}${after}${endOfWord}`;
+}
+
+export function buildMatcher(rows) {
+    const patterns = rows
+        .slice()
+        .sort((a, b) => b.word.length - a.word.length)
+        .map((row) => entryPattern(row.word, row.language))
+        .filter(Boolean);
+    return patterns.length ? new RegExp(patterns.map((p) => `(?:${p})`).join("|"), "gu") : null;
+}
+
+let cached = null;
+
+async function matcher() {
+    if (cached) return cached;
+    try {
+        const [rows] = await pool.query("SELECT word, language FROM blocked_words");
+        cached = { regex: buildMatcher(rows) };
+    } catch (error) {
+        // Never block posting because the list could not load; try again next time.
+        console.error("Blocked words error:", error.message);
+        return { regex: null };
+    }
+    return cached;
+}
+
+// Call after the admin changes the list.
+export function clearBlockedWords() {
+    cached = null;
+}
+
+// Replaces every blocked word in the text with one "*" per character.
+export function maskWith(regex, text) {
+    if (!regex || !text) return { text, filtered: false };
+    const chars = [...text.split("")];
+    let filtered = false;
+    for (const match of plainText(text).matchAll(regex)) {
+        filtered = true;
+        for (let i = match.index; i < match.index + match[0].length; i += 1) {
+            if (!/\s/.test(chars[i])) chars[i] = "*";
+        }
+    }
+    return { text: filtered ? chars.join("") : text, filtered };
+}
+
+export async function maskBlockedWords(text) {
+    return maskWith((await matcher()).regex, text);
+}
+
+// Masks the given fields of each row in place (used when reading old posts).
+export async function maskRows(rows, fields) {
+    const { regex } = await matcher();
+    if (!regex) return rows;
+    for (const row of rows) {
+        for (const field of fields) {
+            if (typeof row[field] === "string") row[field] = maskWith(regex, row[field]).text;
+        }
+    }
+    return rows;
+}

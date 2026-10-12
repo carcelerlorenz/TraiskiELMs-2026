@@ -1,6 +1,7 @@
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
+import { clearBlockedWords } from "../utils/profanity.js";
 
 const contentTables = {
     assignments: { table: "assignments", key: "assignment_id", label: "Assignment" },
@@ -383,5 +384,71 @@ export async function getActivityLogs(req, res) {
             success: false,
             message: "Failed to retrieve activity logs."
         });
+    }
+}
+
+
+// BLOCKED WORDS: hidden as "****" in Peer Learning (see utils/profanity.js).
+export async function getBlockedWords(req, res) {
+    try {
+        const [rows] = await pool.query(
+            `SELECT b.word_id, b.word, b.language, b.created_at,
+                    CONCAT(u.first_name, ' ', u.last_name) AS added_by
+             FROM blocked_words b
+             LEFT JOIN users u ON u.user_id = b.created_by
+             ORDER BY b.language, b.word`
+        );
+        res.status(200).json({ success: true, data: rows });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Get blocked words error:", error);
+        res.status(500).json({ success: false, message: "Failed to retrieve blocked words." });
+    }
+}
+
+// body: { word, language }
+export async function addBlockedWord(req, res) {
+    const word = String(req.body.word ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+    const language = String(req.body.language ?? "").trim().slice(0, 40) || "English";
+
+    if (!word.replace(/\*/g, "").trim()) {
+        return res.status(400).json({ success: false, message: "Enter a word to block." });
+    }
+    if (word.length > 100) {
+        return res.status(400).json({ success: false, message: "The word must be 100 characters or fewer." });
+    }
+
+    try {
+        const [result] = await pool.query(
+            "INSERT IGNORE INTO blocked_words (word, language, created_by) VALUES (?, ?, ?)",
+            [word, language, req.user.user_id]
+        );
+        if (result.affectedRows === 0) {
+            return res.status(409).json({ success: false, message: `“${word}” is already blocked.` });
+        }
+        clearBlockedWords();
+        await logActivity(req, "Blocked word added", `${word} (${language})`, "Moderation");
+        res.status(201).json({ success: true, message: "Word blocked." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Add blocked word error:", error);
+        res.status(500).json({ success: false, message: "Failed to block the word." });
+    }
+}
+
+export async function removeBlockedWord(req, res) {
+    try {
+        const [[row]] = await pool.query("SELECT word, language FROM blocked_words WHERE word_id = ?", [req.params.id]);
+        if (!row) {
+            return res.status(404).json({ success: false, message: "Word not found." });
+        }
+        await pool.query("DELETE FROM blocked_words WHERE word_id = ?", [req.params.id]);
+        clearBlockedWords();
+        await logActivity(req, "Blocked word removed", `${row.word} (${row.language})`, "Moderation");
+        res.status(200).json({ success: true, message: "Word unblocked." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Remove blocked word error:", error);
+        res.status(500).json({ success: false, message: "Failed to unblock the word." });
     }
 }

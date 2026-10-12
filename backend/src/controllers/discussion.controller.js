@@ -1,11 +1,22 @@
 import pool from '../config/database.js';
 import { dbErrorResponse } from '../utils/dbErrors.js';
 import { logActivity } from '../utils/activityLog.js';
+import { maskBlockedWords, maskRows } from '../utils/profanity.js';
+import { notifyUsers } from '../utils/notify.js';
 
 // Peer Learning: a school-wide community where students and teachers discuss
 // subjects. Teachers moderate; authors can delete their own posts and comments.
+// Blocked words are hidden as "****" when posted and when shown.
 
 const discussionTypes = ['Question', 'Study Tip', 'Resource', 'Idea'];
+const reportReasons = [
+  'Inappropriate language',
+  'Bullying or harassment',
+  'Spam or unrelated content',
+  'Sharing answers to graded work',
+  'False or misleading information',
+  'Other'
+];
 
 // Section shown next to an author: the student's section from their class
 // enrollments, or "Faculty".
@@ -15,24 +26,68 @@ const authorSection = `IF(u.role = 'student', COALESCE(
      WHERE e.student_id = u.user_id AND c.status = 'active'),
     'Student'), 'Faculty')`;
 
+// True when the user (?, ?, ?) teaches or is enrolled in subject s.subject_id
+// through an active class.
+const mySubject = `EXISTS (
+    SELECT 1 FROM classes c
+    LEFT JOIN class_co_teachers ct ON ct.class_id = c.class_id
+    LEFT JOIN class_enrollments e ON e.class_id = c.class_id
+    WHERE c.subject_id = s.subject_id AND c.status = 'active'
+      AND (c.teacher_id = ? OR ct.teacher_id = ? OR e.student_id = ?))`;
+
+const openReports = (where) =>
+  `(SELECT COUNT(*) FROM discussion_reports x WHERE ${where} AND x.status <> 'resolved')`;
+
+const fullName = async (userId) => {
+  const [[user]] = await pool.query("SELECT CONCAT(first_name, ' ', last_name) AS name FROM users WHERE user_id = ?", [userId]);
+  return user?.name ?? 'Someone';
+};
+
+// Teachers of the subject's active classes, main and co-teachers.
+async function subjectTeacherIds(subjectId) {
+  const [rows] = await pool.query(
+    `SELECT c.teacher_id AS user_id FROM classes c
+     WHERE c.subject_id = ? AND c.status = 'active' AND c.teacher_id IS NOT NULL
+     UNION
+     SELECT ct.teacher_id FROM class_co_teachers ct
+     JOIN classes c ON c.class_id = ct.class_id
+     WHERE c.subject_id = ? AND c.status = 'active'`,
+    [subjectId, subjectId]
+  );
+  return rows.map((row) => row.user_id);
+}
+
+async function adminIds() {
+  const [rows] = await pool.query("SELECT user_id FROM users WHERE role = 'admin' AND status = 'active'");
+  return rows.map((row) => row.user_id);
+}
+
+const notifyPeer = (userIds, title, message) =>
+  notifyUsers(userIds, { title, message, category: 'Community', page: 'Peer Learning' });
+
+const quoted = (text, max = 60) => `“${text.length > max ? `${text.slice(0, max - 1)}…` : text}”`;
+
 export const getDiscussions = async (req, res) => {
   try {
     const userId = req.user.user_id;
+    const isTeacher = req.user.role === 'teacher';
 
     const [subjects] = await pool.query(
-      "SELECT subject_id, subject_name FROM subjects WHERE status = 'active' ORDER BY subject_name"
+      `SELECT s.subject_id, s.subject_name, ${mySubject} AS mine
+       FROM subjects s WHERE s.status = 'active' ORDER BY s.subject_name`,
+      [userId, userId, userId]
     );
 
     const [discussions] = await pool.query(
       `SELECT d.discussion_id, d.subject_id, s.subject_name, d.created_by, d.title, d.content, d.type, d.tags, d.created_at,
-              CONCAT(u.first_name, ' ', u.last_name) AS author_name, ${authorSection} AS author_section,
+              CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role, ${authorSection} AS author_section,
               (SELECT COUNT(*) FROM discussion_likes l WHERE l.discussion_id = d.discussion_id) AS helpful_count,
               EXISTS (SELECT 1 FROM discussion_likes l WHERE l.discussion_id = d.discussion_id AND l.user_id = ?) AS liked,
-              EXISTS (SELECT 1 FROM discussion_reports r WHERE r.discussion_id = d.discussion_id AND r.reply_id IS NULL AND r.reported_by = ?) AS reported
+              EXISTS (SELECT 1 FROM discussion_reports r WHERE r.discussion_id = d.discussion_id AND r.reply_id IS NULL AND r.reported_by = ?) AS reported,
+              ${openReports('x.discussion_id = d.discussion_id AND x.reply_id IS NULL')} AS open_reports
        FROM discussions d
        JOIN subjects s ON s.subject_id = d.subject_id
        JOIN users u ON u.user_id = d.created_by
-       LEFT JOIN user_profiles p ON p.user_id = u.user_id
        WHERE d.status = 'active'
        ORDER BY d.created_at DESC
        LIMIT 200`,
@@ -43,8 +98,9 @@ export const getDiscussions = async (req, res) => {
     const [replies] = ids.length
       ? await pool.query(
           `SELECT r.reply_id, r.discussion_id, r.user_id, r.content, r.helpful, r.created_at,
-                  CONCAT(u.first_name, ' ', u.last_name) AS author_name,
-                  EXISTS (SELECT 1 FROM discussion_reports x WHERE x.reply_id = r.reply_id AND x.reported_by = ?) AS reported
+                  CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role,
+                  EXISTS (SELECT 1 FROM discussion_reports x WHERE x.reply_id = r.reply_id AND x.reported_by = ?) AS reported,
+                  ${openReports('x.reply_id = r.reply_id')} AS open_reports
            FROM discussion_replies r
            JOIN users u ON u.user_id = r.user_id
            WHERE r.discussion_id IN (?) AND r.status = 'active'
@@ -53,13 +109,25 @@ export const getDiscussions = async (req, res) => {
         )
       : [[]];
 
+    // Words added to the list later are hidden in older posts too.
+    await maskRows(discussions, ['title', 'content', 'tags']);
+    await maskRows(replies, ['content']);
+
+    // Only moderators see how many open reports something has.
+    const reportCount = (row) => (isTeacher ? Number(row.open_reports) : 0);
+
     res.json({
       success: true,
       data: {
-        subjects,
+        subjects: subjects.map((subject) => ({ ...subject, mine: Boolean(subject.mine) })),
+        types: discussionTypes,
+        reportReasons,
         discussions: discussions.map((discussion) => ({
           ...discussion,
-          replies: replies.filter((reply) => reply.discussion_id === discussion.discussion_id)
+          open_reports: reportCount(discussion),
+          replies: replies
+            .filter((reply) => reply.discussion_id === discussion.discussion_id)
+            .map((reply) => ({ ...reply, open_reports: reportCount(reply) }))
         }))
       }
     });
@@ -71,29 +139,50 @@ export const getDiscussions = async (req, res) => {
 };
 
 export const createDiscussion = async (req, res) => {
-  const title = String(req.body.title ?? '').trim();
-  const content = String(req.body.content ?? '').trim();
   const type = discussionTypes.includes(req.body.type) ? req.body.type : 'Question';
 
-  if (!title || !content) {
-    return res.status(400).json({ success: false, message: 'Enter a topic and details.' });
-  }
-  if (title.length > 200) {
-    return res.status(400).json({ success: false, message: 'The topic must be 200 characters or fewer.' });
-  }
-
   try {
+    const title = await maskBlockedWords(String(req.body.title ?? '').trim());
+    const content = await maskBlockedWords(String(req.body.content ?? '').trim());
+    const tags = await maskBlockedWords(String(req.body.tags ?? '').trim().slice(0, 255));
+
+    if (!title.text || !content.text) {
+      return res.status(400).json({ success: false, message: 'Enter a topic and details.' });
+    }
+    if (title.text.length > 200) {
+      return res.status(400).json({ success: false, message: 'The topic must be 200 characters or fewer.' });
+    }
+
     const [[subject]] = await pool.query(
-      "SELECT subject_id FROM subjects WHERE subject_id = ? AND status = 'active'",
+      "SELECT subject_id, subject_name FROM subjects WHERE subject_id = ? AND status = 'active'",
       [req.body.subject_id]
     );
     if (!subject) return res.status(400).json({ success: false, message: 'Choose a subject.' });
 
     const [result] = await pool.query(
       'INSERT INTO discussions (subject_id, created_by, title, content, type, tags) VALUES (?, ?, ?, ?, ?, ?)',
-      [subject.subject_id, req.user.user_id, title.slice(0, 200), content, type, String(req.body.tags ?? '').trim().slice(0, 255) || null]
+      [subject.subject_id, req.user.user_id, title.text, content.text, type, tags.text || null]
     );
-    res.status(201).json({ success: true, message: 'Discussion started successfully', discussionId: result.insertId });
+
+    const filtered = title.filtered || content.filtered || tags.filtered;
+    if (filtered) await logActivity(req, 'Blocked words hidden in a peer post', title.text, 'Moderation');
+
+    // The subject's teachers hear about new student posts.
+    if (req.user.role === 'student') {
+      const teacherIds = await subjectTeacherIds(subject.subject_id);
+      await notifyPeer(
+        teacherIds,
+        `Peer Learning • ${subject.subject_name}`,
+        `${await fullName(req.user.user_id)} posted a ${type.toLowerCase()}: ${quoted(title.text)}`
+      );
+    }
+
+    res.status(201).json({
+      success: true,
+      message: 'Discussion started successfully',
+      discussionId: result.insertId,
+      filtered
+    });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Create discussion error:', error);
@@ -102,21 +191,32 @@ export const createDiscussion = async (req, res) => {
 };
 
 export const createReply = async (req, res) => {
-  const content = String(req.body.content ?? '').trim();
-  if (!content) return res.status(400).json({ success: false, message: 'Write a response first.' });
-
   try {
+    const content = await maskBlockedWords(String(req.body.content ?? '').trim());
+    if (!content.text) return res.status(400).json({ success: false, message: 'Write a response first.' });
+
     const [[discussion]] = await pool.query(
-      "SELECT discussion_id FROM discussions WHERE discussion_id = ? AND status = 'active'",
+      "SELECT discussion_id, created_by, title FROM discussions WHERE discussion_id = ? AND status = 'active'",
       [req.params.id]
     );
     if (!discussion) return res.status(404).json({ success: false, message: 'Discussion not found.' });
 
     const [result] = await pool.query(
       'INSERT INTO discussion_replies (discussion_id, user_id, content) VALUES (?, ?, ?)',
-      [discussion.discussion_id, req.user.user_id, content]
+      [discussion.discussion_id, req.user.user_id, content.text]
     );
-    res.status(201).json({ success: true, message: 'Response posted', replyId: result.insertId });
+
+    if (content.filtered) await logActivity(req, 'Blocked words hidden in a peer comment', discussion.title, 'Moderation');
+    if (discussion.created_by !== req.user.user_id) {
+      const [title] = await maskRows([{ title: discussion.title }], ['title']);
+      await notifyPeer(
+        [discussion.created_by],
+        'Peer Learning',
+        `${await fullName(req.user.user_id)} replied to your discussion ${quoted(title.title)}`
+      );
+    }
+
+    res.status(201).json({ success: true, message: 'Response posted', replyId: result.insertId, filtered: content.filtered });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Create reply error:', error);
@@ -152,7 +252,7 @@ export const toggleLike = async (req, res) => {
 export const setReplyHelpful = async (req, res) => {
   try {
     const [[reply]] = await pool.query(
-      `SELECT r.reply_id, d.created_by FROM discussion_replies r
+      `SELECT r.reply_id, r.user_id, r.helpful, d.created_by, d.title FROM discussion_replies r
        JOIN discussions d ON d.discussion_id = r.discussion_id
        WHERE r.reply_id = ? AND r.status = 'active'`,
       [req.params.id]
@@ -162,7 +262,16 @@ export const setReplyHelpful = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Only the author of the discussion or a teacher can do this.' });
     }
 
-    await pool.query('UPDATE discussion_replies SET helpful = ? WHERE reply_id = ?', [req.body.helpful === false ? 0 : 1, reply.reply_id]);
+    const helpful = req.body.helpful === false ? 0 : 1;
+    await pool.query('UPDATE discussion_replies SET helpful = ? WHERE reply_id = ?', [helpful, reply.reply_id]);
+    if (helpful && !reply.helpful && reply.user_id !== req.user.user_id) {
+      const [title] = await maskRows([{ title: reply.title }], ['title']);
+      await notifyPeer(
+        [reply.user_id],
+        'Peer Learning',
+        `${await fullName(req.user.user_id)} marked your answer helpful in ${quoted(title.title)}`
+      );
+    }
     res.json({ success: true, message: 'Response updated' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
@@ -172,7 +281,8 @@ export const setReplyHelpful = async (req, res) => {
 };
 
 // Authors delete their own posts (archived); teachers remove any post (hidden),
-// which admins can still review in Peer Moderation.
+// which admins can still review in Peer Moderation. A teacher's removal also
+// closes the item's open reports and tells its author.
 async function removeItem(req, res, { table, key, ownerColumn, label }) {
   try {
     const [[item]] = await pool.query(
@@ -187,7 +297,19 @@ async function removeItem(req, res, { table, key, ownerColumn, label }) {
     }
 
     await pool.query(`UPDATE ${table} SET status = ? WHERE ${key} = ?`, [isOwner ? 'archived' : 'hidden', item.id]);
-    if (!isOwner) await logActivity(req, `Peer ${label.toLowerCase()} removed by teacher`, `#${item.id}`, 'Moderation');
+    if (!isOwner) {
+      await pool.query(
+        `UPDATE discussion_reports SET status = 'resolved'
+         WHERE ${key === 'reply_id' ? 'reply_id = ?' : 'discussion_id = ? AND reply_id IS NULL'} AND status <> 'resolved'`,
+        [item.id]
+      );
+      await logActivity(req, `Peer ${label.toLowerCase()} removed by teacher`, `#${item.id}`, 'Moderation');
+      await notifyPeer(
+        [item.owner_id],
+        'Peer Learning',
+        `A teacher removed your ${label.toLowerCase()} because it did not follow the community guidelines.`
+      );
+    }
 
     res.json({ success: true, message: `${label} removed` });
   } catch (error) {
@@ -206,13 +328,23 @@ export const deleteReply = (req, res) =>
 // body: { discussion_id, reply_id?, reason, details? }
 export const reportContent = async (req, res) => {
   const reason = String(req.body.reason ?? '').trim();
-  if (!reason) return res.status(400).json({ success: false, message: 'Choose a reason.' });
+  if (!reportReasons.includes(reason)) return res.status(400).json({ success: false, message: 'Choose a reason.' });
 
   try {
     const replyId = req.body.reply_id ? Number(req.body.reply_id) : null;
     const [[target]] = replyId
-      ? await pool.query("SELECT discussion_id FROM discussion_replies WHERE reply_id = ? AND status = 'active'", [replyId])
-      : await pool.query("SELECT discussion_id FROM discussions WHERE discussion_id = ? AND status = 'active'", [req.body.discussion_id]);
+      ? await pool.query(
+          `SELECT r.discussion_id, d.subject_id, s.subject_name FROM discussion_replies r
+           JOIN discussions d ON d.discussion_id = r.discussion_id JOIN subjects s ON s.subject_id = d.subject_id
+           WHERE r.reply_id = ? AND r.status = 'active'`,
+          [replyId]
+        )
+      : await pool.query(
+          `SELECT d.discussion_id, d.subject_id, s.subject_name FROM discussions d
+           JOIN subjects s ON s.subject_id = d.subject_id
+           WHERE d.discussion_id = ? AND d.status = 'active'`,
+          [req.body.discussion_id]
+        );
     if (!target) return res.status(404).json({ success: false, message: 'The post no longer exists.' });
 
     const [[already]] = await pool.query(
@@ -224,12 +356,45 @@ export const reportContent = async (req, res) => {
 
     await pool.query(
       'INSERT INTO discussion_reports (discussion_id, reply_id, reported_by, reason, details) VALUES (?, ?, ?, ?, ?)',
-      [target.discussion_id, replyId, req.user.user_id, reason.slice(0, 255), String(req.body.details ?? '').trim() || null]
+      [target.discussion_id, replyId, req.user.user_id, reason, String(req.body.details ?? '').trim() || null]
     );
+
+    // The subject's teachers and the admins review reports.
+    const reviewers = [...(await subjectTeacherIds(target.subject_id)), ...(await adminIds())]
+      .filter((id) => id !== req.user.user_id);
+    await notifyPeer(
+      reviewers,
+      `Peer Learning • ${target.subject_name}`,
+      `A ${replyId ? 'comment' : 'discussion'} was reported for review: ${reason}.`
+    );
+
     res.status(201).json({ success: true, message: 'Report submitted' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Report error:', error);
     res.status(500).json({ success: false, message: 'Error submitting the report' });
+  }
+};
+
+// A teacher keeps a reported discussion: its open reports, and those on its
+// comments, are closed.
+export const resolveReports = async (req, res) => {
+  try {
+    const [[discussion]] = await pool.query(
+      "SELECT discussion_id, title FROM discussions WHERE discussion_id = ? AND status = 'active'",
+      [req.params.id]
+    );
+    if (!discussion) return res.status(404).json({ success: false, message: 'Discussion not found.' });
+
+    const [result] = await pool.query(
+      "UPDATE discussion_reports SET status = 'resolved' WHERE discussion_id = ? AND status <> 'resolved'",
+      [discussion.discussion_id]
+    );
+    if (result.affectedRows) await logActivity(req, 'Peer report resolved by teacher', discussion.title, 'Moderation');
+    res.json({ success: true, message: 'Reports resolved' });
+  } catch (error) {
+    if (dbErrorResponse(res, error)) return;
+    console.error('Resolve reports error:', error);
+    res.status(500).json({ success: false, message: 'Error resolving the reports' });
   }
 };
