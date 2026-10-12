@@ -9,6 +9,7 @@ import {
   ChevronUp,
   ClipboardList,
   Clock3,
+  Download,
   Eye,
   EyeOff,
   FileText,
@@ -19,11 +20,14 @@ import {
   Search,
   Send,
   Trash2,
+  Upload,
   UsersRound,
 } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
 import { gradingPeriods, toDateTimeInput } from "../../utils/teacherApi";
-import { downloadSubmissionFile } from "../../utils/sharedApi";
+import { downloadSubmissionFile, maxUploadBytes, openModuleHandout } from "../../utils/sharedApi";
+import { lessonIcons } from "../student/lessonIcons";
+import TeacherLessonView from "./TeacherLessonView";
 import {
   AdminModal,
   adminFieldClass,
@@ -182,6 +186,7 @@ function ClassWorkspace({
         subject={subject}
         section={section}
         actions={actions}
+        onOpenAssignment={openAssignment}
       />
     );
   } else if (activeTab === "Announcements") {
@@ -537,7 +542,9 @@ function StudentsPanel({ assignments, subject, section }) {
   );
 }
 
-function ModulesPanel({ modules, subject, section, actions }) {
+const handoutTypes = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip";
+
+function ModulesPanel({ modules, subject, section, actions, onOpenAssignment }) {
   const [expandedModuleId, setExpandedModuleId] = useState(
     modules[0]?.id ?? null,
   );
@@ -546,6 +553,9 @@ function ModulesPanel({ modules, subject, section, actions }) {
   const [editingModule, setEditingModule] = useState(null);
   const [notice, setNotice] = useState("");
   const [errorNotice, setErrorNotice] = useState("");
+  const [openLessonId, setOpenLessonId] = useState(null);
+  const [handoutBusyId, setHandoutBusyId] = useState(null);
+  const [removingHandout, setRemovingHandout] = useState(null);
 
   const runAction = async (action, successMessage) => {
     try {
@@ -557,6 +567,45 @@ function ModulesPanel({ modules, subject, section, actions }) {
       setErrorNotice(error.message);
     }
   };
+
+  const openHandout = async (module) => {
+    setHandoutBusyId(module.id);
+    try {
+      await openModuleHandout(module.id, module.handout.name);
+    } catch (error) {
+      setNotice("");
+      setErrorNotice(error.message);
+    } finally {
+      setHandoutBusyId(null);
+    }
+  };
+
+  const uploadHandout = async (module, event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > maxUploadBytes) {
+      setNotice("");
+      setErrorNotice("Files must be 10 MB or smaller.");
+      return;
+    }
+    setHandoutBusyId(module.id);
+    await runAction(() => actions.saveHandout(module.id, file), `The handout for ${module.title} was saved. Students can open it now.`);
+    setHandoutBusyId(null);
+  };
+
+  const lessonModule = openLessonId && modules.find((module) => module.sections.some((item) => item.id === openLessonId));
+  if (lessonModule) {
+    return (
+      <TeacherLessonView
+        module={lessonModule}
+        lessonId={openLessonId}
+        onBack={() => setOpenLessonId(null)}
+        onOpenLesson={setOpenLessonId}
+        onOpenAssignment={onOpenAssignment}
+      />
+    );
+  }
 
   return (
     <div>
@@ -635,18 +684,60 @@ function ModulesPanel({ modules, subject, section, actions }) {
               </div>
               {expanded && (
                 <div className="border-t border-stone-100 bg-stone-50 px-4 py-3 sm:pl-[72px]">
-                  {!module.lessons.length && <p className="py-2.5 text-sm text-stone-500">No lessons listed yet.</p>}
-                  {module.lessons.map((lesson, index) => (
-                    <div
-                      key={`${index}-${lesson}`}
-                      className="flex items-center gap-3 border-b border-stone-200 py-2.5 last:border-0"
-                    >
-                      <FileText className="h-4 w-4 text-school-red" />
-                      <span className="text-sm font-bold text-stone-700">
-                        {lesson}
-                      </span>
-                    </div>
-                  ))}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 py-2.5">
+                    <FileText className="h-4 w-4 shrink-0 text-school-red" />
+                    {module.handout ? (
+                      <button
+                        type="button"
+                        onClick={() => openHandout(module)}
+                        disabled={handoutBusyId === module.id}
+                        className="min-w-0 flex-1 text-left disabled:opacity-60"
+                      >
+                        <span className="block text-sm font-bold text-school-red hover:underline">Handout</span>
+                        <span className="block truncate text-xs text-stone-500">
+                          {module.handout.name}
+                          {module.handout.size ? ` · ${Math.max(1, Math.round(module.handout.size / 1024))} KB` : ""}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="min-w-0 flex-1 text-sm text-stone-500">No handout yet. Upload one for students to open and download.</span>
+                    )}
+                    <span className="flex shrink-0 items-center gap-1">
+                      {module.handout && (
+                        <button type="button" onClick={() => openHandout(module)} disabled={handoutBusyId === module.id} className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-school-red hover:bg-amber-50 disabled:opacity-60">
+                          <Download className="h-4 w-4" /> Open
+                        </button>
+                      )}
+                      <label className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red ${handoutBusyId === module.id ? "pointer-events-none opacity-60" : ""}`}>
+                        <Upload className="h-4 w-4" />
+                        {handoutBusyId === module.id ? "Saving..." : module.handout ? "Replace" : "Upload handout"}
+                        <input type="file" accept={handoutTypes} className="sr-only" onChange={(event) => uploadHandout(module, event)} />
+                      </label>
+                      {module.handout && (
+                        <button type="button" onClick={() => setRemovingHandout(module)} disabled={handoutBusyId === module.id} aria-label={`Remove the handout for ${module.title}`} className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-school-red disabled:opacity-60">
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                  {!module.sections.length && <p className="py-2.5 text-sm text-stone-500">No lessons listed yet. Edit the module to add lessons.</p>}
+                  {module.sections.map((item) => {
+                    const LessonIcon = lessonIcons[item.kind] ?? FileText;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setOpenLessonId(item.id)}
+                        className="flex w-full items-center gap-3 border-b border-stone-200 py-2.5 text-left last:border-0 hover:text-school-red"
+                      >
+                        <LessonIcon className="h-4 w-4 shrink-0 text-school-red" />
+                        <span className="min-w-0 flex-1 text-sm font-bold text-stone-700 hover:underline">{item.title}</span>
+                        {item.kind === "quiz" && item.questionCount > 0 && <span className="shrink-0 text-xs text-stone-500">{item.questionCount} questions</span>}
+                        {item.kind === "activity" && item.assignmentId && <span className="shrink-0 text-xs text-stone-500">Linked assignment</span>}
+                        <ChevronRight className="h-4 w-4 shrink-0 text-stone-400" />
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </article>
@@ -667,6 +758,19 @@ function ModulesPanel({ modules, subject, section, actions }) {
             `${pendingModule.title} is now ${pendingModule.published ? "a draft" : "published"}.`,
           );
           setPendingModule(null);
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(removingHandout)}
+        title="Remove this handout?"
+        message={`Students will no longer be able to open “${removingHandout?.handout?.name ?? "the handout"}” in ${removingHandout?.title ?? "this module"}. You can upload another one any time.`}
+        confirmLabel="Remove handout"
+        processingLabel="Removing..."
+        variant="danger"
+        onCancel={() => setRemovingHandout(null)}
+        onConfirm={async () => {
+          await runAction(() => actions.removeHandout(removingHandout.id), `The handout for ${removingHandout.title} was removed.`);
+          setRemovingHandout(null);
         }}
       />
       <ConfirmDialog
