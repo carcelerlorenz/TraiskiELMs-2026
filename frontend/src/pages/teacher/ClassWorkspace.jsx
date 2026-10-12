@@ -193,7 +193,9 @@ function ClassWorkspace({
     workspaceContent = (
       <AnnouncementsPanel
         announcements={announcements}
+        subject={subject}
         section={section}
+        subjects={teacherData.teacherSubjects}
         actions={actions}
       />
     );
@@ -864,9 +866,31 @@ function ModuleForm({ module, subject, section, onClose, onSave }) {
   );
 }
 
-function AnnouncementsPanel({ announcements, section, actions }) {
+const sectionList = (sections) => {
+  const names = sections.map((item) => item.name);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "";
+};
+
+// The teacher picks the subject, then one or more of its sections; this class
+// is picked to start with.
+function AnnouncementsPanel({ announcements, subject, section, subjects, actions }) {
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
+  const [targetSubjectId, setTargetSubjectId] = useState(subject.id);
+  const [targetIds, setTargetIds] = useState([section.id]);
+  const targetSubject = subjects.find((item) => item.id === targetSubjectId) ?? subject;
+  const targets = targetSubject.sections.filter((item) => targetIds.includes(item.id));
+  const allPicked = targets.length === targetSubject.sections.length;
+
+  const chooseSubject = (subjectId) => {
+    const next = subjects.find((item) => item.id === subjectId);
+    setTargetSubjectId(subjectId);
+    setTargetIds(next.id === subject.id ? [section.id] : next.sections.map((item) => item.id));
+  };
+  const toggleSection = (sectionId) =>
+    setTargetIds((current) =>
+      current.includes(sectionId) ? current.filter((id) => id !== sectionId) : [...current, sectionId],
+    );
   const [pendingPost, setPendingPost] = useState(null);
   const [pendingDelete, setPendingDelete] = useState(null);
   const [notice, setNotice] = useState("");
@@ -876,18 +900,18 @@ function AnnouncementsPanel({ announcements, section, actions }) {
 
   const postAnnouncement = (event) => {
     event.preventDefault();
-    if (!title.trim() || !message.trim()) return;
-    setPendingPost({ title: title.trim(), message: message.trim() });
+    if (!title.trim() || !message.trim() || !targets.length) return;
+    setPendingPost({ title: title.trim(), message: message.trim(), targets, subjectName: targetSubject.name });
   };
 
   const confirmPostAnnouncement = async () => {
     if (!pendingPost) return;
     try {
-      await actions.postAnnouncement([section], pendingPost.title, pendingPost.message);
+      await actions.postAnnouncement(pendingPost.targets, pendingPost.title, pendingPost.message);
       setTitle("");
       setMessage("");
       setErrorNotice("");
-      setNotice("Announcement posted to this class.");
+      setNotice(`Announcement posted to ${pendingPost.subjectName} • ${sectionList(pendingPost.targets)}.`);
     } catch (error) {
       setNotice("");
       setErrorNotice(error.message);
@@ -914,6 +938,50 @@ function AnnouncementsPanel({ announcements, section, actions }) {
             <Megaphone className="h-5 w-5" />
             <b>Create announcement</b>
           </div>
+          <label
+            htmlFor="announcement-subject"
+            className="mt-4 block text-xs font-semibold uppercase tracking-wider text-stone-500"
+          >
+            Subject
+          </label>
+          <select
+            id="announcement-subject"
+            value={targetSubjectId}
+            onChange={(event) => chooseSubject(Number(event.target.value))}
+            className="mt-2 w-full rounded-lg border border-amber-200 bg-white px-3 py-2.5 text-sm text-stone-900 outline-none focus:border-school-red"
+          >
+            {subjects.map((item) => (
+              <option key={item.id} value={item.id}>{item.name}</option>
+            ))}
+          </select>
+          <div className="mt-4 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-stone-500">Sections</span>
+            {targetSubject.sections.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setTargetIds(allPicked ? [] : targetSubject.sections.map((item) => item.id))}
+                className="text-xs font-semibold text-school-red hover:underline"
+              >
+                {allPicked ? "Clear all" : "Select all"}
+              </button>
+            )}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {targetSubject.sections.map((item) => {
+              const picked = targetIds.includes(item.id);
+              return (
+                <label
+                  key={item.id}
+                  className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-semibold ${picked ? "border-school-red bg-white text-school-red" : "border-amber-200 bg-white text-stone-600"}`}
+                >
+                  <input type="checkbox" checked={picked} onChange={() => toggleSection(item.id)} className="h-4 w-4 accent-school-red" />
+                  {item.name}
+                  <span className="text-xs font-normal text-stone-500">{item.students} students</span>
+                </label>
+              );
+            })}
+          </div>
+          {!targets.length && <p className="mt-2 text-xs text-school-red">Pick at least one section.</p>}
           <label
             htmlFor="announcement-title"
             className="mt-4 block text-xs font-semibold uppercase tracking-wider text-stone-500"
@@ -943,11 +1011,11 @@ function AnnouncementsPanel({ announcements, section, actions }) {
           />
           <button
             type="submit"
-            disabled={!title.trim() || !message.trim()}
+            disabled={!title.trim() || !message.trim() || !targets.length}
             className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-3 text-sm font-semibold text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300"
           >
             <Send className="h-4 w-4" />
-            Post announcement
+            {targets.length > 1 ? `Post to ${targets.length} sections` : "Post announcement"}
           </button>
         </form>
 
@@ -993,8 +1061,8 @@ function AnnouncementsPanel({ announcements, section, actions }) {
       </div>
       <ConfirmDialog
         open={Boolean(pendingPost)}
-        title={`Post Announcement to ${section.name}?`}
-        message={pendingPost ? `“${pendingPost.title}” will be visible to students enrolled in ${section.name}.` : ""}
+        title={pendingPost ? `Post announcement to ${sectionList(pendingPost.targets)}?` : ""}
+        message={pendingPost ? `“${pendingPost.title}” will be visible to ${pendingPost.subjectName} students in ${sectionList(pendingPost.targets)}.` : ""}
         confirmLabel="Post announcement"
         processingLabel="Posting..."
         variant="warning"
