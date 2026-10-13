@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
+import API from "../utils/api";
 
 function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
   const [form, setForm] = useState({
@@ -19,6 +20,29 @@ function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
   const [error, setError] = useState("");
   const [errorField, setErrorField] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  // "Forgot password?": there is no email server, so the request goes to the
+  // school's administrators, who reset the password.
+  const [forgot, setForgot] = useState({ open: false, identifier: "", sending: false, message: "", error: "" });
+
+  const requestReset = async (event) => {
+    event.preventDefault();
+    const identifier = forgot.identifier.trim();
+    if (!identifier) {
+      setForgot((current) => ({ ...current, error: "Enter your school email or username." }));
+      return;
+    }
+    setForgot((current) => ({ ...current, sending: true, error: "", message: "" }));
+    try {
+      const response = await API.post("/auth/forgot-password", { identifier });
+      setForgot((current) => ({ ...current, sending: false, message: response.data?.message ?? "Request sent." }));
+    } catch (requestError) {
+      setForgot((current) => ({
+        ...current,
+        sending: false,
+        error: requestError.response?.data?.message || "Cannot connect to TraiSki right now. Please try again.",
+      }));
+    }
+  };
 
   const submitLogin = async (event) => {
     event.preventDefault();
@@ -214,6 +238,14 @@ function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
                   />{" "}
                   Remember me
                 </label>
+                <button
+                  type="button"
+                  onClick={() => setForgot((current) => ({ ...current, open: !current.open, identifier: current.identifier || form.account, message: "", error: "" }))}
+                  className="ml-auto text-sm font-semibold text-school-red hover:underline"
+                  aria-expanded={forgot.open}
+                >
+                  Forgot password?
+                </button>
               </div>
               {error && (
                 <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">
@@ -228,6 +260,34 @@ function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
                 {submitting ? "Signing in..." : "Log In"}
               </button>
             </form>
+
+            {forgot.open && (
+              <form onSubmit={requestReset} className="mt-4 space-y-3 rounded-xl border border-[#e7e5e4] bg-[#fafaf9] p-4">
+                <p className="text-sm font-bold text-[#292524]">Reset your password</p>
+                <p className="text-xs leading-5 text-[#57534e]">
+                  Your school administrator will be notified and will give you a new temporary password. You will set your own when you next sign in.
+                </p>
+                <label className="block text-xs font-semibold text-[#57534e]" htmlFor="forgot-identifier">
+                  School email or username
+                </label>
+                <input
+                  id="forgot-identifier"
+                  value={forgot.identifier}
+                  onChange={(event) => setForgot((current) => ({ ...current, identifier: event.target.value }))}
+                  className="w-full rounded-lg border border-[#d6d3d1] bg-white px-3 py-2.5 text-sm text-[#292524] outline-none focus:border-school-red"
+                  autoComplete="username"
+                />
+                {forgot.error && <p className="text-sm font-semibold text-[#b91c1c]">{forgot.error}</p>}
+                {forgot.message && <p className="text-sm font-semibold text-[#166534]">{forgot.message}</p>}
+                <button
+                  type="submit"
+                  disabled={forgot.sending}
+                  className="rounded-lg bg-school-red px-4 py-2.5 text-sm font-bold text-white hover:bg-school-red-dark disabled:opacity-60"
+                >
+                  {forgot.sending ? "Sending..." : "Ask for a password reset"}
+                </button>
+              </form>
+            )}
 
             <p className="mt-5 text-center text-xs leading-5 text-[#78716c]">
               By accessing TraiSki, you agree to the{" "}

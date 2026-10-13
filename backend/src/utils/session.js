@@ -1,0 +1,61 @@
+// The sign-in token travels in an httpOnly cookie, which page scripts cannot
+// read: even a script that somehow got into the page could not steal it. API
+// clients (and tests) may still send it as "Authorization: Bearer <token>".
+//
+// Cookies are sent by the browser automatically, so a change made with the
+// cookie must also carry the X-Requested-With header the TraiSki app sends.
+// Another website cannot add that header to a request, so it cannot make a
+// signed-in user's browser change anything (cross-site request forgery).
+
+export const sessionCookieName = "traiski_token";
+export const appRequestHeader = "x-requested-with";
+export const appRequestValue = "TraiSki";
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+function cookieOptions() {
+    // COOKIE_SAMESITE=none only when the frontend and API are on different
+    // sites (it then needs HTTPS); the default suits one site.
+    const sameSite = (process.env.COOKIE_SAMESITE || "lax").toLowerCase();
+    return {
+        httpOnly: true,
+        sameSite,
+        secure: sameSite === "none" || process.env.NODE_ENV === "production" || process.env.COOKIE_SECURE === "true",
+        path: "/"
+    };
+}
+
+export function readCookie(req, name) {
+    const header = req.headers.cookie;
+    if (!header) return null;
+    for (const part of header.split(";")) {
+        const at = part.indexOf("=");
+        if (at === -1) continue;
+        if (part.slice(0, at).trim() === name) {
+            try {
+                return decodeURIComponent(part.slice(at + 1).trim());
+            } catch {
+                return null;
+            }
+        }
+    }
+    return null;
+}
+
+// The token on this request and where it came from.
+export function requestToken(req) {
+    const bearer = req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7).trim() : null;
+    if (bearer) return { token: bearer, fromCookie: false };
+    const cookie = readCookie(req, sessionCookieName);
+    return { token: cookie || null, fromCookie: Boolean(cookie) };
+}
+
+// "Remember me" keeps the sign-in for the token's day; otherwise it ends when
+// the browser closes.
+export function setSessionCookie(res, token, remember) {
+    res.cookie(sessionCookieName, token, { ...cookieOptions(), ...(remember ? { maxAge: dayMs } : {}) });
+}
+
+export function clearSessionCookie(res) {
+    res.clearCookie(sessionCookieName, cookieOptions());
+}

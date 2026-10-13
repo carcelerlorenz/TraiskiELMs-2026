@@ -4,6 +4,9 @@ import bcrypt from "bcrypt";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { recordFailedLogin } from "../utils/usageMonitor.js";
+import { clearSessionCookie, setSessionCookie } from "../utils/session.js";
+import { logActivity } from "../utils/activityLog.js";
+import { notifyUsers } from "../utils/notify.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
 const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
@@ -60,6 +63,7 @@ export async function login(req, res) {
         if (users.length === 0) {
             await bcrypt.compare(rawPassword, unknownUserHash).catch(() => false);
             recordFailedLogin();
+            await req.recordLoginFailure?.();
             return res.status(401).json({
                 success: false,
                 message: "Incorrect email/username or password."
@@ -74,6 +78,7 @@ export async function login(req, res) {
 
         if (!passwordMatch) {
             recordFailedLogin();
+            await req.recordLoginFailure?.();
             return res.status(401).json({
                 success: false,
                 message: "Incorrect email/username or password."
@@ -101,7 +106,9 @@ export async function login(req, res) {
             [user.user_id]
         );
 
-        const token = issueToken(user);
+        // The token goes in an httpOnly cookie (utils/session.js), never to
+        // the page's scripts.
+        setSessionCookie(res, issueToken(user), req.body.remember === true);
 
         // Send successful response
         return res.status(200).json({
@@ -116,8 +123,7 @@ export async function login(req, res) {
                     username: user.username,
                     role: user.role,
                     mustChangePassword
-                },
-                token
+                }
             }
         });
 
@@ -183,11 +189,12 @@ export async function changePassword(req, res) {
              ON DUPLICATE KEY UPDATE must_change_password = 0, password_updated_at = NOW(), tokens_valid_after = NOW()`,
             [userId]
         );
-        const token = issueToken(req.user);
+        // Keep "remember me" as it was: a cookie with an expiry was remembered.
+        setSessionCookie(res, issueToken(req.user), req.body.remember === true);
 
         return res.status(200).json({
             success: true,
-            data: { token },
+            data: {},
             message: "Password changed successfully."
         });
 
@@ -316,10 +323,57 @@ export async function logout(req, res) {
         }
         // Cancelled tokens only matter until they would have expired anyway.
         await pool.query("DELETE FROM revoked_tokens WHERE expires_at < NOW()");
+        clearSessionCookie(res);
         res.status(200).json({ success: true, message: "Signed out." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Logout error:", error);
         res.status(500).json({ success: false, message: "Failed to sign out." });
+    }
+}
+
+
+// FORGOT PASSWORD: body { identifier }. There is no email server, so the
+// school's administrators are notified and reset the password in User
+// Management. The answer is the same whether or not the account exists, so
+// it cannot be used to find out which usernames are real.
+export async function requestPasswordReset(req, res) {
+    const identifier = String(req.body.identifier ?? "").trim().toLowerCase().slice(0, 200);
+    const answer = {
+        success: true,
+        message: "If this account exists, the school administrator has been told. Ask them for a new temporary password."
+    };
+    if (!identifier) {
+        return res.status(400).json({ success: false, message: "Enter your username or email." });
+    }
+
+    try {
+        const [[user]] = await pool.query(
+            "SELECT user_id, first_name, last_name, username, role, status FROM users WHERE LOWER(username) = ? OR LOWER(email) = ?",
+            [identifier, identifier]
+        );
+        if (!user || user.status !== "active") return res.status(200).json(answer);
+
+        // One request an hour per account is enough.
+        const target = `${user.first_name} ${user.last_name} (${user.username})`;
+        const [[recent]] = await pool.query(
+            "SELECT 1 AS found FROM activity_logs WHERE action = 'Password reset requested' AND target = ? AND created_at > NOW() - INTERVAL 1 HOUR",
+            [target]
+        );
+        if (!recent) {
+            await logActivity(req, "Password reset requested", target, "Accounts");
+            const [admins] = await pool.query("SELECT user_id FROM users WHERE role = 'admin' AND status = 'active'");
+            await notifyUsers(admins.map((admin) => admin.user_id), {
+                title: "Password reset request",
+                message: `${target}, ${user.role}, asked for a password reset. Reset it in User Management.`,
+                category: "Account",
+                page: "User Management"
+            });
+        }
+        res.status(200).json(answer);
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Password reset request error:", error);
+        res.status(500).json({ success: false, message: "The request could not be sent. Please try again." });
     }
 }

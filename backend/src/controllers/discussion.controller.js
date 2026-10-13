@@ -9,6 +9,9 @@ import { notifyUsers } from '../utils/notify.js';
 // Blocked words are hidden as "****" when posted and when shown.
 
 const discussionTypes = ['Question', 'Study Tip', 'Resource', 'Idea'];
+// Different students reporting the same post or comment hide it until reviewed.
+const autoHideReports = 3;
+
 const reportReasons = [
   'Inappropriate language',
   'Bullying or harassment',
@@ -359,13 +362,33 @@ export const reportContent = async (req, res) => {
       [target.discussion_id, replyId, req.user.user_id, reason, String(req.body.details ?? '').trim() || null]
     );
 
+    // Words the filter does not know yet (new slang, another language) are
+    // caught by the community: once this many different students have open
+    // reports on it, the post or comment is hidden until a reviewer decides.
+    const [[open]] = await pool.query(
+      `SELECT COUNT(DISTINCT reported_by) AS reporters FROM discussion_reports
+       WHERE discussion_id = ? AND ${replyId ? 'reply_id = ?' : 'reply_id IS NULL'} AND status <> 'resolved'`,
+      replyId ? [target.discussion_id, replyId] : [target.discussion_id]
+    );
+    let hidden = false;
+    if (Number(open.reporters) >= autoHideReports) {
+      const [result] = await pool.query(
+        `UPDATE ${replyId ? 'discussion_replies' : 'discussions'} SET status = 'hidden' WHERE ${replyId ? 'reply_id' : 'discussion_id'} = ? AND status = 'active'`,
+        [replyId ?? target.discussion_id]
+      );
+      hidden = result.affectedRows > 0;
+      if (hidden) await logActivity(req, `Peer ${replyId ? 'comment' : 'post'} hidden after ${autoHideReports} reports`, `#${replyId ?? target.discussion_id}`, 'Moderation');
+    }
+
     // The subject's teachers and the admins review reports.
     const reviewers = [...(await subjectTeacherIds(target.subject_id)), ...(await adminIds())]
       .filter((id) => id !== req.user.user_id);
     await notifyPeer(
       reviewers,
       `Peer Learning • ${target.subject_name}`,
-      `A ${replyId ? 'comment' : 'discussion'} was reported for review: ${reason}.`
+      hidden
+        ? `A ${replyId ? 'comment' : 'discussion'} was hidden after ${autoHideReports} students reported it. Review it in Peer Moderation.`
+        : `A ${replyId ? 'comment' : 'discussion'} was reported for review: ${reason}.`
     );
 
     res.status(201).json({ success: true, message: 'Report submitted' });

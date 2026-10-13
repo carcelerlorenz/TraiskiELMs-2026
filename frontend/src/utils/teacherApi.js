@@ -72,10 +72,13 @@ function hasStudentWork(submission) {
 
 function toSubmission(student, record, assignment) {
   if (!record) {
+    // Joined the class after the deadline: not expected to submit.
+    const excused = Boolean(student.enrolledAt && assignment.due_date)
+      && new Date(student.enrolledAt) > new Date(assignment.due_date);
     return {
       id: student.user_id,
       name: student.name,
-      status: "Missing",
+      status: excused ? "Excused" : "Missing",
       isLate: false,
       submittedAt: "-",
       fileName: null,
@@ -87,7 +90,11 @@ function toSubmission(student, record, assignment) {
   }
 
   const turnedIn = hasStudentWork(record);
-  const isLate = turnedIn && new Date(record.submitted_at) > new Date(assignment.due_date);
+  // Saved when the work was submitted, so a later deadline change does not
+  // change it; older rows fall back to comparing with today's deadline.
+  const isLate = turnedIn && (record.late === null || record.late === undefined
+    ? new Date(record.submitted_at) > new Date(assignment.due_date)
+    : Boolean(record.late));
   const graded = record.status === "checked";
   return {
     id: student.user_id,
@@ -107,7 +114,7 @@ function toSubmission(student, record, assignment) {
 }
 
 function summarizeAssignment(assignment, submissions) {
-  const submitted = submissions.filter((item) => item.status !== "Missing").length;
+  const submitted = submissions.filter((item) => item.status !== "Missing" && item.status !== "Excused").length;
   const graded = submissions.filter((item) => item.status === "Graded").length;
   return {
     ...assignment,
@@ -147,6 +154,7 @@ export function buildTeacherData(overview) {
     (rosterByClass[row.class_id] ??= []).push({
       user_id: row.user_id,
       name: `${row.first_name} ${row.last_name}`.trim(),
+      enrolledAt: row.enrolled_at ?? null,
     });
   }
 
@@ -213,6 +221,7 @@ export function buildTeacherData(overview) {
       // Knowledge checks: timer (minutes) and deadline, or null.
       timeLimitMinutes: row.time_limit_minutes ?? null,
       dueAt: row.due_at ?? null,
+      maxAttempts: row.max_attempts ?? null,
       // The linked assignment (given or pre-made); null if archived.
       assignment: row.assignment_id ? assignmentById[row.assignment_id] ?? null : null,
     });
@@ -467,17 +476,20 @@ export const teacherRequests = {
       allow_late: allowLate !== false,
     }),
   // minutes: a whole number or null; dueDate: a datetime-local value or "".
-  saveQuizSettings: (lessonId, { minutes, dueDate }) =>
+  saveQuizSettings: (lessonId, { minutes, dueDate, attempts }) =>
     API.patch(`/teacher/lessons/${lessonId}/quiz-settings`, {
       time_limit_minutes: minutes,
       due_at: dueDate ? fromDateTimeInput(dueDate) : null,
+      max_attempts: attempts ?? null,
     }),
   takeBackAssignment: (assignmentId) => API.patch(`/teacher/assignments/${assignmentId}/take-back`),
   // One request for all the students: { sent, skipped } (skipped = blocked chats).
   messageStudents: (assignmentId, studentIds, body) =>
     API.post(`/teacher/assignments/${assignmentId}/message`, { student_ids: studentIds, body }).then((response) => response.data.data),
-  saveGrade: (assignmentId, studentId, score, feedback) =>
-    API.put(`/teacher/assignments/${assignmentId}/grades/${studentId}`, { score, feedback }),
+  // basedOn: the grade time this teacher saw (null if ungraded), so the server
+  // can refuse when another teacher graded it in the meantime.
+  saveGrade: (assignmentId, studentId, score, feedback, basedOn) =>
+    API.put(`/teacher/assignments/${assignmentId}/grades/${studentId}`, { score, feedback, based_on: basedOn ?? null }),
 
   createModule: (classId, form) => API.post(`/teacher/classes/${classId}/modules`, modulePayload(form)),
   updateModule: (moduleId, changes) => API.put(`/teacher/modules/${moduleId}`, changes),

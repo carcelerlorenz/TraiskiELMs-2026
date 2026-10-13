@@ -79,6 +79,11 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
   const answersRef = useRef(answers);
   const submittedRef = useRef(false);
   const unanswered = answers.filter((answer) => answer === null).length;
+  const maxAttempts = settings.max_attempts ?? null;
+  // Attempts used, counting the one just submitted.
+  const attemptsUsed = result?.attempts ?? settings.attempts ?? progress.attempts ?? 0;
+  const attemptsLeft = maxAttempts ? Math.max(0, maxAttempts - attemptsUsed) : null;
+  const canRetake = attemptsLeft === null || attemptsLeft > 0;
   const running = timed && endsAt !== null && !result;
   const closed = settings.closed && !running;
 
@@ -147,6 +152,7 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
   const details = [
     `${settings.question_count} questions`,
     timed && `${settings.time_limit_minutes}-minute timer`,
+    maxAttempts && `${attemptsLeft} of ${maxAttempts} ${maxAttempts === 1 ? "attempt" : "attempts"} left`,
     settings.due_at && `${closed ? "Closed" : "Due"} ${formatDeadline(settings.due_at)}`,
   ].filter(Boolean).join(" • ");
 
@@ -177,13 +183,18 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
         <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-600" />
         <div className="flex-1">
           {bestScore}
-          <p className="text-sm text-stone-500">Taken {progress.attempts} {progress.attempts === 1 ? "time" : "times"}. Retake it to practice; your best score is kept.</p>
+          <p className="text-sm text-stone-500">
+            Taken {attemptsUsed} {attemptsUsed === 1 ? "time" : "times"}.{" "}
+            {canRetake ? "Retake it to practice; your best score is kept." : `You have used all ${maxAttempts} attempts.`}
+          </p>
           <p className="text-xs text-stone-500">{details}</p>
         </div>
-        <button type="button" onClick={startOver} className="flex items-center justify-center gap-2 rounded-lg border border-stone-200 px-4 py-2.5 text-sm font-semibold text-school-red hover:bg-red-50">
-          <RotateCcw className="h-4 w-4" />
-          Retake
-        </button>
+        {canRetake && (
+          <button type="button" onClick={startOver} className="flex items-center justify-center gap-2 rounded-lg border border-stone-200 px-4 py-2.5 text-sm font-semibold text-school-red hover:bg-red-50">
+            <RotateCcw className="h-4 w-4" />
+            Retake
+          </button>
+        )}
       </div>
     );
   }
@@ -273,7 +284,7 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
         );
       })}
       {result ? (
-        !settings.closed && (
+        !settings.closed && canRetake && (
           <button type="button" onClick={startOver} className="flex items-center gap-2 rounded-lg border border-stone-200 px-4 py-2.5 text-sm font-semibold text-school-red hover:bg-red-50">
             <RotateCcw className="h-4 w-4" />
             Retake

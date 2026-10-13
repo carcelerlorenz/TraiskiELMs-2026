@@ -1,6 +1,11 @@
 import jwt from "jsonwebtoken";
+import pool from "../config/database.js";
+import { requestToken } from "../utils/session.js";
 
-// In-memory request limits for this server process (they reset on restart).
+// Request limits. The general limits below are kept in memory for speed (a
+// restart resets them; they only protect the server from floods). Sign-in
+// limits, which stop password guessing, are kept in the database instead, so
+// restarting the server does not reset them.
 // A signed-in user is counted by account, since many students can share one
 // school IP address; everyone else is counted by IP address.
 
@@ -28,7 +33,7 @@ function hit(key, windowMs) {
 
 export function clientKey(req) {
     if (req.clientKey) return req.clientKey;
-    const token = req.headers.authorization?.split(" ")[1];
+    const { token } = requestToken(req);
     let key = `ip:${req.ip}`;
     if (token) {
         try {
@@ -106,21 +111,42 @@ const loginRules = [
     },
 ];
 
-export function loginLimit(req, res, next) {
-    const now = Date.now();
-    const keys = loginRules.map((rule) => `${rule.name}:${rule.key(req)}`);
-    for (const [index, rule] of loginRules.entries()) {
-        const bucket = buckets.get(keys[index]);
-        if (bucket && bucket.resetAt > now && bucket.count >= rule.max) {
-            res.set("Retry-After", String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
-            return res.status(429).json({ success: false, code: "RATE_LIMITED", message: rule.message });
+// Wrong passwords per bucket, in the database (table login_failures).
+export async function loginLimit(req, res, next) {
+    const keys = loginRules.map((rule) => `${rule.name}:${rule.key(req)}`.slice(0, 255));
+    try {
+        const [rows] = await pool.query(
+            "SELECT bucket, failures, reset_at FROM login_failures WHERE bucket IN (?) AND reset_at > NOW()",
+            [keys]
+        );
+        for (const [index, rule] of loginRules.entries()) {
+            const row = rows.find((item) => item.bucket === keys[index]);
+            if (row && row.failures >= rule.max) {
+                res.set("Retry-After", String(Math.max(1, Math.ceil((new Date(row.reset_at).getTime() - Date.now()) / 1000))));
+                return res.status(429).json({ success: false, code: "RATE_LIMITED", message: rule.message });
+            }
         }
+    } catch (error) {
+        // Never lock everyone out because the check failed; log it.
+        console.error("Sign-in limit check error:", error.message);
     }
-    res.on("finish", () => {
-        if (res.statusCode === 401) for (const key of keys) hit(key, 15 * minute);
-    });
+    // The login handler calls this before answering "wrong password", so the
+    // count is saved before the next attempt can arrive.
+    req.recordLoginFailure = () =>
+        pool.query(
+            `INSERT INTO login_failures (bucket, failures, reset_at) VALUES ?
+             ON DUPLICATE KEY UPDATE
+                failures = IF(reset_at <= NOW(), 1, failures + 1),
+                reset_at = IF(reset_at <= NOW(), NOW() + INTERVAL 15 MINUTE, reset_at)`,
+            [keys.map((key) => [key, 1, new Date(Date.now() + 15 * minute)])]
+        ).catch((error) => console.error("Sign-in limit save error:", error.message));
     next();
 }
+
+// Old sign-in limit rows are removed once a day.
+setInterval(() => {
+    pool.query("DELETE FROM login_failures WHERE reset_at < NOW() - INTERVAL 1 DAY").catch(() => {});
+}, 24 * 60 * 60 * 1000).unref();
 
 // Heavier or spammable actions.
 export const uploadLimit = rateLimit([

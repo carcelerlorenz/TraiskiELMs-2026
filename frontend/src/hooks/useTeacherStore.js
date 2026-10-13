@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   apiErrorMessage,
   buildTeacherData,
@@ -63,6 +63,10 @@ export default function useTeacherStore(sessionKey) {
   }, [sessionKey]);
 
   const data = useMemo(() => buildTeacherData(current.overview), [current.overview]);
+  const overviewRef = useRef(current.overview);
+  useEffect(() => {
+    overviewRef.current = current.overview;
+  }, [current.overview]);
 
   const actions = useMemo(() => {
     const run = async (request, fallback) => {
@@ -87,8 +91,20 @@ export default function useTeacherStore(sessionKey) {
         run(() => teacherRequests.takeBackAssignment(assignmentId), "Could not take back the assignment."),
       saveQuizSettings: (lessonId, settings) =>
         run(() => teacherRequests.saveQuizSettings(lessonId, settings), "Could not save the quiz settings."),
-      saveGrade: (assignmentId, studentId, score, feedback) =>
-        run(() => teacherRequests.saveGrade(assignmentId, studentId, score, feedback), "Could not save the grade."),
+      // Sends the grade time this teacher last saw. If another teacher graded
+      // it since, the server refuses; the page reloads to show their grade.
+      saveGrade: async (assignmentId, studentId, score, feedback) => {
+        const seen = overviewRef.current.submissions.find(
+          (row) => row.assignment_id === assignmentId && row.student_id === studentId,
+        );
+        try {
+          await teacherRequests.saveGrade(assignmentId, studentId, score, feedback, seen?.checked_at ?? null);
+        } catch (error) {
+          if (error.response?.data?.code === "GRADE_CHANGED") await reload();
+          throw new Error(apiErrorMessage(error, "Could not save the grade."), { cause: error });
+        }
+        await reload();
+      },
       createModule: (classId, form) =>
         run(() => teacherRequests.createModule(classId, form), "Could not create the module."),
       updateModule: (moduleId, changes) =>

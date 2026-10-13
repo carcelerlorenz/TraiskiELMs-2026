@@ -3,10 +3,16 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { contentTypeFor, removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
 import { getClassTeacherIds, notifyUsers } from "../utils/notify.js";
 
-// For a lesson row l joined to its assignment a: students see a lesson with
-// no assignment, or one whose assignment the teacher has given (and an admin
-// has not hidden).
-const givenOrNoAssignment = "(l.assignment_id IS NULL OR (a.status = 'visible' AND a.assigned_at IS NOT NULL))";
+// An assignment a whose deadline passed before the student (enrollment e)
+// joined the class, and that they never started: it is excused, so it does
+// not show as missing or count toward their progress.
+const excused = `(a.due_date < e.enrolled_at AND NOT EXISTS (
+    SELECT 1 FROM submissions x WHERE x.assignment_id = a.assignment_id AND x.student_id = e.student_id))`;
+
+// For a lesson row l joined to its assignment a and the student's enrollment
+// e: students see a lesson with no assignment, or one whose assignment the
+// teacher has given (and an admin has not hidden) and that is not excused.
+const givenOrNoAssignment = `(l.assignment_id IS NULL OR (a.status = 'visible' AND a.assigned_at IS NOT NULL AND NOT ${excused}))`;
 
 export const maxAttempts = 2;
 
@@ -62,11 +68,12 @@ export async function getOverview(req, res) {
         }
 
         const [assignments] = await pool.query(
-            `SELECT assignment_id, class_id, title, description, due_date, allow_late, max_points, created_at
-             FROM assignments
-             WHERE class_id IN (?) AND status = 'visible' AND assigned_at IS NOT NULL
-             ORDER BY due_date, assignment_id`,
-            [classIds]
+            `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.allow_late, a.max_points, a.created_at
+             FROM assignments a
+             JOIN class_enrollments e ON e.class_id = a.class_id AND e.student_id = ?
+             WHERE a.class_id IN (?) AND a.status = 'visible' AND a.assigned_at IS NOT NULL AND NOT ${excused}
+             ORDER BY a.due_date, a.assignment_id`,
+            [studentId, classIds]
         );
 
         const [submissions] = assignments.length
@@ -94,13 +101,15 @@ export async function getOverview(req, res) {
         const [lessons] = moduleIds.length
             ? await pool.query(
                 `SELECT l.lesson_id, l.module_id, l.position, l.title, l.kind, l.assignment_id,
-                        l.time_limit_minutes, l.due_at,
+                        l.time_limit_minutes, l.due_at, l.max_attempts,
                         COALESCE(JSON_LENGTH(l.quiz), 0) AS question_count
                  FROM module_lessons l
+                 JOIN modules m ON m.module_id = l.module_id
+                 JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
                  LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
                  WHERE l.module_id IN (?) AND ${givenOrNoAssignment}
                  ORDER BY l.module_id, l.position, l.lesson_id`,
-                [moduleIds]
+                [studentId, moduleIds]
             )
             : [[]];
         const [lessonProgress] = lessons.length
@@ -227,7 +236,8 @@ export async function saveSubmission(req, res) {
                      attempts = attempts + ?,
                      submission_text = ?,
                      ${fileColumns ? "file_name = ?, file_path = ?, file_type = ?, file_size = ?," : ""}
-                     submitted_at = IF(? = 'pending', NOW(), submitted_at)
+                     submitted_at = IF(? = 'pending', NOW(), submitted_at),
+                     late = IF(? = 'pending', ?, late)
                  WHERE submission_id = ?`,
                 [
                     action === "submit" ? "pending" : "draft",
@@ -235,6 +245,8 @@ export async function saveSubmission(req, res) {
                     text,
                     ...(fileColumns ?? []),
                     action === "submit" ? "pending" : "draft",
+                    action === "submit" ? "pending" : "draft",
+                    late ? 1 : 0,
                     existing.submission_id
                 ]
             );
@@ -242,15 +254,16 @@ export async function saveSubmission(req, res) {
         } else {
             await pool.query(
                 `INSERT INTO submissions
-                    (assignment_id, student_id, status, attempts, submission_text, file_name, file_path, file_type, file_size)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    (assignment_id, student_id, status, attempts, submission_text, file_name, file_path, file_type, file_size, late)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     assignment.assignment_id,
                     studentId,
                     action === "submit" ? "pending" : "draft",
                     action === "submit" ? 1 : 0,
                     text,
-                    ...(fileColumns ?? [null, null, null, null])
+                    ...(fileColumns ?? [null, null, null, null]),
+                    action === "submit" ? (late ? 1 : 0) : null
                 ]
             );
         }
@@ -388,7 +401,7 @@ export async function downloadModuleHandout(req, res) {
 async function findStudentLesson(studentId, lessonId) {
     const [[lesson]] = await pool.query(
         `SELECT l.lesson_id, l.module_id, l.position, l.title, l.kind, l.body, a.assignment_id, l.quiz,
-                l.time_limit_minutes, l.due_at,
+                l.time_limit_minutes, l.due_at, l.max_attempts,
                 p.completed_at, p.score, p.total, p.attempts, p.quiz_started_at
          FROM module_lessons l
          JOIN modules m ON m.module_id = l.module_id
@@ -425,16 +438,20 @@ function quizTiming(lesson, now = Date.now()) {
 function quizState(lesson) {
     const items = quizItems(lesson);
     const timing = quizTiming(lesson);
-    const showQuestions = !timing.closed && (!timing.limitMs || timing.running);
+    const usedUp = Boolean(lesson.max_attempts) && (lesson.attempts ?? 0) >= lesson.max_attempts && !timing.running;
+    const showQuestions = !timing.closed && !usedUp && (!timing.limitMs || timing.running);
     return {
         questions: showQuestions ? items.map(({ question, choices }) => ({ question, choices })) : [],
         quiz: {
             question_count: items.length,
             time_limit_minutes: lesson.time_limit_minutes ?? null,
             due_at: lesson.due_at ?? null,
+            max_attempts: lesson.max_attempts ?? null,
+            attempts: lesson.attempts ?? 0,
             started_at: timing.running ? new Date(timing.startedAt).toISOString() : null,
             ends_at: timing.running ? new Date(timing.endsAt).toISOString() : null,
             closed: timing.closed,
+            used_up: usedUp,
             server_now: new Date().toISOString()
         }
     };
@@ -517,8 +534,21 @@ export async function startQuiz(req, res) {
         if (lesson.kind !== "quiz" || !quizItems(lesson).length) {
             return res.status(400).json({ success: false, message: "This lesson has no quiz." });
         }
-        const timing = quizTiming(lesson);
+        let timing = quizTiming(lesson);
         if (timing.closed) return res.status(400).json({ success: false, message: "The deadline for this quiz has passed." });
+
+        // A timed attempt that ran out without being submitted still counts.
+        if (timing.limitMs && timing.startedAt && !timing.running) {
+            await pool.query(
+                "UPDATE lesson_progress SET attempts = attempts + 1, quiz_started_at = NULL WHERE lesson_id = ? AND student_id = ?",
+                [lesson.lesson_id, req.user.user_id]
+            );
+            lesson = await findStudentLesson(req.user.user_id, req.params.id);
+            timing = quizTiming(lesson);
+        }
+        if (lesson.max_attempts && (lesson.attempts ?? 0) >= lesson.max_attempts && !timing.running) {
+            return res.status(400).json({ success: false, message: `You have used all ${lesson.max_attempts} attempts for this quiz.` });
+        }
 
         if (timing.limitMs && !timing.running) {
             await pool.query(
@@ -561,6 +591,10 @@ export async function submitQuiz(req, res) {
             }
         } else if (timing.dueAt && now > timing.dueAt + quizGraceMs) {
             return res.status(400).json({ success: false, message: "The deadline for this quiz has passed." });
+        }
+        // A running timed attempt was already allowed to start.
+        if (lesson.max_attempts && (lesson.attempts ?? 0) >= lesson.max_attempts && !timing.startedAt) {
+            return res.status(400).json({ success: false, message: `You have used all ${lesson.max_attempts} attempts for this quiz.` });
         }
 
         const validAnswer = (answer, index) =>
