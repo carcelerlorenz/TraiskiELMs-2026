@@ -19,6 +19,24 @@
   * {
     box-sizing: border-box;
   }
+  /* While a pop-up is open (every one covers the screen with a fixed
+     backdrop: dialogs, the phone menu, the loading screen), the page behind
+     it stays still. On computers the scrollbar's space is kept so nothing
+     shifts sideways (phone scrollbars float over the page and take none). */
+  @media (min-width: 1024px) {
+    html {
+      scrollbar-gutter: stable;
+    }
+  }
+  html:has(.fixed.inset-0) {
+    overflow: hidden;
+  }
+  /* Scrolling to the end of a pop-up's own content does not carry on to
+     the page behind it. */
+  .fixed.inset-0.overflow-y-auto,
+  .fixed.inset-0 .overflow-y-auto {
+    overscroll-behavior: contain;
+  }
   body {
     margin: 0;
     font-family: var(--font-sans);
