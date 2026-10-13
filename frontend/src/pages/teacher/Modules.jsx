@@ -32,7 +32,7 @@ function TeacherModules({ onOpenClass }) {
           className="min-w-0 flex-1 bg-transparent text-sm outline-none"
         />
       </label>
-      <section className="grid gap-5 xl:grid-cols-2">
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         {visibleSubjects.map((subject) => {
           const modules = subject.sections.flatMap((section) =>
             getClassModules(subject, section).map((module) => ({ ...module, sectionName: section.name })),

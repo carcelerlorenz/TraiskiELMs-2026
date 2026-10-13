@@ -306,7 +306,7 @@ function TeacherDashboard({ onNavigate }) {
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="grid divide-y divide-stone-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-stone-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             {todaysSchedule.map((item) => (
               <button
                 key={item.time}
@@ -330,7 +330,7 @@ function TeacherDashboard({ onNavigate }) {
         </section>
       )}
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map(([value, label, Icon]) => (
           <button
             key={label}
@@ -360,7 +360,7 @@ function TeacherDashboard({ onNavigate }) {
         />
       )}
 
-      <section className="grid items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_350px]">
+      <section className="grid grid-cols-1 items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_350px]">
         <article className="rounded-2xl border border-stone-200 bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4 sm:px-6">
             <div>
@@ -379,7 +379,7 @@ function TeacherDashboard({ onNavigate }) {
               View all classes →
             </button>
           </div>
-          <div className="grid gap-4 p-5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2">
             {teacherSubjects.map((subject) => (
               <button
                 key={subject.id}
@@ -569,7 +569,7 @@ function ToGradeModal({ onClose, onNavigate, assignmentSummary }) {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl">
+      <div className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-school-red">

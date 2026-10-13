@@ -20,7 +20,7 @@ function LegalLinks({ onNavigate }) {
           Review the information that applies when using TraiSki.
         </p>
       </div>
-      <div className="grid gap-px bg-stone-100 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-px bg-stone-100 md:grid-cols-3">
         {legalLinks.map(([title, description, Icon]) => (
           <button
             key={title}

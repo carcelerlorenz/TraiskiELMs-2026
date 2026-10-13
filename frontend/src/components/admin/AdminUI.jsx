@@ -79,7 +79,7 @@ export function AdminToolbar({
   children,
 }) {
   return (
-    <div className="grid gap-3 border-b border-stone-100 p-4 lg:grid-cols-[minmax(260px,1fr)_auto]">
+    <div className="grid grid-cols-1 gap-3 border-b border-stone-100 p-4 lg:grid-cols-[minmax(260px,1fr)_auto]">
       <label className="flex min-w-0 items-center gap-3 rounded-xl bg-stone-100 px-4 py-3">
         <Search className="h-4 w-4 shrink-0 text-stone-400" />
         <input

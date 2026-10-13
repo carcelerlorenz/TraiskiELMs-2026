@@ -54,7 +54,7 @@ function TeacherStudents({ onOpenClass }) {
         }
       />
       <section className="rounded-2xl border border-stone-200 bg-white shadow-sm">
-        <div className="grid gap-3 border-b border-stone-100 p-4 md:grid-cols-[300px_minmax(0,1fr)_auto]">
+        <div className="grid grid-cols-1 gap-3 border-b border-stone-100 p-4 md:grid-cols-[300px_minmax(0,1fr)_auto]">
           <select
             value={classId}
             onChange={(event) => setClassId(event.target.value)}
@@ -101,7 +101,7 @@ function TeacherStudents({ onOpenClass }) {
               key={student.id}
               type="button"
               onClick={() => onOpenClass(subject, section, "Students")}
-              className="group grid w-full gap-2 px-4 py-4 text-left hover:bg-amber-50 sm:px-5 md:grid-cols-[minmax(0,1fr)_170px_130px_130px_24px] md:items-center"
+              className="group grid grid-cols-1 w-full gap-2 px-4 py-4 text-left hover:bg-amber-50 sm:px-5 md:grid-cols-[minmax(0,1fr)_170px_130px_130px_24px] md:items-center"
             >
               <span className="flex min-w-0 items-center gap-3">
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">

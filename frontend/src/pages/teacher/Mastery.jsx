@@ -94,7 +94,7 @@ function TeacherMastery() {
       />
 
       <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <ContextSelect
             label="Subject"
             value={subject.id}
@@ -123,7 +123,7 @@ function TeacherMastery() {
         </div>
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {summaries.map(([value, label, Icon]) => (
           <article
             key={label}
@@ -140,7 +140,7 @@ function TeacherMastery() {
         ))}
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
           <div className="border-b border-stone-100 px-5 py-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
@@ -207,7 +207,7 @@ function TeacherMastery() {
                   </button>
                   {expandedCompetencyId === competency.id && (
                     <div className="border-t border-stone-100 bg-stone-50/60 px-5 py-4">
-                      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
                         <div>
                           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
                             Class performance

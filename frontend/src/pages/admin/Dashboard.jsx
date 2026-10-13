@@ -58,7 +58,7 @@ function AdminDashboard({ store, onNavigate }) {
         }
       />
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {stats.map(([label, value, Icon, page]) => (
           <AdminStatCard
             key={label}
@@ -70,7 +70,7 @@ function AdminDashboard({ store, onNavigate }) {
         ))}
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.8fr)]">
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.8fr)]">
         <article className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
           <header className="flex items-center justify-between gap-3 border-b border-stone-100 px-5 py-4">
             <div>

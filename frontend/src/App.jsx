@@ -755,7 +755,7 @@ function App() {
         role={userRole}
       />
       <main className="portal-main-shell min-h-screen min-w-0 bg-[#f5f0e9] pt-14 md:pt-16 lg:pl-64 lg:pt-20">
-        <div className="w-full min-w-0 px-3 py-4 sm:px-5 sm:py-5 lg:px-8 lg:py-7 2xl:px-10">
+        <div className="mx-auto w-full min-w-0 max-w-[1800px] px-3 py-4 sm:px-5 sm:py-5 lg:px-8 lg:py-7 2xl:px-10">
           {userRole === "student" && studentStore.status.error && (
             <FeedbackBanner type="error" className="mb-5">
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">

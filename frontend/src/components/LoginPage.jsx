@@ -60,7 +60,7 @@ function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
 
   return (
     <main className="login-viewport min-h-screen bg-[#f7f2eb] text-[#292524]">
-      <div className="login-screen login-layout grid min-h-screen w-full overflow-hidden bg-[#fffdf9] lg:grid-cols-[1.15fr_0.85fr]">
+      <div className="login-screen login-layout grid grid-cols-1 min-h-screen w-full overflow-hidden bg-[#fffdf9] lg:grid-cols-[1.15fr_0.85fr]">
         <section className="relative min-h-64 overflow-hidden sm:min-h-80 lg:min-h-full">
           <img
             src={loginBackground}

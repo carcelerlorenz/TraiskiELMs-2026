@@ -455,7 +455,7 @@ function MessagesPage({ role = "student", onActivity }) {
           aria-modal="true"
           aria-labelledby="create-group-title"
         >
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl">
+          <div className="w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4">
               <div>
                 <p className="text-xs font-black uppercase tracking-wider text-school-red">
@@ -546,7 +546,7 @@ function MessagesPage({ role = "student", onActivity }) {
       )}
 
       {selectedConversation && (
-      <section className="grid min-h-[calc(100dvh-9rem)] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm sm:min-h-[650px] md:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_250px]">
+      <section className="grid min-h-[calc(100dvh-9rem)] grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm sm:min-h-[650px] md:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_250px]">
         <aside
           className={`${mobileView === "chat" ? "hidden md:block" : "block"} border-stone-200 md:border-r`}
         >

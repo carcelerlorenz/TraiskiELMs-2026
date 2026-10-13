@@ -225,7 +225,7 @@ function Dashboard({
       </section>
 
       {/* Statistics */}
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((stat) => (
           <article
             key={stat.label}
@@ -248,7 +248,7 @@ function Dashboard({
       </section>
 
       {/* Courses + Right Sidebar */}
-      <section className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_320px]">
+      <section className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1fr)_320px]">
         {/* My Courses */}
         <section className="flex h-full flex-col rounded-2xl border border-stone-200 bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-stone-100 px-4 py-4 sm:px-6 sm:py-5">
@@ -342,7 +342,7 @@ function Dashboard({
 
           <div
             role="tabpanel"
-            className="grid flex-1 items-stretch gap-4 p-3 sm:grid-cols-2 sm:p-5 xl:grid-cols-3"
+            className="grid grid-cols-1 flex-1 items-stretch gap-4 p-3 sm:grid-cols-2 sm:p-5 xl:grid-cols-3"
           >
             {displayedSubjects.map((subject) => (
               <button

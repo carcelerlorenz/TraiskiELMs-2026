@@ -148,7 +148,7 @@ function HelpSupportPage({ onNavigate }) {
         </div>
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-5">
           <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
             <h2 className="text-xl font-black text-stone-900">
@@ -191,7 +191,7 @@ function HelpSupportPage({ onNavigate }) {
             </div>
           </article>
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {helpGuides.map((guide, index) => {
               const Icon = guide.icon;
               return (
