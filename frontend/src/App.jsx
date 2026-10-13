@@ -96,26 +96,28 @@ const teacherClassPages = new Set([
 const rememberKey = "traiski-remember";
 const sessionCookie = "traiski_session=1";
 
-function saveSignIn(token, user, remember) {
-  localStorage.setItem("token", token);
+// The sign-in token itself is an httpOnly cookie (see utils/api.js); the
+// browser keeps only who is signed in, to show the right portal.
+function saveSignIn(user, remember) {
+  localStorage.removeItem("token");
   localStorage.setItem("user", JSON.stringify(user));
   localStorage.setItem(rememberKey, remember ? "1" : "0");
   document.cookie = `${sessionCookie}; path=/; SameSite=Lax`;
 }
 
 function clearSavedSignIn() {
-  localStorage.removeItem("token");
+  localStorage.removeItem("token"); // left by older versions
   localStorage.removeItem("user");
   localStorage.removeItem(rememberKey);
 }
 
-// The sign-in this browser saved at login (token + user), so a refresh or a
-// new tab stays signed in. Null when there is none.
+// The sign-in this browser saved at login (who is signed in), so a refresh or
+// a new tab stays signed in. Null when there is none. The server checks the
+// cookie on the first request and signs out if it has ended.
 function readSavedSignIn() {
   try {
-    const token = localStorage.getItem("token");
     const user = JSON.parse(localStorage.getItem("user") ?? "null");
-    if (!token || !user?.role) return null;
+    if (!user?.role) return null;
     // Not remembered and the browser was closed since: sign-in has ended.
     if (localStorage.getItem(rememberKey) === "0" && !document.cookie.split("; ").includes(sessionCookie)) {
       clearSavedSignIn();
@@ -243,8 +245,8 @@ function App() {
   // signs in (possibly as someone else).
   useEffect(() => {
     const followOtherTab = (event) => {
-      if (event.key !== "token" && event.key !== null) return;
-      if (!localStorage.getItem("token")) endSession();
+      if (event.key !== "user" && event.key !== null) return;
+      if (!localStorage.getItem("user")) endSession();
       else if (event.newValue !== event.oldValue) window.location.reload();
     };
     window.addEventListener("storage", followOtherTab);
@@ -437,12 +439,14 @@ function App() {
       const response = await API.post("/auth/login", {
         username: identifier.trim(),
         password: password,
+        remember,
       });
 
-      // Backend responds with { success, message, data: { user, token } }
-      const { token, user } = response.data?.data ?? {};
+      // Backend responds with { success, message, data: { user } } and sets
+      // the sign-in cookie.
+      const { user } = response.data?.data ?? {};
 
-      if (!token || !user) {
+      if (!user) {
         return {
           ok: false,
           field: "account",
@@ -450,7 +454,7 @@ function App() {
         };
       }
 
-      saveSignIn(token, user, remember);
+      saveSignIn(user, remember);
 
       return {
         ok: true,
@@ -486,10 +490,12 @@ function App() {
   const saveRequiredPassword = async (newPassword) => {
     if (!pendingPasswordAccount) return;
     try {
-      const response = await API.post("/auth/change-password", { new_password: newPassword });
-      // Changing the password ends older sign-ins; continue with the new token.
-      const token = response.data?.data?.token;
-      if (token) localStorage.setItem("token", token);
+      // Changing the password ends older sign-ins; the server sets a new
+      // cookie for this one.
+      await API.post("/auth/change-password", {
+        new_password: newPassword,
+        remember: localStorage.getItem(rememberKey) === "1",
+      });
       const user = JSON.parse(localStorage.getItem("user") ?? "{}");
       localStorage.setItem("user", JSON.stringify({ ...user, mustChangePassword: false }));
     } catch (error) {
@@ -618,6 +624,10 @@ function App() {
   const openNotificationDestination = (notification) => {
     if (notification.category === "Announcement") return;
     if (userRole === "admin") {
+      if (notification.page && rolePages.admin.has(notification.page)) {
+        goToPage(notification.page);
+        return;
+      }
       goToPage(
         notification.category === "Assignment" ||
           notification.category === "Grade"
@@ -648,12 +658,9 @@ function App() {
   };
 
   const logOut = () => requestNavigation(() => {
-    // Ask the server to cancel this sign-in token too (best effort: the
-    // browser forgets it either way).
-    const token = localStorage.getItem("token");
-    if (token) {
-      API.post("/auth/logout", null, { headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
-    }
+    // The server cancels this sign-in and removes the cookie (best effort:
+    // the browser forgets who was signed in either way).
+    API.post("/auth/logout").catch(() => {});
     clearSavedSignIn();
     setPendingRestore(null);
     setActivePage("Dashboard");

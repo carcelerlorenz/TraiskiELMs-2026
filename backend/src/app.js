@@ -56,10 +56,15 @@ if (process.env.TRUST_PROXY) {
 
 // CORS_ORIGIN: comma-separated list of sites allowed to call the API (e.g. the
 // deployed frontend URL). Unset = any site, as before.
+// The sign-in cookie is only accepted from these sites. Without CORS_ORIGIN,
+// development allows the local Vite app; a production build served on the
+// same site as the API needs no entry.
 const allowedOrigins = process.env.CORS_ORIGIN?.split(",").map((origin) => origin.trim()).filter(Boolean);
-app.use(cors(allowedOrigins?.length ? { origin: allowedOrigins } : undefined));
+const devOrigins = ["http://localhost:5173", "http://127.0.0.1:5173"];
+const corsOrigins = allowedOrigins?.length ? allowedOrigins : process.env.NODE_ENV === "production" ? [] : devOrigins;
+app.use(cors({ origin: corsOrigins, credentials: true }));
 if (!allowedOrigins?.length && process.env.NODE_ENV === "production") {
-    console.warn("CORS_ORIGIN is not set: any website can call this API. Set it to your frontend's URL in .env.");
+    console.warn("CORS_ORIGIN is not set: only a frontend on the same site as this API can sign in. Set it to your frontend's URL in .env if it is on another site.");
 }
 
 // Usage tracking for alerts (see utils/usageMonitor.js).
@@ -86,6 +91,7 @@ app.use(limitTextFields);
 
 // Per-action limits (they need the parsed body or apply to one route only).
 app.post("/api/auth/login", loginLimit);
+app.post("/api/auth/forgot-password", supportLimit);
 app.post("/api/messages/conversations/:id/messages", messageLimit);
 app.post("/api/messages/conversations/direct", newConversationLimit);
 app.post("/api/messages/conversations/group", newConversationLimit);

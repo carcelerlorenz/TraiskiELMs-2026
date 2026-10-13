@@ -103,6 +103,8 @@ function QuizSettings({ lesson, onSave }) {
     minutes: String(lesson.timeLimitMinutes ?? 15),
     hasDeadline: Boolean(lesson.dueAt),
     dueDate: lesson.dueAt ? toDateTimeInput(lesson.dueAt) : "",
+    limited: Boolean(lesson.maxAttempts),
+    attempts: String(lesson.maxAttempts ?? 2),
   };
   const [form, setForm] = useState(initial);
   const [saving, setSaving] = useState(false);
@@ -115,10 +117,18 @@ function QuizSettings({ lesson, onSave }) {
       return setMessage({ type: "error", text: "The timer must be a whole number of minutes from 1 to 300." });
     }
     if (form.hasDeadline && !form.dueDate) return setMessage({ type: "error", text: "Choose the deadline date and time." });
+    const attempts = Number(form.attempts);
+    if (form.limited && (!Number.isInteger(attempts) || attempts < 1 || attempts > 20)) {
+      return setMessage({ type: "error", text: "Attempts must be a whole number from 1 to 20." });
+    }
     setSaving(true);
     setMessage(null);
     try {
-      await onSave(lesson.id, { minutes: form.timed ? minutes : null, dueDate: form.hasDeadline ? form.dueDate : "" });
+      await onSave(lesson.id, {
+        minutes: form.timed ? minutes : null,
+        dueDate: form.hasDeadline ? form.dueDate : "",
+        attempts: form.limited ? attempts : null,
+      });
       setMessage({ type: "success", text: "Quiz settings saved. Students see them right away." });
     } catch (error) {
       setMessage({ type: "error", text: error.message });
@@ -134,7 +144,7 @@ function QuizSettings({ lesson, onSave }) {
         <Timer className="h-4 w-4 text-school-red" />
         Quiz settings
       </h4>
-      <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div>
           <label className="flex items-center gap-2 text-sm font-semibold text-stone-700">
             <input type="checkbox" checked={form.timed} onChange={(event) => setForm((current) => ({ ...current, timed: event.target.checked }))} className="h-4 w-4 accent-school-red" />
@@ -155,12 +165,23 @@ function QuizSettings({ lesson, onSave }) {
             <input type="datetime-local" value={form.dueDate} disabled={!form.hasDeadline} onChange={(event) => setForm((current) => ({ ...current, dueDate: event.target.value }))} className={field} />
           </label>
         </div>
+        <div>
+          <label className="flex items-center gap-2 text-sm font-semibold text-stone-700">
+            <input type="checkbox" checked={form.limited} onChange={(event) => setForm((current) => ({ ...current, limited: event.target.checked }))} className="h-4 w-4 accent-school-red" />
+            Limit attempts
+          </label>
+          <label className="mt-2 block text-xs text-stone-500">
+            Times a student may take it
+            <input type="number" min="1" max="20" value={form.attempts} disabled={!form.limited} onChange={(event) => setForm((current) => ({ ...current, attempts: event.target.value }))} className={field} />
+          </label>
+        </div>
       </div>
       <p className="mt-3 text-xs text-stone-500">
         {form.timed
           ? "The timer starts when a student presses Start and keeps running if they leave the page. Their answers are submitted when time runs out."
           : "No timer: students take as long as they need."}{" "}
-        {form.hasDeadline ? "After the deadline the quiz closes." : "No deadline: students can take it any time."}
+        {form.hasDeadline ? "After the deadline the quiz closes." : "No deadline: students can take it any time."}{" "}
+        {form.limited ? `Each student may take it ${form.attempts || "?"} ${form.attempts === "1" ? "time" : "times"}; their best score counts.` : "Unlimited retakes: their best score counts."}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button type="button" onClick={save} disabled={saving || !changed} className="rounded-lg bg-school-red px-4 py-2 text-sm font-semibold text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-50">

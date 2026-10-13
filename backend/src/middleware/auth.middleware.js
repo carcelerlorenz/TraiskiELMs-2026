@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import pool from "../config/database.js";
+import { appRequestHeader, appRequestValue, requestToken } from "../utils/session.js";
 
 // Records activity for the online/away status in Messages, at most once a minute
 // per user. Never delays or fails the request.
@@ -12,13 +13,21 @@ function touchLastSeen(userId) {
 }
 
 export async function authenticateToken(req, res, next) {
-  const authHeader = req.headers.authorization;
-  const token = authHeader && authHeader.split(" ")[1];
+  const { token, fromCookie } = requestToken(req);
 
   if (!token) {
     return res.status(401).json({
       success: false,
       message: "Access token is required.",
+    });
+  }
+
+  // With the cookie, a change must come from the TraiSki app itself (see
+  // utils/session.js): this blocks forged requests from other websites.
+  if (fromCookie && !["GET", "HEAD", "OPTIONS"].includes(req.method) && req.headers[appRequestHeader] !== appRequestValue) {
+    return res.status(403).json({
+      success: false,
+      message: "This request did not come from the TraiSki app.",
     });
   }
 

@@ -65,6 +65,7 @@ const statusStyles = {
   Late: "bg-amber-100 text-stone-800",
   Graded: "bg-emerald-50 text-stone-800",
   Missing: "bg-red-50 text-school-red",
+  Excused: "bg-stone-100 text-stone-500",
 };
 
 function ClassWorkspace({
@@ -807,6 +808,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
                               {[
                                 `${item.questionCount} questions`,
                                 item.timeLimitMinutes && `${item.timeLimitMinutes} min`,
+                                item.maxAttempts && `${item.maxAttempts} ${item.maxAttempts === 1 ? "attempt" : "attempts"}`,
                                 item.dueAt && `Due ${formatSchoolDate(new Date(item.dueAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`,
                               ].filter(Boolean).join(" • ")}
                             </span>
@@ -1688,7 +1690,7 @@ function SubmissionList({
       </div>
       <div className="divide-y divide-stone-100">
         {visibleSubmissions.map((submission) => {
-          const canReview = submission.status !== "Missing";
+          const canReview = submission.status !== "Missing" && submission.status !== "Excused";
           return (
             <div key={submission.id} className="flex items-stretch">
             <button
@@ -1821,12 +1823,15 @@ function MessageStudentsDialog({ recipients, reminder, assignment, subject, sect
   );
 }
 
+// "Excused" (joined the class after the deadline) is neither submitted nor
+// missing.
 function submissionMatchesFilter(submission, filterBy) {
-  if (filterBy === "Submitted") return submission.status !== "Missing";
+  const turnedIn = submission.status !== "Missing" && submission.status !== "Excused";
+  if (filterBy === "Submitted") return turnedIn;
   if (filterBy === "Missing") return submission.status === "Missing";
   if (filterBy === "Late") return submission.isLate;
   if (filterBy === "Graded") return submission.status === "Graded";
-  return submission.status !== "Missing" && submission.status !== "Graded";
+  return turnedIn && submission.status !== "Graded";
 }
 
 function SubmissionReview({

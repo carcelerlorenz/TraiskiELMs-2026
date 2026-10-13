@@ -111,7 +111,7 @@ export async function getOverview(req, res) {
         }
 
         const [roster] = await pool.query(
-            `SELECT e.class_id, u.user_id, u.first_name, u.last_name
+            `SELECT e.class_id, e.enrolled_at, u.user_id, u.first_name, u.last_name
              FROM class_enrollments e
              JOIN users u ON u.user_id = e.student_id
              WHERE e.class_id IN (?) AND u.status = 'active'
@@ -132,7 +132,7 @@ export async function getOverview(req, res) {
         const [submissions] = assignmentIds.length
             ? await pool.query(
                 `SELECT submission_id, assignment_id, student_id, file_name, file_path,
-                        submission_text, status, score, feedback, submitted_at, checked_at
+                        submission_text, status, score, feedback, submitted_at, late, checked_at
                  FROM submissions
                  WHERE assignment_id IN (?) AND status <> 'draft'`,
                 [assignmentIds]
@@ -150,7 +150,7 @@ export async function getOverview(req, res) {
 
         const [lessons] = await pool.query(
             `SELECT l.lesson_id, l.module_id, l.position, l.title, l.kind, l.assignment_id,
-                    l.time_limit_minutes, l.due_at,
+                    l.time_limit_minutes, l.due_at, l.max_attempts,
                     COALESCE(JSON_LENGTH(l.quiz), 0) AS question_count
              FROM module_lessons l
              JOIN modules m ON m.module_id = l.module_id
@@ -532,6 +532,28 @@ export async function saveGrade(req, res) {
             return badRequest(res, `Score must be from 0 to ${assignment.max_points}.`);
         }
 
+        // Two teachers grading the same work: `based_on` is the grade time the
+        // teacher saw (null when it was ungraded). If someone graded it since,
+        // refuse instead of silently replacing their grade.
+        if (req.body.based_on !== undefined) {
+            const [[current]] = await pool.query(
+                `SELECT s.checked_at, s.score, CONCAT(u.first_name, ' ', u.last_name) AS grader
+                 FROM submissions s LEFT JOIN users u ON u.user_id = s.checked_by
+                 WHERE s.assignment_id = ? AND s.student_id = ?`,
+                [assignment.assignment_id, studentId]
+            );
+            const seen = req.body.based_on ? new Date(req.body.based_on).getTime() : null;
+            const now = current?.checked_at ? new Date(current.checked_at).getTime() : null;
+            if (now !== null && (seen === null || Math.abs(now - seen) > 1000)) {
+                const when = new Date(current.checked_at).toLocaleString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+                return res.status(409).json({
+                    success: false,
+                    code: "GRADE_CHANGED",
+                    message: `${current.grader ?? "Another teacher"} graded this on ${when} (score ${Number(current.score)}) while you had it open. The page now shows their grade; save again if you still want to change it.`
+                });
+            }
+        }
+
         // Leaving out `feedback` (e.g. a score edited in the gradebook) keeps the existing feedback.
         const feedbackGiven = req.body.feedback !== undefined;
 
@@ -758,7 +780,7 @@ export async function archiveModule(req, res) {
 export async function getLesson(req, res) {
     try {
         const [[lesson]] = await pool.query(
-            `SELECT l.lesson_id, l.module_id, l.title, l.kind, l.body, l.quiz, l.answer_key, l.time_limit_minutes, l.due_at, m.class_id,
+            `SELECT l.lesson_id, l.module_id, l.title, l.kind, l.body, l.quiz, l.answer_key, l.time_limit_minutes, l.due_at, l.max_attempts, m.class_id,
                     a.assignment_id, a.title AS assignment_title, a.due_date, a.max_points, a.status AS assignment_status,
                     a.assigned_at
              FROM module_lessons l
@@ -804,6 +826,7 @@ export async function getLesson(req, res) {
                 answer_key: Array.isArray(lesson.answer_key) ? lesson.answer_key : [],
                 time_limit_minutes: lesson.time_limit_minutes ?? null,
                 due_at: lesson.due_at ?? null,
+                max_attempts: lesson.max_attempts ?? null,
                 stats: {
                     students: Number(stats.students),
                     completed: Number(stats.completed),
@@ -867,8 +890,9 @@ export async function removeModuleHandout(req, res) {
 }
 
 
-// QUIZ SETTINGS for a knowledge check: body { time_limit_minutes, due_at },
-// each null for none. The timer runs from when a student starts an attempt.
+// QUIZ SETTINGS for a knowledge check: body { time_limit_minutes, due_at,
+// max_attempts }, each null for none. The timer runs from when a student
+// starts an attempt; max_attempts is how many times a student may take it.
 export async function saveQuizSettings(req, res) {
     try {
         const [[lesson]] = await pool.query(
@@ -890,15 +914,21 @@ export async function saveQuizSettings(req, res) {
         }
         const dueAt = req.body.due_at ? new Date(req.body.due_at) : null;
         if (req.body.due_at && Number.isNaN(dueAt.getTime())) return badRequest(res, "Choose a valid deadline.");
+        const attempts = req.body.max_attempts === null || req.body.max_attempts === undefined
+            ? null
+            : Number(req.body.max_attempts);
+        if (attempts !== null && (!Number.isInteger(attempts) || attempts < 1 || attempts > 20)) {
+            return badRequest(res, "Attempts must be a whole number from 1 to 20.");
+        }
 
         await pool.query(
-            "UPDATE module_lessons SET time_limit_minutes = ?, due_at = ? WHERE lesson_id = ?",
-            [minutes, dueAt, lesson.lesson_id]
+            "UPDATE module_lessons SET time_limit_minutes = ?, due_at = ?, max_attempts = ? WHERE lesson_id = ?",
+            [minutes, dueAt, attempts, lesson.lesson_id]
         );
         await logActivity(
             req,
             "Quiz settings updated",
-            `${lesson.title} • ${minutes ? `${minutes} min timer` : "no timer"} • ${dueAt ? "deadline set" : "no deadline"}`,
+            `${lesson.title} • ${minutes ? `${minutes} min timer` : "no timer"} • ${dueAt ? "deadline set" : "no deadline"} • ${attempts ? `${attempts} attempts` : "unlimited attempts"}`,
             "Content"
         );
         res.status(200).json({ success: true, message: "Quiz settings saved." });
