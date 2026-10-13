@@ -5,6 +5,9 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { recordFailedLogin } from "../utils/usageMonitor.js";
 
+// A real bcrypt hash of a random value, compared when the username does not exist.
+const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
+
 // A sign-in token valid for one day. Its id (jti) lets sign-out cancel it.
 export function issueToken(user) {
     return jwt.sign(
@@ -51,8 +54,11 @@ export async function login(req, res) {
             [rawLogin, rawLogin]
         );
 
-        // User does not exist
+        // User does not exist. Still check a password against a hash, so an
+        // unknown username takes as long as a wrong password (the response
+        // time does not reveal which usernames exist).
         if (users.length === 0) {
+            await bcrypt.compare(rawPassword, unknownUserHash).catch(() => false);
             recordFailedLogin();
             return res.status(401).json({
                 success: false,
@@ -253,10 +259,11 @@ export async function updateMe(req, res) {
     try {
         const { contact_number, office_hours, bio, avatar } = req.body;
 
-        if (avatar && (typeof avatar !== "string" || !avatar.startsWith("data:image/") || avatar.length > maxAvatarLength)) {
+        // Photos only: no SVG, which can carry scripts.
+        if (avatar && (typeof avatar !== "string" || !/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(avatar) || avatar.length > maxAvatarLength)) {
             return res.status(400).json({
                 success: false,
-                message: "Profile photo must be an image smaller than 2 MB."
+                message: "Profile photo must be a PNG, JPG, GIF or WebP image smaller than 2 MB."
             });
         }
 

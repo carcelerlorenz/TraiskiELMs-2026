@@ -136,7 +136,7 @@ function StudentProfile({ onNavigate }) {
         <div className="h-1.5 bg-school-gold" />
       </section>
 
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5">
           <article className="rounded-2xl border border-stone-200 bg-white shadow-sm">
             <div className="border-b border-stone-100 px-5 py-4 sm:px-6">
@@ -147,7 +147,7 @@ function StudentProfile({ onNavigate }) {
                 Student Information
               </h2>
             </div>
-            <dl className="grid gap-px bg-stone-100 sm:grid-cols-2">
+            <dl className="grid grid-cols-1 gap-px bg-stone-100 sm:grid-cols-2">
               {studentDetails.map(([label, value, Icon]) => (
                 <div
                   key={label}
@@ -183,7 +183,7 @@ function StudentProfile({ onNavigate }) {
                 {enrolledSubjects.length}
               </span>
             </div>
-            <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5">
+            <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 sm:p-5">
               {enrolledSubjects.map((subject) => (
                 <button
                   key={subject.code}
@@ -324,7 +324,7 @@ function StudentProfile({ onNavigate }) {
               <input
                 ref={photoInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/png,image/jpeg,image/gif,image/webp"
                 onChange={handlePhoto}
                 className="hidden"
               />
