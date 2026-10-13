@@ -12,6 +12,10 @@ import useCurrentTime from "../../hooks/useCurrentTime";
 import { formatRelativeTime } from "../../utils/dateTime";
 import { EmptyState } from "../../components/UIFeedback";
 
+// Filter order for the kinds of notification the server sends; any other
+// kind is listed after these.
+const categoryOrder = ["Assignment", "Grade", "Course", "Announcement", "Community"];
+
 const categoryIcons = {
   Assignment: ClipboardList,
   Course: Bell,
@@ -27,14 +31,23 @@ function NotificationsPage({
 }) {
   const [filter, setFilter] = useState("All");
   const currentTime = useCurrentTime();
+  // Only the kinds this user actually has (students, teachers and admins get
+  // different ones).
+  const filters = useMemo(() => {
+    const present = [...new Set(notifications.map((item) => item.category).filter(Boolean))];
+    const rank = (category) => (categoryOrder.includes(category) ? categoryOrder.indexOf(category) : categoryOrder.length);
+    return ["All", "Unread", ...present.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))];
+  }, [notifications]);
+  // A filter whose notifications were all deleted falls back to All.
+  const activeFilter = filters.includes(filter) ? filter : "All";
   const visible = useMemo(
     () =>
       notifications.filter(
         (item) =>
-          filter === "All" ||
-          (filter === "Unread" ? item.unread : item.category === filter),
+          activeFilter === "All" ||
+          (activeFilter === "Unread" ? item.unread : item.category === activeFilter),
       ),
-    [filter, notifications],
+    [activeFilter, notifications],
   );
   const unread = notifications.filter((item) => item.unread).length;
   const openNotification = (notification) => {
@@ -74,19 +87,12 @@ function NotificationsPage({
       <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
         <div className="flex flex-col justify-between gap-3 border-b border-stone-100 px-3 py-4 sm:flex-row sm:items-center sm:px-5">
           <div className="flex flex-wrap gap-2">
-            {[
-              "All",
-              "Unread",
-              "Assignment",
-              "Grade",
-              "Announcement",
-              "Community",
-            ].map((item) => (
+            {filters.map((item) => (
               <button
                 key={item}
                 type="button"
                 onClick={() => setFilter(item)}
-                className={`rounded-lg px-3 py-2 text-xs font-black ${filter === item ? "bg-school-red text-white" : "bg-stone-100 text-stone-600 hover:bg-amber-50"}`}
+                className={`rounded-lg px-3 py-2 text-xs font-black ${activeFilter === item ? "bg-school-red text-white" : "bg-stone-100 text-stone-600 hover:bg-amber-50"}`}
               >
                 {item}
               </button>

@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   GraduationCap,
+  Lock,
   Megaphone,
   Play,
   Save,
@@ -295,7 +296,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
         </FeedbackBanner>
       )}
 
-      <section className="grid gap-5 2xl:grid-cols-[190px_minmax(0,1fr)_290px]">
+      <section className="grid grid-cols-1 gap-5 2xl:grid-cols-[190px_minmax(0,1fr)_290px]">
         <nav className="flex h-fit gap-1 overflow-x-auto rounded-2xl border border-stone-200 bg-white p-2 shadow-sm 2xl:block">
           {courseTabs.map(([label, Icon]) => (
             <button
@@ -507,7 +508,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                   <ArrowLeft className="h-4 w-4" /> Back to assignments
                 </button>
 
-                <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_250px]">
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_250px]">
                   <section className="rounded-xl border border-stone-200 p-5">
                     <h3 className="text-xl font-semibold text-stone-900">
                       {selectedAssignment.title}
@@ -525,7 +526,17 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       </div>
                     )}
 
-                    {selectedAssignment.score === null && !preparingAnswer && (
+                    {selectedAssignment.closed && selectedAssignment.score === null && (
+                      <div className="mt-6 flex items-start gap-3 rounded-xl border border-stone-200 bg-stone-50 p-4 text-sm text-stone-600">
+                        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-stone-500" />
+                        <span>The deadline has passed, and your teacher is not accepting late work for this assignment.{alreadySubmitted ? " Your submission was received and is waiting to be graded." : ""}</span>
+                      </div>
+                    )}
+                    {!selectedAssignment.closed && selectedAssignment.status === "Missing" && selectedAssignment.allowLate && (
+                      <p className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-stone-600">The deadline has passed, but your teacher accepts late work. It will be marked late.</p>
+                    )}
+
+                    {selectedAssignment.score === null && !preparingAnswer && !selectedAssignment.closed && (
                       <button
                         type="button"
                         onClick={() => setPreparingAnswer(true)}
@@ -535,7 +546,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       </button>
                     )}
 
-                    {selectedAssignment.score === null && preparingAnswer && (
+                    {selectedAssignment.score === null && preparingAnswer && !selectedAssignment.closed && (
                       <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
                         <h4 className="font-semibold text-stone-900">
                           Your answer
@@ -728,7 +739,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       key={assignment.id}
                       type="button"
                       onClick={() => openAssignment(assignment)}
-                      className="grid w-full gap-3 px-5 py-4 text-left hover:bg-amber-50/60 sm:grid-cols-[minmax(0,1fr)_110px_110px_90px] sm:items-center"
+                      className="grid grid-cols-1 w-full gap-3 px-5 py-4 text-left hover:bg-amber-50/60 sm:grid-cols-[minmax(0,1fr)_110px_110px_90px] sm:items-center"
                     >
                       <span className="flex min-w-0 items-center gap-3">
                         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-red-50 text-school-red">
@@ -761,7 +772,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
             ))}
 
           {activeTab === "Classmates" && (
-            <div className="grid gap-3 p-5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2">
               {!classmates.length && <p className="text-sm text-stone-500">No classmates are listed for this class yet.</p>}
               {classmates.map((classmate) => (
                 <div

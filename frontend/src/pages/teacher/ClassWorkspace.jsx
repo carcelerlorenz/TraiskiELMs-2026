@@ -14,6 +14,7 @@ import {
   EyeOff,
   FileText,
   Megaphone,
+  MessageCircle,
   Pencil,
   Plus,
   RotateCcw,
@@ -25,8 +26,9 @@ import {
   UsersRound,
 } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
-import { gradingPeriods, toDateTimeInput } from "../../utils/teacherApi";
-import { downloadSubmissionFile, maxUploadBytes, openModuleHandout } from "../../utils/sharedApi";
+import { gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
+import { formatSchoolDate } from "../../utils/dateTime";
+import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHandout } from "../../utils/sharedApi";
 import { lessonIcons } from "../student/lessonIcons";
 import TeacherLessonView from "./TeacherLessonView";
 import {
@@ -330,7 +332,7 @@ function OverviewPanel({
         title="Class Overview"
         description="A quick view of your class activity and learning materials."
       />
-      <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
         {overviewCards.map(([value, label, Icon, tab, background]) => (
           <button
             key={label}
@@ -354,7 +356,7 @@ function OverviewPanel({
         ))}
       </div>
 
-      <div className="grid gap-5 border-t border-stone-100 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-5 border-t border-stone-100 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <article className="rounded-xl border border-stone-200 bg-white">
           <div className="flex items-center justify-between border-b border-stone-100 px-4 py-3">
             <div>
@@ -404,7 +406,7 @@ function OverviewPanel({
           </div>
         </article>
 
-        <aside className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+        <aside className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1">
           <button
             type="button"
             onClick={() => onOpenTab("Modules")}
@@ -667,6 +669,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
           onOpenLesson={setOpenLessonId}
           onOpenAssignment={onOpenAssignment}
           onGiveAssignment={setGivingAssignment}
+          onSaveQuizSettings={actions.saveQuizSettings}
         />
         {assignmentDialogs}
       </div>
@@ -799,7 +802,15 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
                         <button type="button" onClick={() => setOpenLessonId(item.id)} className="group flex min-w-0 flex-1 items-center gap-3 text-left">
                           <LessonIcon className="h-4 w-4 shrink-0 text-school-red" />
                           <span className="min-w-0 flex-1 text-sm font-bold text-stone-700 group-hover:text-school-red group-hover:underline">{item.title}</span>
-                          {item.kind === "quiz" && item.questionCount > 0 && <span className="shrink-0 text-xs text-stone-500">{item.questionCount} questions</span>}
+                          {item.kind === "quiz" && item.questionCount > 0 && (
+                            <span className="shrink-0 text-xs text-stone-500">
+                              {[
+                                `${item.questionCount} questions`,
+                                item.timeLimitMinutes && `${item.timeLimitMinutes} min`,
+                                item.dueAt && `Due ${formatSchoolDate(new Date(item.dueAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`,
+                              ].filter(Boolean).join(" • ")}
+                            </span>
+                          )}
                         </button>
                         {item.assignment && !item.assignment.given && (
                           <span className="flex shrink-0 items-center gap-2">
@@ -1018,7 +1029,7 @@ function AnnouncementsPanel({ announcements, subject, section, subjects, actions
       />
       {notice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner></div>}
       {errorNotice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner></div>}
-      <div className="grid gap-5 p-4 sm:p-5 lg:grid-cols-[360px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 p-4 sm:p-5 lg:grid-cols-[360px_minmax(0,1fr)]">
         <form
           onSubmit={postAnnouncement}
           className="h-fit rounded-xl border border-amber-200 bg-amber-50 p-4"
@@ -1279,6 +1290,7 @@ function AssignmentList({ assignments, premade, subject, section, classOptions, 
                   <Clock3 className="h-3.5 w-3.5" />
                   Due: {assignment.due}
                   {assignment.moduleId && moduleLabel(assignment.moduleId) && ` • ${moduleLabel(assignment.moduleId)}`}
+                  {!assignment.allowLate && " • No late work"}
                 </span>
               </span>
             </span>
@@ -1410,6 +1422,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     maxPoints: String(assignment.maxPoints ?? 100),
     gradingPeriod: assignment.gradingPeriod ?? gradingPeriods[0],
     competency: assignment.competency ?? "",
+    allowLate: assignment.allowLate ?? true,
   });
   const [baseline] = useState(() => JSON.stringify(form));
   const [saving, setSaving] = useState(false);
@@ -1454,7 +1467,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
       onClose={onClose}
       footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : saveLabel}</button></>}
     >
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {isNew && !initialModuleId && (
           <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
             Class
@@ -1499,6 +1512,9 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
         {needsDue && (
           <label className="text-sm font-semibold text-stone-700">Due date and time<input type="datetime-local" value={form.dueDate} onChange={update("dueDate")} className={adminFieldClass} /></label>
         )}
+        {needsDue && (
+          <LateWorkOption checked={form.allowLate} onChange={(allowLate) => setForm((current) => ({ ...current, allowLate }))} />
+        )}
         <label className="text-sm font-semibold text-stone-700">Points<input type="number" min="1" max="1000" value={form.maxPoints} onChange={update("maxPoints")} className={adminFieldClass} /></label>
         <label className="text-sm font-semibold text-stone-700">
           Grading period
@@ -1515,11 +1531,28 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
   );
 }
 
+// Whether students may still submit after the deadline (their work is marked
+// late), or the assignment closes at the deadline.
+function LateWorkOption({ checked, onChange }) {
+  return (
+    <label className="flex items-start gap-3 rounded-xl border border-stone-200 px-3 py-2.5 text-sm text-stone-700 sm:col-span-2">
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} className="mt-0.5 h-4 w-4 accent-school-red" />
+      <span>
+        <b className="block font-semibold">Accept late submissions</b>
+        <span className="text-xs text-stone-500">
+          {checked ? "Students can still submit after the deadline; their work is marked late." : "The assignment closes at the deadline. Students cannot submit after it."}
+        </span>
+      </span>
+    </label>
+  );
+}
+
 // Gives a pre-made assignment to the class: the teacher sets the deadline
 // (date and time) and can change the points.
 function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive }) {
   const [dueDate, setDueDate] = useState(defaultDueDate);
   const [maxPoints, setMaxPoints] = useState(String(assignment.maxPoints ?? 100));
+  const [allowLate, setAllowLate] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -1531,7 +1564,7 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
     setSaving(true);
     setError("");
     try {
-      await onGive({ dueDate, maxPoints: points });
+      await onGive({ dueDate, maxPoints: points, allowLate });
     } catch (giveError) {
       setError(giveError.message);
       setSaving(false);
@@ -1551,7 +1584,7 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
           <p className="mt-1 font-semibold text-stone-900">{assignment.title}</p>
           {assignment.description && <p className="mt-1 text-sm text-stone-600">{assignment.description}</p>}
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label className="text-sm font-semibold text-stone-700">
             Deadline (date and time)
             <input type="datetime-local" value={dueDate} min={toDateTimeInput(new Date())} onChange={(event) => setDueDate(event.target.value)} className={adminFieldClass} />
@@ -1560,6 +1593,7 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
             Points
             <input type="number" min="1" max="1000" value={maxPoints} onChange={(event) => setMaxPoints(event.target.value)} className={adminFieldClass} />
           </label>
+          <LateWorkOption checked={allowLate} onChange={setAllowLate} />
         </div>
         <p className="text-sm text-stone-500">
           The {section.students} students in {section.name} will see it right away and get a notification. Its activity page appears in the module, and the grading table on that page matches the points.
@@ -1579,6 +1613,9 @@ function SubmissionList({
   onFilterChange,
   onSelect,
 }) {
+  const [messaging, setMessaging] = useState(null);
+  const [notice, setNotice] = useState("");
+  const missingStudents = assignment.submissions.filter((submission) => submission.status === "Missing");
   const summary = [
     ["Submitted", assignment.submitted, "bg-stone-100 text-stone-900"],
     ["Missing", assignment.missing, "bg-red-50 text-school-red"],
@@ -1607,9 +1644,20 @@ function SubmissionList({
           {assignment.title}
         </h2>
         <p className="mt-1 text-sm text-stone-500">
-          {subject.name} / {section.name}
+          {subject.name} / {section.name} • Due {assignment.due}{assignment.allowLate ? "" : " • No late work"}
         </p>
+        {missingStudents.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setMessaging({ recipients: missingStudents, reminder: true })}
+            className="mt-3 flex items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm font-semibold text-school-red hover:bg-amber-50"
+          >
+            <MessageCircle className="h-4 w-4" />
+            Remind students who have not submitted ({missingStudents.length})
+          </button>
+        )}
       </div>
+      {notice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner></div>}
 
       <div className="grid grid-cols-2 gap-3 border-b border-stone-100 p-4 sm:grid-cols-5 sm:p-5">
         {summary.map(([label, value, style]) => (
@@ -1629,23 +1677,25 @@ function SubmissionList({
         ))}
       </div>
 
-      <div className="hidden grid-cols-[minmax(0,1fr)_140px_200px_130px_24px] border-b border-stone-100 bg-stone-50 px-5 py-3 text-sm font-semibold uppercase tracking-wider text-stone-400 xl:grid">
-        <span>Student</span>
-        <span>Status</span>
-        <span>Submitted</span>
-        <span className="text-right">Grade</span>
-        <span />
+      <div className="hidden border-b border-stone-100 bg-stone-50 pr-14 text-sm font-semibold uppercase tracking-wider text-stone-400 xl:flex">
+        <div className="grid flex-1 grid-cols-[minmax(0,1fr)_140px_200px_130px_24px] px-5 py-3">
+          <span>Student</span>
+          <span>Status</span>
+          <span>Submitted</span>
+          <span className="text-right">Grade</span>
+          <span />
+        </div>
       </div>
       <div className="divide-y divide-stone-100">
         {visibleSubmissions.map((submission) => {
           const canReview = submission.status !== "Missing";
           return (
+            <div key={submission.id} className="flex items-stretch">
             <button
-              key={submission.id}
               type="button"
               onClick={() => canReview && onSelect(submission.id)}
               disabled={!canReview}
-              className={`group grid w-full gap-2 px-4 py-4 text-left sm:px-5 xl:grid-cols-[minmax(0,1fr)_140px_200px_130px_24px] xl:items-center ${
+              className={`group grid min-w-0 flex-1 grid-cols-1 gap-2 px-4 py-4 text-left sm:px-5 xl:grid-cols-[minmax(0,1fr)_140px_200px_130px_24px] xl:items-center ${
                 canReview
                   ? "hover:bg-amber-50"
                   : "cursor-not-allowed bg-stone-50/60"
@@ -1689,10 +1739,85 @@ function SubmissionList({
                 <span />
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => setMessaging({ recipients: [submission], reminder: submission.status === "Missing" })}
+              aria-label={`Message ${submission.name}`}
+              title={`Message ${submission.name}`}
+              className="grid w-14 shrink-0 place-items-center text-stone-400 hover:bg-amber-50 hover:text-school-red"
+            >
+              <MessageCircle className="h-5 w-5" />
+            </button>
+            </div>
           );
         })}
       </div>
+      {messaging && (
+        <MessageStudentsDialog
+          recipients={messaging.recipients}
+          reminder={messaging.reminder}
+          assignment={assignment}
+          subject={subject}
+          section={section}
+          onClose={() => setMessaging(null)}
+          onSent={(names) => {
+            setNotice(`Message sent to ${names}. Replies arrive in Messages.`);
+            setMessaging(null);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+// Sends the same message to each student as a direct message (the teacher's
+// existing chat with them, or a new one), in one request to the server. Used
+// to remind students who have not submitted, or to talk to one student about
+// their work.
+function MessageStudentsDialog({ recipients, reminder, assignment, subject, section, onClose, onSent }) {
+  const [text, setText] = useState(() =>
+    reminder
+      ? `Reminder: "${assignment.title}" (${subject.name}) is due ${assignment.due}. Please submit it in the Assignments tab.`
+      : `About your work on "${assignment.title}" (${subject.name}): `,
+  );
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const names = recipients.length === 1 ? recipients[0].name : `${recipients.length} students`;
+
+  const send = async () => {
+    if (!text.trim()) return setError("Write a message first.");
+    setSending(true);
+    setError("");
+    try {
+      const { sent, skipped } = await teacherRequests.messageStudents(assignment.id, recipients.map((student) => student.id), text.trim());
+      onSent(skipped ? `${sent} ${sent === 1 ? "student" : "students"} (${skipped} blocked the chat and did not get it)` : names);
+    } catch (sendError) {
+      setError(apiErrorMessage(sendError, "The message could not be sent."));
+      setSending(false);
+    }
+  };
+
+  return (
+    <AdminModal
+      eyebrow={`${subject.name} / ${section.name}`}
+      title={reminder && recipients.length > 1 ? "Remind students" : `Message ${names}`}
+      onClose={onClose}
+      footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={send} disabled={sending} className={adminPrimaryButton}>{sending ? "Sending..." : `Send to ${names}`}</button></>}
+    >
+      <div className="space-y-3">
+        {recipients.length > 1 && (
+          <p className="text-sm text-stone-600">
+            To: {recipients.map((student) => student.name).join(", ")}
+          </p>
+        )}
+        <label className="block text-sm font-semibold text-stone-700">
+          Message
+          <textarea rows="5" value={text} onChange={(event) => setText(event.target.value)} maxLength={2000} className={`${adminFieldClass} resize-none`} />
+        </label>
+        <p className="text-xs text-stone-500">Each student gets it as a direct message in Messages{recipients.length > 1 ? "; they do not see who else received it" : ""}.</p>
+        {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
+      </div>
+    </AdminModal>
   );
 }
 
@@ -1720,6 +1845,8 @@ function SubmissionReview({
   const [saveError, setSaveError] = useState("");
   const [confirmingGrade, setConfirmingGrade] = useState(false);
   const [confirmingBack, setConfirmingBack] = useState(false);
+  const [messaging, setMessaging] = useState(false);
+  const [messageNotice, setMessageNotice] = useState("");
   const hasUnsavedGrade =
     score !== (submission.grade?.toString() ?? "") ||
     feedback !== (submission.feedback ?? "");
@@ -1786,7 +1913,7 @@ function SubmissionReview({
         </p>
       </div>
 
-      <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <article className="space-y-5 rounded-xl border border-stone-200 bg-white p-5">
           <div className="flex items-center gap-3">
             <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
@@ -1800,9 +1927,32 @@ function SubmissionReview({
                 {submission.name}
               </h3>
             </div>
+            <button
+              type="button"
+              onClick={() => setMessaging(true)}
+              className="ml-auto flex shrink-0 items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm font-semibold text-school-red hover:bg-amber-50"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Message
+            </button>
           </div>
+          {messageNotice && <FeedbackBanner onDismiss={() => setMessageNotice("")}>{messageNotice}</FeedbackBanner>}
+          {messaging && (
+            <MessageStudentsDialog
+              recipients={[submission]}
+              reminder={false}
+              assignment={assignment}
+              subject={subject}
+              section={section}
+              onClose={() => setMessaging(false)}
+              onSent={(names) => {
+                setMessageNotice(`Message sent to ${names}. Replies arrive in Messages.`);
+                setMessaging(false);
+              }}
+            />
+          )}
 
-          <dl className="grid gap-3 rounded-xl bg-stone-50 p-4 sm:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-3 rounded-xl bg-stone-50 p-4 sm:grid-cols-3">
             <SubmissionDetail label="Status">
               <span
                 className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[submission.status]}`}

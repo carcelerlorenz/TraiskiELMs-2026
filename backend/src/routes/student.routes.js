@@ -6,6 +6,7 @@ import {
     getLesson,
     getOverview,
     saveSubmission,
+    startQuiz,
     submitQuiz
 } from "../controllers/student.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
@@ -20,6 +21,7 @@ router.get("/submissions/:id/file", authenticateToken, downloadSubmissionFile);
 router.get("/modules/:id/handout", authenticateToken, downloadModuleHandout);
 router.get("/lessons/:id", authenticateToken, requireRole("student"), getLesson);
 router.post("/lessons/:id/complete", authenticateToken, requireRole("student"), completeLesson);
+router.post("/lessons/:id/quiz/start", authenticateToken, requireRole("student"), startQuiz);
 router.post("/lessons/:id/quiz", authenticateToken, requireRole("student"), submitQuiz);
 
 export default router;
