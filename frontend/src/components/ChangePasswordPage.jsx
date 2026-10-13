@@ -92,7 +92,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
 
   return (
     <main className="login-viewport min-h-screen bg-[#f7f2eb] text-[#292524]">
-      <div className="login-screen login-layout grid min-h-screen w-full overflow-hidden bg-[#fffdf9] lg:grid-cols-[1.05fr_0.95fr]">
+      <div className="login-screen login-layout grid grid-cols-1 min-h-screen w-full overflow-hidden bg-[#fffdf9] lg:grid-cols-[1.05fr_0.95fr]">
         <section className="relative hidden min-h-full overflow-hidden lg:block">
           <img
             src={loginBackground}
@@ -190,7 +190,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                     invalid={submitted && !meetsRequirements}
                   />
 
-                  <div className="grid gap-2 rounded-xl bg-[#f5f0e9] p-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2 rounded-xl bg-[#f5f0e9] p-4 sm:grid-cols-2">
                     {ruleResults.map(([label, passed]) => (
                       <p
                         key={label}

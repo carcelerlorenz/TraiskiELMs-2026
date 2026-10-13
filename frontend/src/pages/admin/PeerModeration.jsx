@@ -84,7 +84,7 @@ function BlockedWords({ store, onNotice, onError }) {
           {showList ? "Hide list" : "Show list"}
         </button>
       </div>
-      <form onSubmit={add} className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto] sm:items-end">
+      <form onSubmit={add} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto] sm:items-end">
         <label className="text-sm font-semibold text-stone-700">
           Word or phrase
           <input value={word} onChange={(event) => setWord(event.target.value)} maxLength={100} placeholder="e.g. tangina*" className={adminFieldClass} />
@@ -222,7 +222,7 @@ function PeerModeration({ store }) {
       {notice && <FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner>}
       {errorNotice && <FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner>}
 
-      <section className="grid gap-4 sm:grid-cols-3">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <AdminStatCard
           label="Discussions"
           value={store.peerPosts.length}

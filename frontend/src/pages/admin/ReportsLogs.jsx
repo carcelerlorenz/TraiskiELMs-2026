@@ -41,13 +41,13 @@ function ReportsLogs({ store }) {
   return (
     <div className="space-y-5">
       <AdminPageHeader eyebrow="Portal analytics" title="Reports and Activity Logs" description="Review basic enrollment, usage, class, and assignment indicators together with an auditable history of admin actions." />
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <AdminStatCard label="Total enrollment" value={students} icon={UsersRound} />
         <AdminStatCard label="Active users" value={activeUsers} icon={Activity} note={`${store.users.length - activeUsers} inactive accounts`} />
         <AdminStatCard label="Class count" value={store.classes.length} icon={School} />
         <AdminStatCard label="Assignment progress" value={`${assignmentProgress}%`} icon={BarChart3} />
       </section>
-      <section className="grid gap-5 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
         <article className="rounded-2xl border border-stone-200 bg-white shadow-sm">
           <header className="border-b border-stone-100 px-5 py-4"><p className="text-xs font-semibold uppercase tracking-wider text-school-red">Academic report</p><h2 className="mt-1 text-xl font-semibold text-stone-900">Progress by subject</h2></header>
           <div className="space-y-4 p-5">

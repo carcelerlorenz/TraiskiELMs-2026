@@ -122,7 +122,7 @@ function TeacherCalendar({ onOpenClass }) {
         title="Calendar"
         description="View teaching sessions and assignment deadlines, then jump directly to the selected class workspace."
       />
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <article className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-6">
           <div className="flex items-center justify-between">
             <button

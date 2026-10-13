@@ -240,20 +240,20 @@ function UserManagement({ store }) {
           </select>
         </AdminToolbar>
 
-        <div className="hidden grid-cols-[minmax(210px,1.2fr)_120px_minmax(180px,1fr)_110px_230px] bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400 lg:grid">
+        <div className="hidden grid-cols-[minmax(210px,1.2fr)_120px_minmax(180px,1fr)_110px_230px] bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400 xl:grid">
           <span>User</span><span>Role</span><span>Class / Assignment</span><span>Status</span><span className="text-right">Actions</span>
         </div>
         <div className="divide-y divide-stone-100">
           {visibleUsers.map((user) => (
-            <article key={user.id} className="grid gap-3 px-4 py-4 sm:px-5 lg:grid-cols-[minmax(210px,1.2fr)_120px_minmax(180px,1fr)_110px_230px] lg:items-center">
+            <article key={user.id} className="grid grid-cols-1 gap-3 px-4 py-4 sm:px-5 xl:grid-cols-[minmax(210px,1.2fr)_120px_minmax(180px,1fr)_110px_230px] xl:items-center">
               <div className="flex min-w-0 items-center gap-3">
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-semibold text-white">{user.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</span>
                 <span className="min-w-0"><b className="block truncate text-sm font-semibold text-stone-800">{user.name}</b><span className="block truncate text-xs text-stone-500">{user.username || user.id} • {user.email}</span></span>
               </div>
-              <div><span className="mr-2 text-xs font-semibold text-stone-400 lg:hidden">Role</span><AdminStatusBadge value={user.role} /></div>
+              <div><span className="mr-2 text-xs font-semibold text-stone-400 xl:hidden">Role</span><AdminStatusBadge value={user.role} /></div>
               <div className="text-sm text-stone-600"><span className="font-semibold text-stone-800">{user.className}</span><span className="block text-xs text-stone-400">{user.assignment}</span></div>
               <AdminStatusBadge value={user.status} />
-              <div className="flex flex-wrap justify-start gap-1.5 lg:justify-end">
+              <div className="flex flex-wrap justify-start gap-1.5 xl:justify-end">
                 <button type="button" onClick={() => setViewing(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`View ${user.name}`}><Eye className="h-4 w-4" /></button>
                 <button type="button" onClick={() => openEditor(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`Edit ${user.name}`}><Pencil className="h-4 w-4" /></button>
                 <button type="button" onClick={() => openPasswordReset(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`Reset password for ${user.name}`}><KeyRound className="h-4 w-4" /></button>
@@ -267,7 +267,7 @@ function UserManagement({ store }) {
 
       {editing && (
         <AdminModal eyebrow={editing.id ? "Edit account" : "New account"} title={editing.id ? editing.name : "Add student or teacher"} onClose={() => setEditing(null)} footer={<><button type="button" onClick={() => setEditing(null)} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={save} disabled={saving || !editing.name.trim() || !editing.email.trim()} className={adminPrimaryButton}>{saving ? "Saving..." : "Save account"}</button></>}>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Full name<input value={editing.name} onChange={(event) => setEditing((current) => ({ ...current, name: event.target.value }))} className={adminFieldClass} /></label>
             <label className="text-sm font-semibold text-stone-700 sm:col-span-2">School email<input type="email" value={editing.email} onChange={(event) => setEditing((current) => ({ ...current, email: event.target.value }))} className={adminFieldClass} /></label>
             <label className="text-sm font-semibold text-stone-700">Username<input value={editing.username ?? ""} onChange={(event) => setEditing((current) => ({ ...current, username: event.target.value }))} className={adminFieldClass} placeholder="Used to sign in" autoComplete="off" /></label>
@@ -287,7 +287,7 @@ function UserManagement({ store }) {
       {viewing && (
         <AdminModal eyebrow="Account profile" title={viewing.name} onClose={() => setViewing(null)} footer={<><button type="button" onClick={() => openPasswordReset(viewing)} className={adminSecondaryButton}><span className="flex items-center gap-2"><KeyRound className="h-4 w-4" />Reset password</span></button><button type="button" onClick={() => { openEditor(viewing); setViewing(null); }} className={adminPrimaryButton}>Edit account</button></>}>
           <div className="flex items-center gap-4 rounded-2xl bg-stone-50 p-4"><span className="grid h-16 w-16 place-items-center rounded-full bg-school-red text-lg font-semibold text-white">{viewing.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</span><div><p className="text-lg font-semibold text-stone-900">{viewing.name}</p><p className="text-sm text-stone-500">{viewing.email}</p><div className="mt-2 flex gap-2"><AdminStatusBadge value={viewing.role} /><AdminStatusBadge value={viewing.status} /></div></div></div>
-          <dl className="mt-5 grid gap-4 sm:grid-cols-2">{[["User ID", viewing.id], ["Username", viewing.username || "Not set"], ...(viewing.role === "Teacher"
+          <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">{[["User ID", viewing.id], ["Username", viewing.username || "Not set"], ...(viewing.role === "Teacher"
             ? [["Classes", viewing.className], ["Subjects", viewing.assignment]]
             : [["Section", viewing.className], ["Subjects", viewing.assignment]]),["Last active", viewing.lastActive], ["Password last reset", viewing.passwordUpdatedAt || "Never"], ["Password status", viewing.mustChangePassword ? "Change required on next sign-in" : "Current"], ...(viewing.role === "Student" ? [["Contact number", viewing.contactNumber || "Not provided"], ["Guardian", viewing.guardianName || "Not provided"], ["Guardian contact", viewing.guardianContact || "Not provided"], ["Home address", viewing.address || "Not provided"]] : [])].map(([label, value]) => <div key={label} className={`rounded-xl border border-stone-200 p-4 ${label === "Home address" ? "sm:col-span-2" : ""}`}><dt className="text-xs font-semibold uppercase tracking-wide text-stone-400">{label}</dt><dd className="mt-1 text-sm font-semibold text-stone-800">{value}</dd></div>)}</dl>
         </AdminModal>

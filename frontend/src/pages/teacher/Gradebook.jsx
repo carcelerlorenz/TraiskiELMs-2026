@@ -181,7 +181,7 @@ function TeacherGradebook() {
       )}
 
       <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <ContextSelect
             label="Subject"
             value={subject.id}
@@ -222,7 +222,7 @@ function TeacherGradebook() {
         </div>
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {summaries.map(([value, label], index) => {
           const Icon = summaryIcons[index];
           return (
