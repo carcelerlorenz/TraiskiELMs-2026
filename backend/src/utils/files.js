@@ -12,10 +12,32 @@ export const uploadsRoot = process.env.UPLOADS_DIR
 
 export const maxUploadBytes = 10 * 1024 * 1024;
 
-const allowedExtensions = new Set([
-    ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".txt",
-    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".zip"
-]);
+// The only file types accepted, and the type each is served as. The type the
+// uploader's browser claims is ignored: a page with a script, labelled as a
+// web page, must never be served as one (it would run inside TraiSki when
+// opened).
+const contentTypes = {
+    ".pdf": "application/pdf",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".txt": "text/plain; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".zip": "application/zip"
+};
+const allowedExtensions = new Set(Object.keys(contentTypes));
+
+// The type a stored file is served as, from its name.
+export function contentTypeFor(fileName) {
+    return contentTypes[path.extname(String(fileName ?? "")).toLowerCase()] ?? "application/octet-stream";
+}
 
 export class UploadError extends Error {}
 
@@ -46,7 +68,7 @@ export async function saveUpload(folder, file) {
     return {
         fileName: originalName,
         filePath: `${folder}/${storedName}`,
-        fileType: String(file.type || "application/octet-stream").slice(0, 100),
+        fileType: contentTypeFor(originalName),
         fileSize: buffer.length
     };
 }

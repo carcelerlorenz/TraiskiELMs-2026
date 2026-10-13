@@ -13,6 +13,17 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
     process.exit(1);
 }
 
+// The database login: on the live server it must not be MySQL's all-powerful
+// root account, and it must have a password. (Locally this is only a warning.)
+const weakDatabaseLogin = process.env.DB_USER === "root" || !process.env.DB_PASSWORD;
+if (weakDatabaseLogin && process.env.NODE_ENV === "production") {
+    console.error("DB_USER is root or DB_PASSWORD is empty. Create a separate MySQL user with a strong password for TraiSki (see README). The server was not started.");
+    process.exit(1);
+}
+if (weakDatabaseLogin) {
+    console.warn("Warning: the database login is root or has no password. Fine for development; use a separate MySQL user with a password on a live server.");
+}
+
 // A promise nobody awaited failed: log it instead of letting it go unnoticed.
 process.on("unhandledRejection", (reason) => {
     console.error("Unhandled promise rejection:", reason);

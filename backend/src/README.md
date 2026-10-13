@@ -28,3 +28,24 @@ Backend API and database services for the TraiSki platform.
 
 7. Run the development server:
    npm run dev
+## Database security (live server)
+
+The server refuses to start with `NODE_ENV=production` if `DB_USER` is `root`
+or `DB_PASSWORD` is empty. Give TraiSki its own MySQL user that can only read
+and change data in its own database (run as root once, with a strong password):
+
+```sql
+CREATE USER 'traiski_app'@'localhost' IDENTIFIED BY 'a-long-random-password';
+GRANT SELECT, INSERT, UPDATE, DELETE ON traiski_db.* TO 'traiski_app'@'localhost';
+
+-- Migrations change tables, so run `npm run migrate` with a separate user:
+CREATE USER 'traiski_migrate'@'localhost' IDENTIFIED BY 'another-long-random-password';
+GRANT ALL PRIVILEGES ON traiski_db.* TO 'traiski_migrate'@'localhost';
+```
+
+Then set `DB_USER=traiski_app` and its password in `.env`. Also:
+
+- Keep `.env`, `backups/` and `uploads/` private (they are not in git). The
+  backups contain every account's password hash.
+- If the database is on another machine, connect over TLS and allow only the
+  app server's address in the firewall.
