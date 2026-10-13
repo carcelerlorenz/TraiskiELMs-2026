@@ -38,12 +38,17 @@ function getOpenReports(post) {
 
 // Words hidden as "****" in Peer Learning. The server does the hiding, in any
 // language on the list; see backend/src/utils/profanity.js.
+const OTHER_LANGUAGE = "__other__";
+
 function BlockedWords({ store, onNotice, onError }) {
   const [word, setWord] = useState("");
-  const [language, setLanguage] = useState("");
+  // A language from the list, or OTHER_LANGUAGE to type a new one.
+  const [language, setLanguage] = useState("English");
+  const [otherLanguage, setOtherLanguage] = useState("");
+  const [formError, setFormError] = useState("");
   const [showList, setShowList] = useState(false);
   const [saving, setSaving] = useState(false);
-  const languages = [...new Set(store.blockedWords.map((item) => item.language))].sort();
+  const languages = [...new Set(["English", ...store.blockedWords.map((item) => item.language)])].sort();
   const byLanguage = languages.map((name) => [name, store.blockedWords.filter((item) => item.language === name)]);
 
   const save = async (action, message) => {
@@ -63,12 +68,22 @@ function BlockedWords({ store, onNotice, onError }) {
   const add = async (event) => {
     event.preventDefault();
     const entry = word.trim();
-    if (!entry) return;
+    const chosenLanguage = language === OTHER_LANGUAGE ? otherLanguage.trim() : language;
+    if (!entry) return setFormError("Type the word or phrase to block first.");
+    if (!chosenLanguage) return setFormError("Type the name of the language.");
+    setFormError("");
     const added = await save(
-      () => store.actions.addBlockedWord(entry, language.trim() || "English"),
+      () => store.actions.addBlockedWord(entry, chosenLanguage),
       `“${entry}” is now hidden as **** in Peer Learning.`,
     );
-    if (added) setWord("");
+    if (added) {
+      setWord("");
+      // A newly typed language is now in the list; select it for the next word.
+      if (language === OTHER_LANGUAGE) {
+        setLanguage(chosenLanguage);
+        setOtherLanguage("");
+      }
+    }
   };
 
   return (
@@ -85,18 +100,55 @@ function BlockedWords({ store, onNotice, onError }) {
         </button>
       </div>
       <form onSubmit={add} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto] sm:items-end">
-        <label className="text-sm font-semibold text-stone-700">
+        <label className="text-sm font-semibold text-stone-700" htmlFor="blocked-word">
           Word or phrase
-          <input value={word} onChange={(event) => setWord(event.target.value)} maxLength={100} placeholder="e.g. tangina*" className={adminFieldClass} />
+          <input
+            id="blocked-word"
+            value={word}
+            onChange={(event) => {
+              setWord(event.target.value);
+              setFormError("");
+            }}
+            maxLength={100}
+            placeholder="e.g. tangina*"
+            className={adminFieldClass}
+          />
         </label>
-        <label className="text-sm font-semibold text-stone-700">
+        <label className="text-sm font-semibold text-stone-700" htmlFor="blocked-word-language">
           Language
-          <input value={language} onChange={(event) => setLanguage(event.target.value)} maxLength={40} list="blocked-word-languages" placeholder="English" className={adminFieldClass} />
-          <datalist id="blocked-word-languages">{languages.map((name) => <option key={name} value={name} />)}</datalist>
+          <select
+            id="blocked-word-language"
+            value={language}
+            onChange={(event) => {
+              setLanguage(event.target.value);
+              setFormError("");
+            }}
+            className={adminFieldClass}
+          >
+            {languages.map((name) => <option key={name} value={name}>{name}</option>)}
+            <option value={OTHER_LANGUAGE}>Other language…</option>
+          </select>
         </label>
-        <button type="submit" disabled={saving || !word.trim()} className="flex items-center justify-center gap-2 rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-stone-300">
-          <Plus className="h-4 w-4" /> Block word
+        <button type="submit" disabled={saving} className="flex items-center justify-center gap-2 rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark disabled:cursor-wait disabled:opacity-60">
+          <Plus className="h-4 w-4" /> {saving ? "Blocking..." : "Block word"}
         </button>
+        {language === OTHER_LANGUAGE && (
+          <label className="text-sm font-semibold text-stone-700 sm:col-start-2" htmlFor="blocked-word-other-language">
+            New language
+            <input
+              id="blocked-word-other-language"
+              value={otherLanguage}
+              onChange={(event) => {
+                setOtherLanguage(event.target.value);
+                setFormError("");
+              }}
+              maxLength={40}
+              placeholder="e.g. Hiligaynon"
+              className={adminFieldClass}
+            />
+          </label>
+        )}
+        {formError && <p className="text-sm font-semibold text-school-red sm:col-span-3" role="alert">{formError}</p>}
       </form>
       {showList && (
         <div className="mt-4 space-y-3 border-t border-stone-100 pt-4">
