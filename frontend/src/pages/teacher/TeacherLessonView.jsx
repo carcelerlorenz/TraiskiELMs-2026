@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, FileText, KeyRound, Send } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, FileText, KeyRound, Send, Timer } from "lucide-react";
 import { lessonIcons } from "../student/lessonIcons";
 import LessonBlocks from "../../components/LessonBlocks";
 import { FeedbackBanner } from "../../components/UIFeedback";
-import { teacherRequests } from "../../utils/teacherApi";
+import { teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { apiErrorMessage } from "../../utils/adminApi";
 
 const kindLabels = { reading: "Lesson", activity: "Activity", quiz: "Quiz" };
@@ -95,9 +95,86 @@ function AssignmentPanel({ assignment, students, onGive, onOpenAssignment }) {
   );
 }
 
+// A knowledge check's timer and deadline. The timer runs from when a student
+// starts an attempt; after the deadline the quiz closes.
+function QuizSettings({ lesson, onSave }) {
+  const initial = {
+    timed: Boolean(lesson.timeLimitMinutes),
+    minutes: String(lesson.timeLimitMinutes ?? 15),
+    hasDeadline: Boolean(lesson.dueAt),
+    dueDate: lesson.dueAt ? toDateTimeInput(lesson.dueAt) : "",
+  };
+  const [form, setForm] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null);
+  const changed = JSON.stringify(form) !== JSON.stringify(initial);
+
+  const save = async () => {
+    const minutes = Number(form.minutes);
+    if (form.timed && (!Number.isInteger(minutes) || minutes < 1 || minutes > 300)) {
+      return setMessage({ type: "error", text: "The timer must be a whole number of minutes from 1 to 300." });
+    }
+    if (form.hasDeadline && !form.dueDate) return setMessage({ type: "error", text: "Choose the deadline date and time." });
+    setSaving(true);
+    setMessage(null);
+    try {
+      await onSave(lesson.id, { minutes: form.timed ? minutes : null, dueDate: form.hasDeadline ? form.dueDate : "" });
+      setMessage({ type: "success", text: "Quiz settings saved. Students see them right away." });
+    } catch (error) {
+      setMessage({ type: "error", text: error.message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const field = "mt-1 w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-school-red disabled:opacity-50";
+  return (
+    <section className="rounded-xl border border-stone-200 bg-white p-4">
+      <h4 className="flex items-center gap-2 font-semibold text-stone-900">
+        <Timer className="h-4 w-4 text-school-red" />
+        Quiz settings
+      </h4>
+      <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label className="flex items-center gap-2 text-sm font-semibold text-stone-700">
+            <input type="checkbox" checked={form.timed} onChange={(event) => setForm((current) => ({ ...current, timed: event.target.checked }))} className="h-4 w-4 accent-school-red" />
+            Timer
+          </label>
+          <label className="mt-2 block text-xs text-stone-500">
+            Minutes per attempt
+            <input type="number" min="1" max="300" value={form.minutes} disabled={!form.timed} onChange={(event) => setForm((current) => ({ ...current, minutes: event.target.value }))} className={field} />
+          </label>
+        </div>
+        <div>
+          <label className="flex items-center gap-2 text-sm font-semibold text-stone-700">
+            <input type="checkbox" checked={form.hasDeadline} onChange={(event) => setForm((current) => ({ ...current, hasDeadline: event.target.checked }))} className="h-4 w-4 accent-school-red" />
+            Deadline
+          </label>
+          <label className="mt-2 block text-xs text-stone-500">
+            Closes on
+            <input type="datetime-local" value={form.dueDate} disabled={!form.hasDeadline} onChange={(event) => setForm((current) => ({ ...current, dueDate: event.target.value }))} className={field} />
+          </label>
+        </div>
+      </div>
+      <p className="mt-3 text-xs text-stone-500">
+        {form.timed
+          ? "The timer starts when a student presses Start and keeps running if they leave the page. Their answers are submitted when time runs out."
+          : "No timer: students take as long as they need."}{" "}
+        {form.hasDeadline ? "After the deadline the quiz closes." : "No deadline: students can take it any time."}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button type="button" onClick={save} disabled={saving || !changed} className="rounded-lg bg-school-red px-4 py-2 text-sm font-semibold text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-50">
+          {saving ? "Saving..." : "Save settings"}
+        </button>
+        {message && <span className={`text-sm font-semibold ${message.type === "error" ? "text-school-red" : "text-emerald-700"}`}>{message.text}</span>}
+      </div>
+    </section>
+  );
+}
+
 // A lesson page as the teacher sees it: the student content, the answer key,
 // the module's assignment, and how many students have finished it.
-function TeacherLessonView({ module, lessonId, students, onBack, onOpenLesson, onOpenAssignment, onGiveAssignment }) {
+function TeacherLessonView({ module, lessonId, students, onBack, onOpenLesson, onOpenAssignment, onGiveAssignment, onSaveQuizSettings }) {
   const [page, setPage] = useState({ key: null, data: null, error: "" });
   const index = module.sections.findIndex((section) => section.id === lessonId);
   const lesson = module.sections[index];
@@ -162,7 +239,7 @@ function TeacherLessonView({ module, lessonId, students, onBack, onOpenLesson, o
               <AssignmentPanel assignment={assignment} students={students} onGive={onGiveAssignment} onOpenAssignment={onOpenAssignment} />
             )}
             {!(lesson.kind === "activity" && assignment) && (
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <Stat label="Students finished" value={`${stats.completed} of ${stats.students}`} />
                 {data.kind === "quiz" && <Stat label="Average best score" value={stats.average_score === null ? "No attempts yet" : `${stats.average_score}%`} />}
                 {data.kind === "quiz" && <Stat label="Quiz attempts" value={stats.attempts} />}
@@ -185,6 +262,9 @@ function TeacherLessonView({ module, lessonId, students, onBack, onOpenLesson, o
               </section>
             )}
 
+            {data.kind === "quiz" && data.questions.length > 0 && (
+              <QuizSettings key={lesson.id} lesson={lesson} onSave={onSaveQuizSettings} />
+            )}
             {data.kind === "quiz" && (
               <>
                 <h4 className="pt-2 text-base font-semibold text-stone-900">Answer key <span className="text-sm font-normal text-stone-500">• students do not see the answers until they submit</span></h4>

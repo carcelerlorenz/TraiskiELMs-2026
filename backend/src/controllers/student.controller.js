@@ -1,6 +1,6 @@
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
-import { removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
+import { contentTypeFor, removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
 import { getClassTeacherIds, notifyUsers } from "../utils/notify.js";
 
 // For a lesson row l joined to its assignment a: students see a lesson with
@@ -62,7 +62,7 @@ export async function getOverview(req, res) {
         }
 
         const [assignments] = await pool.query(
-            `SELECT assignment_id, class_id, title, description, due_date, max_points, created_at
+            `SELECT assignment_id, class_id, title, description, due_date, allow_late, max_points, created_at
              FROM assignments
              WHERE class_id IN (?) AND status = 'visible' AND assigned_at IS NOT NULL
              ORDER BY due_date, assignment_id`,
@@ -94,6 +94,7 @@ export async function getOverview(req, res) {
         const [lessons] = moduleIds.length
             ? await pool.query(
                 `SELECT l.lesson_id, l.module_id, l.position, l.title, l.kind, l.assignment_id,
+                        l.time_limit_minutes, l.due_at,
                         COALESCE(JSON_LENGTH(l.quiz), 0) AS question_count
                  FROM module_lessons l
                  LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
@@ -171,7 +172,7 @@ export async function saveSubmission(req, res) {
         }
 
         const [[assignment]] = await pool.query(
-            `SELECT a.assignment_id, a.title, a.class_id, c.teacher_id, c.name AS class_name, s.subject_code
+            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.allow_late, c.teacher_id, c.name AS class_name, s.subject_code
              FROM assignments a
              JOIN classes c ON c.class_id = a.class_id
              JOIN subjects s ON s.subject_id = c.subject_id
@@ -182,6 +183,13 @@ export async function saveSubmission(req, res) {
 
         if (!assignment) {
             return res.status(404).json({ success: false, message: "Assignment not found." });
+        }
+        const late = Boolean(assignment.due_date) && new Date(assignment.due_date).getTime() < Date.now();
+        if (late && !assignment.allow_late) {
+            return res.status(400).json({
+                success: false,
+                message: "The deadline has passed, and your teacher is not accepting late work for this assignment."
+            });
         }
 
         const [[existing]] = await pool.query(
@@ -251,7 +259,7 @@ export async function saveSubmission(req, res) {
             const [[student]] = await pool.query("SELECT first_name, last_name FROM users WHERE user_id = ?", [studentId]);
             await notifyUsers(await getClassTeacherIds(assignment.class_id), {
                 title: `${assignment.class_name} • ${assignment.subject_code}`,
-                message: `${student.first_name} ${student.last_name} submitted ${assignment.title}`,
+                message: `${student.first_name} ${student.last_name} submitted ${assignment.title}${late ? " (late)" : ""}`,
                 category: "Assignment",
                 page: "Assignments"
             });
@@ -307,7 +315,8 @@ export async function downloadSubmissionFile(req, res) {
             return res.status(404).json({ success: false, message: "File not found." });
         }
 
-        res.type(row.file_type || "application/octet-stream");
+        // From the file name, never the type the uploader claimed.
+        res.type(contentTypeFor(row.file_name));
         res.download(fullPath, row.file_name, (error) => {
             if (error && !res.headersSent) {
                 res.status(404).json({ success: false, message: "File not found." });
@@ -354,7 +363,7 @@ export async function downloadModuleHandout(req, res) {
             return res.status(404).json({ success: false, message: "Handout not found." });
         }
 
-        res.type(row.handout_type || "application/octet-stream");
+        res.type(contentTypeFor(row.handout_name));
         res.download(fullPath, row.handout_name, (error) => {
             if (error && !res.headersSent) {
                 res.status(404).json({ success: false, message: "Handout not found." });
@@ -379,7 +388,8 @@ export async function downloadModuleHandout(req, res) {
 async function findStudentLesson(studentId, lessonId) {
     const [[lesson]] = await pool.query(
         `SELECT l.lesson_id, l.module_id, l.position, l.title, l.kind, l.body, a.assignment_id, l.quiz,
-                p.completed_at, p.score, p.total, p.attempts
+                l.time_limit_minutes, l.due_at,
+                p.completed_at, p.score, p.total, p.attempts, p.quiz_started_at
          FROM module_lessons l
          JOIN modules m ON m.module_id = l.module_id
          JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
@@ -392,6 +402,43 @@ async function findStudentLesson(studentId, lessonId) {
 }
 
 const quizItems = (lesson) => (Array.isArray(lesson.quiz) ? lesson.quiz : []);
+
+// Answers sent up to a minute after time runs out (a slow connection, or the
+// automatic submit at 0:00) still count.
+const quizGraceMs = 60_000;
+
+// A knowledge check's timing for this student. A timed attempt runs from
+// when it was started until the timer or the quiz deadline, whichever is
+// first; a quiz is closed after its deadline unless an attempt is running.
+function quizTiming(lesson, now = Date.now()) {
+    const dueAt = lesson.due_at ? new Date(lesson.due_at).getTime() : null;
+    const limitMs = lesson.time_limit_minutes ? lesson.time_limit_minutes * 60_000 : null;
+    const startedAt = limitMs && lesson.quiz_started_at ? new Date(lesson.quiz_started_at).getTime() : null;
+    const endsAt = startedAt ? Math.min(startedAt + limitMs, dueAt ?? Infinity) : null;
+    const running = Boolean(endsAt && now < endsAt);
+    return { dueAt, limitMs, startedAt, endsAt, running, closed: Boolean(dueAt && now > dueAt) && !running };
+}
+
+// What the student's page needs: the settings, the running attempt, and
+// whether the questions may be shown (a timed quiz only shows them during an
+// attempt; a closed quiz never does).
+function quizState(lesson) {
+    const items = quizItems(lesson);
+    const timing = quizTiming(lesson);
+    const showQuestions = !timing.closed && (!timing.limitMs || timing.running);
+    return {
+        questions: showQuestions ? items.map(({ question, choices }) => ({ question, choices })) : [],
+        quiz: {
+            question_count: items.length,
+            time_limit_minutes: lesson.time_limit_minutes ?? null,
+            due_at: lesson.due_at ?? null,
+            started_at: timing.running ? new Date(timing.startedAt).toISOString() : null,
+            ends_at: timing.running ? new Date(timing.endsAt).toISOString() : null,
+            closed: timing.closed,
+            server_now: new Date().toISOString()
+        }
+    };
+}
 
 const progressOf = (lesson) => ({
     completed_at: lesson.completed_at ?? null,
@@ -415,7 +462,7 @@ export async function getLesson(req, res) {
                 kind: lesson.kind,
                 body: Array.isArray(lesson.body) ? lesson.body : [],
                 assignment_id: lesson.assignment_id,
-                questions: quizItems(lesson).map(({ question, choices }) => ({ question, choices })),
+                ...quizState(lesson),
                 progress: progressOf(lesson)
             }
         });
@@ -461,7 +508,38 @@ export async function completeLesson(req, res) {
     }
 }
 
+// Starts a timed attempt (or returns the one already running, so reloading
+// the page does not reset the timer) and sends the questions.
+export async function startQuiz(req, res) {
+    try {
+        let lesson = await findStudentLesson(req.user.user_id, req.params.id);
+        if (!lesson) return res.status(404).json({ success: false, message: "Lesson not found." });
+        if (lesson.kind !== "quiz" || !quizItems(lesson).length) {
+            return res.status(400).json({ success: false, message: "This lesson has no quiz." });
+        }
+        const timing = quizTiming(lesson);
+        if (timing.closed) return res.status(400).json({ success: false, message: "The deadline for this quiz has passed." });
+
+        if (timing.limitMs && !timing.running) {
+            await pool.query(
+                `INSERT INTO lesson_progress (lesson_id, student_id, attempts, quiz_started_at)
+                 VALUES (?, ?, 0, NOW())
+                 ON DUPLICATE KEY UPDATE quiz_started_at = NOW()`,
+                [lesson.lesson_id, req.user.user_id]
+            );
+            lesson = await findStudentLesson(req.user.user_id, req.params.id);
+        }
+
+        res.status(200).json({ success: true, data: quizState(lesson) });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Start quiz error:", error);
+        res.status(500).json({ success: false, message: "Failed to start the quiz." });
+    }
+}
+
 // Scores a knowledge check. Retakes are allowed; the best score is kept.
+// Timed attempts may leave questions unanswered (they count as wrong).
 export async function submitQuiz(req, res) {
     try {
         const lesson = await findStudentLesson(req.user.user_id, req.params.id);
@@ -472,8 +550,22 @@ export async function submitQuiz(req, res) {
         if (lesson.kind !== "quiz" || !items.length) {
             return res.status(400).json({ success: false, message: "This lesson has no quiz." });
         }
-        if (!Array.isArray(answers) || answers.length !== items.length
-            || !answers.every((answer, index) => Number.isInteger(answer) && answer >= 0 && answer < items[index].choices.length)) {
+        const timing = quizTiming(lesson);
+        const now = Date.now();
+        if (timing.limitMs) {
+            if (!timing.startedAt) {
+                return res.status(400).json({ success: false, message: "Start the quiz before submitting answers." });
+            }
+            if (now > timing.endsAt + quizGraceMs) {
+                return res.status(400).json({ success: false, message: "Time ran out for this attempt. Start the quiz again to retake it." });
+            }
+        } else if (timing.dueAt && now > timing.dueAt + quizGraceMs) {
+            return res.status(400).json({ success: false, message: "The deadline for this quiz has passed." });
+        }
+
+        const validAnswer = (answer, index) =>
+            (answer === null && timing.limitMs) || (Number.isInteger(answer) && answer >= 0 && answer < items[index].choices.length);
+        if (!Array.isArray(answers) || answers.length !== items.length || !answers.every(validAnswer)) {
             return res.status(400).json({ success: false, message: "Answer every question before submitting." });
         }
 
@@ -492,7 +584,8 @@ export async function submitQuiz(req, res) {
                 completed_at = COALESCE(completed_at, VALUES(completed_at)),
                 score = GREATEST(COALESCE(score, 0), VALUES(score)),
                 total = VALUES(total),
-                attempts = attempts + 1`,
+                attempts = attempts + 1,
+                quiz_started_at = NULL`,
             [lesson.lesson_id, req.user.user_id, score, items.length]
         );
 

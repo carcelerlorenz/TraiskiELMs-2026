@@ -6,10 +6,12 @@ import {
     createModule,
     getLesson,
     getOverview,
+    messageStudents,
     giveAssignment,
     removeModuleHandout,
     saveGrade,
     saveModuleHandout,
+    saveQuizSettings,
     takeBackAssignment,
     updateAssignment,
     updateModule
@@ -27,6 +29,7 @@ router.put("/assignments/:id", updateAssignment);
 router.patch("/assignments/:id/archive", archiveAssignment);
 router.patch("/assignments/:id/give", giveAssignment);
 router.patch("/assignments/:id/take-back", takeBackAssignment);
+router.post("/assignments/:id/message", messageStudents);
 router.put("/assignments/:id/grades/:studentId", saveGrade);
 router.post("/classes/:classId/modules", createModule);
 router.put("/modules/:id", updateModule);
@@ -34,5 +37,6 @@ router.patch("/modules/:id/archive", archiveModule);
 router.put("/modules/:id/handout", saveModuleHandout);
 router.delete("/modules/:id/handout", removeModuleHandout);
 router.get("/lessons/:id", getLesson);
+router.patch("/lessons/:id/quiz-settings", saveQuizSettings);
 
 export default router;

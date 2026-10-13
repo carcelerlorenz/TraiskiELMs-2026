@@ -39,6 +39,7 @@ export function buildStudentData(overview) {
     const graded = submission?.status === "checked";
     const submitted = submission?.status === "pending";
     const overdue = new Date(row.due_date).getTime() < now;
+    const allowLate = row.allow_late === undefined ? true : Boolean(row.allow_late);
     return {
       id: row.assignment_id,
       classId: row.class_id,
@@ -47,6 +48,9 @@ export function buildStudentData(overview) {
       due: formatDue(row.due_date),
       dueDate: row.due_date,
       status: graded ? "Graded" : submitted ? "Submitted" : overdue ? "Missing" : "To submit",
+      allowLate,
+      // Past the deadline with late work not accepted: nothing more can be sent.
+      closed: overdue && !allowLate && !graded,
       score: graded && submission.score !== null ? Number(submission.score) : null,
       maxScore: row.max_points,
       submittedAt: submitted || graded ? submission.submitted_at : null,
@@ -69,6 +73,7 @@ export function buildStudentData(overview) {
     const progress = progressByLesson[row.lesson_id];
     const assignment = row.kind === "activity" && row.assignment_id ? assignmentById[row.assignment_id] ?? null : null;
     const quiz = row.kind === "quiz" && row.question_count > 0;
+    const quizDue = quiz && row.due_at ? new Date(row.due_at).getTime() : null;
     const done = assignment
       ? assignment.status === "Submitted" || assignment.status === "Graded"
       : quiz ? (progress?.attempts ?? 0) > 0 : Boolean(progress?.completed_at);
@@ -84,8 +89,9 @@ export function buildStudentData(overview) {
       score: assignment
         ? assignment.score === null ? null : `${assignment.score}/${assignment.maxScore}`
         : quiz && progress?.attempts ? `${progress.score}/${progress.total}` : null,
-      due: assignment ? assignment.due : null,
-      missing: assignment?.status === "Missing",
+      due: assignment ? assignment.due : quizDue ? formatDue(row.due_at) : null,
+      missing: assignment?.status === "Missing" || Boolean(quizDue && quizDue < now && !(progress?.attempts > 0)),
+      timeLimitMinutes: quiz ? row.time_limit_minutes ?? null : null,
     };
   };
   const modulesByClass = {};
@@ -271,6 +277,7 @@ export const studentRequests = {
   lesson: (lessonId) => API.get(`/student/lessons/${lessonId}`).then((response) => response.data.data),
   completeLesson: (lessonId) => API.post(`/student/lessons/${lessonId}/complete`),
   // answers: the chosen choice index for every question, in order.
+  startQuiz: (lessonId) => API.post(`/student/lessons/${lessonId}/quiz/start`).then((response) => response.data.data),
   submitQuiz: (lessonId, answers) =>
     API.post(`/student/lessons/${lessonId}/quiz`, { answers }).then((response) => response.data.data),
 };

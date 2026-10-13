@@ -85,6 +85,8 @@ export default function useTeacherStore(sessionKey) {
         run(() => teacherRequests.giveAssignment(assignmentId, details), "Could not give the assignment."),
       takeBackAssignment: (assignmentId) =>
         run(() => teacherRequests.takeBackAssignment(assignmentId), "Could not take back the assignment."),
+      saveQuizSettings: (lessonId, settings) =>
+        run(() => teacherRequests.saveQuizSettings(lessonId, settings), "Could not save the quiz settings."),
       saveGrade: (assignmentId, studentId, score, feedback) =>
         run(() => teacherRequests.saveGrade(assignmentId, studentId, score, feedback), "Could not save the grade."),
       createModule: (classId, form) =>

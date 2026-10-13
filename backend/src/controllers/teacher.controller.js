@@ -120,7 +120,7 @@ export async function getOverview(req, res) {
         );
 
         const [assignments] = await pool.query(
-            `SELECT assignment_id, class_id, module_id, title, description, due_date, max_points,
+            `SELECT assignment_id, class_id, module_id, title, description, due_date, allow_late, max_points,
                     grading_period, competency, status, assigned_at, created_at
              FROM assignments
              WHERE class_id IN (?) AND status <> 'archived'
@@ -150,6 +150,7 @@ export async function getOverview(req, res) {
 
         const [lessons] = await pool.query(
             `SELECT l.lesson_id, l.module_id, l.position, l.title, l.kind, l.assignment_id,
+                    l.time_limit_minutes, l.due_at,
                     COALESCE(JSON_LENGTH(l.quiz), 0) AS question_count
              FROM module_lessons l
              JOIN modules m ON m.module_id = l.module_id
@@ -274,8 +275,8 @@ export async function createAssignment(req, res) {
 
             const [result] = await connection.query(
                 `INSERT INTO assignments
-                    (subject_id, class_id, module_id, created_by, title, description, due_date, max_points, grading_period, competency, assigned_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    (subject_id, class_id, module_id, created_by, title, description, due_date, allow_late, max_points, grading_period, competency, assigned_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     classRecord.subject_id,
                     classRecord.class_id,
@@ -284,6 +285,7 @@ export async function createAssignment(req, res) {
                     title,
                     req.body.description || null,
                     give ? new Date(req.body.due_date) : null,
+                    req.body.allow_late === false ? 0 : 1,
                     Number(req.body.max_points ?? 100),
                     moduleRecord?.grading_period ?? (req.body.grading_period || gradingPeriods[0]),
                     req.body.competency?.trim() || null,
@@ -355,12 +357,13 @@ export async function updateAssignment(req, res) {
         await inTransaction(async (connection) => {
             await connection.query(
                 `UPDATE assignments
-                 SET title = ?, description = ?, due_date = ?, max_points = ?, grading_period = ?, competency = ?
+                 SET title = ?, description = ?, due_date = ?, allow_late = ?, max_points = ?, grading_period = ?, competency = ?
                  WHERE assignment_id = ?`,
                 [
                     title,
                     req.body.description || null,
                     given ? new Date(req.body.due_date) : null,
+                    req.body.allow_late === false ? 0 : 1,
                     maxPoints,
                     gradingPeriod,
                     req.body.competency?.trim() || null,
@@ -409,7 +412,7 @@ export async function updateAssignment(req, res) {
 }
 
 
-// GIVE a pre-made assignment to the class: body { due_date, max_points? }.
+// GIVE a pre-made assignment to the class: body { due_date, max_points?, allow_late? }.
 // Students see it (and its activity page) from now on.
 export async function giveAssignment(req, res) {
     try {
@@ -426,8 +429,8 @@ export async function giveAssignment(req, res) {
         }
 
         const [result] = await pool.query(
-            "UPDATE assignments SET due_date = ?, max_points = ?, assigned_at = NOW() WHERE assignment_id = ? AND assigned_at IS NULL",
-            [dueDate, maxPoints, assignment.assignment_id]
+            "UPDATE assignments SET due_date = ?, max_points = ?, allow_late = ?, assigned_at = NOW() WHERE assignment_id = ? AND assigned_at IS NULL",
+            [dueDate, maxPoints, req.body.allow_late === false ? 0 : 1, assignment.assignment_id]
         );
         if (result.affectedRows === 0) return badRequest(res, "This assignment was already given.");
         await syncActivityPoints(pool, assignment.assignment_id);
@@ -755,7 +758,7 @@ export async function archiveModule(req, res) {
 export async function getLesson(req, res) {
     try {
         const [[lesson]] = await pool.query(
-            `SELECT l.lesson_id, l.module_id, l.title, l.kind, l.body, l.quiz, l.answer_key, m.class_id,
+            `SELECT l.lesson_id, l.module_id, l.title, l.kind, l.body, l.quiz, l.answer_key, l.time_limit_minutes, l.due_at, m.class_id,
                     a.assignment_id, a.title AS assignment_title, a.due_date, a.max_points, a.status AS assignment_status,
                     a.assigned_at
              FROM module_lessons l
@@ -799,6 +802,8 @@ export async function getLesson(req, res) {
                     : null,
                 questions: Array.isArray(lesson.quiz) ? lesson.quiz : [],
                 answer_key: Array.isArray(lesson.answer_key) ? lesson.answer_key : [],
+                time_limit_minutes: lesson.time_limit_minutes ?? null,
+                due_at: lesson.due_at ?? null,
                 stats: {
                     students: Number(stats.students),
                     completed: Number(stats.completed),
@@ -858,5 +863,123 @@ export async function removeModuleHandout(req, res) {
         if (dbErrorResponse(res, error)) return;
         console.error("Remove module handout error:", error);
         res.status(500).json({ success: false, message: "Failed to remove the handout." });
+    }
+}
+
+
+// QUIZ SETTINGS for a knowledge check: body { time_limit_minutes, due_at },
+// each null for none. The timer runs from when a student starts an attempt.
+export async function saveQuizSettings(req, res) {
+    try {
+        const [[lesson]] = await pool.query(
+            `SELECT l.lesson_id, l.title, l.kind
+             FROM module_lessons l
+             JOIN modules m ON m.module_id = l.module_id
+             JOIN classes c ON c.class_id = m.class_id
+             WHERE l.lesson_id = ? AND ${taughtBy} AND m.status <> 'archived'`,
+            [req.params.id, req.user.user_id, req.user.user_id]
+        );
+        if (!lesson) return notFound(res, "Lesson not found.");
+        if (lesson.kind !== "quiz") return badRequest(res, "Only quizzes have a timer and a deadline.");
+
+        const minutes = req.body.time_limit_minutes === null || req.body.time_limit_minutes === undefined
+            ? null
+            : Number(req.body.time_limit_minutes);
+        if (minutes !== null && (!Number.isInteger(minutes) || minutes < 1 || minutes > 300)) {
+            return badRequest(res, "The timer must be a whole number of minutes from 1 to 300.");
+        }
+        const dueAt = req.body.due_at ? new Date(req.body.due_at) : null;
+        if (req.body.due_at && Number.isNaN(dueAt.getTime())) return badRequest(res, "Choose a valid deadline.");
+
+        await pool.query(
+            "UPDATE module_lessons SET time_limit_minutes = ?, due_at = ? WHERE lesson_id = ?",
+            [minutes, dueAt, lesson.lesson_id]
+        );
+        await logActivity(
+            req,
+            "Quiz settings updated",
+            `${lesson.title} • ${minutes ? `${minutes} min timer` : "no timer"} • ${dueAt ? "deadline set" : "no deadline"}`,
+            "Content"
+        );
+        res.status(200).json({ success: true, message: "Quiz settings saved." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Quiz settings error:", error);
+        res.status(500).json({ success: false, message: "Failed to save the quiz settings." });
+    }
+}
+
+
+// MESSAGE STUDENTS about an assignment: body { student_ids, body }. Each
+// student gets the message in their direct conversation with the teacher (a
+// new one if needed). Only students in the assignment's class can be messaged,
+// and a conversation the student blocked is skipped.
+export async function messageStudents(req, res) {
+    try {
+        const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
+        if (!assignment) return notFound(res, "Assignment not found.");
+
+        const body = String(req.body.body ?? "").trim();
+        if (!body) return badRequest(res, "Write a message first.");
+        if (body.length > 5000) return badRequest(res, "Messages must be 5000 characters or fewer.");
+        const ids = [...new Set((Array.isArray(req.body.student_ids) ? req.body.student_ids : []).map(Number))];
+        if (!ids.length || ids.length > 200 || !ids.every(Number.isInteger)) return badRequest(res, "Choose the students to message.");
+
+        const [enrolled] = await pool.query(
+            `SELECT e.student_id FROM class_enrollments e JOIN users u ON u.user_id = e.student_id
+             WHERE e.class_id = ? AND e.student_id IN (?) AND u.status = 'active'`,
+            [assignment.class_id, ids]
+        );
+        if (enrolled.length !== ids.length) return badRequest(res, "You can only message active students in this class.");
+
+        const [[teacher]] = await pool.query("SELECT first_name, last_name FROM users WHERE user_id = ?", [req.user.user_id]);
+        const teacherName = `${teacher.first_name} ${teacher.last_name}`;
+        let sent = 0;
+        let skipped = 0;
+        for (const studentId of ids) {
+            await inTransaction(async (connection) => {
+                const [[existing]] = await connection.query(
+                    `SELECT cv.conversation_id, b.blocked, b.muted
+                     FROM conversations cv
+                     JOIN conversation_members a ON a.conversation_id = cv.conversation_id AND a.user_id = ?
+                     JOIN conversation_members b ON b.conversation_id = cv.conversation_id AND b.user_id = ?
+                     WHERE cv.type = 'direct'
+                     LIMIT 1`,
+                    [req.user.user_id, studentId]
+                );
+                if (existing?.blocked) {
+                    skipped += 1;
+                    return;
+                }
+                let conversationId = existing?.conversation_id;
+                if (!conversationId) {
+                    const [result] = await connection.query("INSERT INTO conversations (type, created_by) VALUES ('direct', ?)", [req.user.user_id]);
+                    conversationId = result.insertId;
+                    await connection.query(
+                        "INSERT INTO conversation_members (conversation_id, user_id) VALUES ?",
+                        [[[conversationId, req.user.user_id], [conversationId, studentId]]]
+                    );
+                }
+                await connection.query(
+                    "INSERT INTO chat_messages (conversation_id, sender_id, body) VALUES (?, ?, ?)",
+                    [conversationId, req.user.user_id, body]
+                );
+                await connection.query(
+                    "UPDATE conversation_members SET last_read_at = NOW(3) WHERE conversation_id = ? AND user_id = ?",
+                    [conversationId, req.user.user_id]
+                );
+                sent += 1;
+                if (!existing?.muted) {
+                    await notifyUsers([studentId], { title: teacherName, message: body.slice(0, 140), category: "Message", page: "Messages" });
+                }
+            });
+        }
+
+        await logActivity(req, "Students messaged about an assignment", `${assignment.title} • ${sent} sent`, "Content");
+        res.status(200).json({ success: true, message: "Message sent.", data: { sent, skipped } });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Message students error:", error);
+        res.status(500).json({ success: false, message: "Failed to send the message." });
     }
 }

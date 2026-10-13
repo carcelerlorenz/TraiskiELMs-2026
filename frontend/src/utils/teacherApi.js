@@ -192,6 +192,7 @@ export function buildTeacherData(overview) {
         competency: row.competency ?? "",
         adminStatus: row.status,
         moduleId: row.module_id,
+        allowLate: row.allow_late === undefined ? true : Boolean(row.allow_late),
         given: true,
       },
       roster.map((student) => toSubmission(student, records[student.user_id], row)),
@@ -209,6 +210,9 @@ export function buildTeacherData(overview) {
       kind: row.kind,
       questionCount: Number(row.question_count ?? 0),
       assignmentId: row.assignment_id,
+      // Knowledge checks: timer (minutes) and deadline, or null.
+      timeLimitMinutes: row.time_limit_minutes ?? null,
+      dueAt: row.due_at ?? null,
       // The linked assignment (given or pre-made); null if archived.
       assignment: row.assignment_id ? assignmentById[row.assignment_id] ?? null : null,
     });
@@ -456,12 +460,22 @@ export const teacherRequests = {
   updateAssignment: (assignmentId, form) =>
     API.put(`/teacher/assignments/${assignmentId}`, assignmentPayload(form)),
   archiveAssignment: (assignmentId) => API.patch(`/teacher/assignments/${assignmentId}/archive`),
-  giveAssignment: (assignmentId, { dueDate, maxPoints }) =>
+  giveAssignment: (assignmentId, { dueDate, maxPoints, allowLate }) =>
     API.patch(`/teacher/assignments/${assignmentId}/give`, {
       due_date: fromDateTimeInput(dueDate),
       max_points: Number(maxPoints),
+      allow_late: allowLate !== false,
+    }),
+  // minutes: a whole number or null; dueDate: a datetime-local value or "".
+  saveQuizSettings: (lessonId, { minutes, dueDate }) =>
+    API.patch(`/teacher/lessons/${lessonId}/quiz-settings`, {
+      time_limit_minutes: minutes,
+      due_at: dueDate ? fromDateTimeInput(dueDate) : null,
     }),
   takeBackAssignment: (assignmentId) => API.patch(`/teacher/assignments/${assignmentId}/take-back`),
+  // One request for all the students: { sent, skipped } (skipped = blocked chats).
+  messageStudents: (assignmentId, studentIds, body) =>
+    API.post(`/teacher/assignments/${assignmentId}/message`, { student_ids: studentIds, body }).then((response) => response.data.data),
   saveGrade: (assignmentId, studentId, score, feedback) =>
     API.put(`/teacher/assignments/${assignmentId}/grades/${studentId}`, { score, feedback }),
 
@@ -505,6 +519,7 @@ function assignmentPayload(form) {
     competency: form.competency.trim(),
     module_id: form.moduleId ? Number(form.moduleId) : null,
     give: form.give !== false,
+    allow_late: form.allowLate !== false,
   };
 }
 
