@@ -274,7 +274,9 @@ export async function saveSubmission(req, res) {
                 title: `${assignment.class_name} • ${assignment.subject_code}`,
                 message: `${student.first_name} ${student.last_name} submitted ${assignment.title}${late ? " (late)" : ""}`,
                 category: "Assignment",
-                page: "Assignments"
+                page: "Assignments",
+                classId: assignment.class_id,
+                assignmentId: assignment.assignment_id
             });
         }
 

@@ -25,10 +25,38 @@ const API = axios.create({
 // tell the app so it can return to the login page.
 export const sessionEndedEvent = 'traiski:session-ended';
 
+// Why this tab was signed out, shown once on the login page.
+const signOutNoticeKey = 'traiski-signout-notice';
+
+export function setSignOutNotice(message) {
+  try {
+    sessionStorage.setItem(signOutNoticeKey, message);
+  } catch {
+    // The sign-out still happens; only the explanation is lost.
+  }
+}
+
+export function readSignOutNotice() {
+  try {
+    return sessionStorage.getItem(signOutNoticeKey) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function clearSignOutNotice() {
+  try {
+    sessionStorage.removeItem(signOutNoticeKey);
+  } catch {
+    // Nothing saved to clear.
+  }
+}
+
 API.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.data?.code === 'SESSION_ENDED' && localStorage.getItem('user')) {
+      if (error.response.data.reason === 'OTHER_DEVICE') setSignOutNotice(error.response.data.message);
       window.dispatchEvent(new Event(sessionEndedEvent));
     }
     return Promise.reject(error);

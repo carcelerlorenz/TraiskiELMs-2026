@@ -17,6 +17,7 @@ import { studentRequests } from "../../utils/studentApi";
 import { apiErrorMessage } from "../../utils/adminApi";
 import { FeedbackBanner } from "../../components/UIFeedback";
 import { formatSchoolDate } from "../../utils/dateTime";
+import { holdAwake } from "../../hooks/useIdleSignOut";
 
 // A linked assignment's status, due date and score, with a way to open it.
 function AssignmentCard({ assignment, onOpenAssignment }) {
@@ -90,6 +91,9 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
   useEffect(() => {
     answersRef.current = answers;
   }, [answers]);
+
+  // A timed quiz in progress never times out the sign-in.
+  useEffect(() => (running ? holdAwake() : undefined), [running]);
 
   useEffect(() => {
     if (!running) return undefined;

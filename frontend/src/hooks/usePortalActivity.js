@@ -15,6 +15,8 @@ function toNotification(row) {
     page: row.link_page ?? undefined,
     courseCode: row.course_code ?? undefined,
     courseTab: row.course_tab ?? undefined,
+    classId: row.class_id ?? undefined,
+    assignmentId: row.assignment_id ?? undefined,
     unread: !row.is_read,
     createdAt,
     time: formatRelativeTime(createdAt),

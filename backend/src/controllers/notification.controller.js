@@ -7,7 +7,7 @@ import { dbErrorResponse } from '../utils/dbErrors.js';
 export const getNotifications = async (req, res) => {
   try {
     const [rows] = await pool.query(
-      `SELECT notification_id, title, message, category, link_page, course_code, course_tab, is_read, created_at
+      `SELECT notification_id, title, message, category, link_page, course_code, course_tab, class_id, assignment_id, is_read, created_at
        FROM notifications
        WHERE user_id = ? AND deleted_at IS NULL
        ORDER BY created_at DESC, notification_id DESC

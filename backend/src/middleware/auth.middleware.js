@@ -47,7 +47,7 @@ export async function authenticateToken(req, res, next) {
     // role must stop working right away.
     // ...and a signed-out token, or one from before a password change, too.
     const [[account]] = await pool.query(
-      `SELECT u.status, u.role, p.tokens_valid_after,
+      `SELECT u.status, u.role, p.tokens_valid_after, p.current_session_jti,
               EXISTS (SELECT 1 FROM revoked_tokens r WHERE r.jti = ?) AS revoked
        FROM users u
        LEFT JOIN user_profiles p ON p.user_id = u.user_id
@@ -61,6 +61,15 @@ export async function authenticateToken(req, res, next) {
         success: false,
         code: "SESSION_ENDED",
         message: "Your sign-in has ended. Please sign in again.",
+      });
+    }
+    // A student signed in on another device since: this older sign-in ends.
+    if (account.role === "student" && account.current_session_jti && account.current_session_jti !== decoded.jti) {
+      return res.status(403).json({
+        success: false,
+        code: "SESSION_ENDED",
+        reason: "OTHER_DEVICE",
+        message: "You were signed out because your account was signed in on another device.",
       });
     }
   } catch (error) {
