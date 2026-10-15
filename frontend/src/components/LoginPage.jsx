@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Eye,
   EyeOff,
@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
-import API from "../utils/api";
+import API, { clearSignOutNotice, readSignOutNotice } from "../utils/api";
 
 function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
   const [form, setForm] = useState({
@@ -18,6 +18,9 @@ function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  // Why the last sign-in ended (another device, or no activity), shown once.
+  const [notice] = useState(readSignOutNotice);
+  useEffect(() => clearSignOutNotice(), []);
   const [errorField, setErrorField] = useState("");
   const [submitting, setSubmitting] = useState(false);
   // "Forgot password?": there is no email server, so the request goes to the
@@ -247,6 +250,11 @@ function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
                   Forgot password?
                 </button>
               </div>
+              {notice && !error && (
+                <p role="status" className="rounded-xl bg-[#fffbeb] px-4 py-3 text-sm font-bold text-[#92400e]">
+                  {notice}
+                </p>
+              )}
               {error && (
                 <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">
                   {error}

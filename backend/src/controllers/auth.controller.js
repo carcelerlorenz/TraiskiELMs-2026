@@ -25,6 +25,21 @@ export function issueToken(user) {
     );
 }
 
+// Signs the user in on this device. A student may be signed in on one device
+// at a time: the newest sign-in becomes the only valid one, which signs out
+// any older device (auth.middleware.js).
+async function startSession(res, user, remember) {
+    const token = issueToken(user);
+    if (user.role === "student") {
+        await pool.query(
+            `INSERT INTO user_profiles (user_id, current_session_jti) VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE current_session_jti = VALUES(current_session_jti)`,
+            [user.user_id, jwt.decode(token).jti]
+        );
+    }
+    setSessionCookie(res, token, remember);
+}
+
 export async function login(req, res) {
     try {
         // Accept username, email, or a generic identifier field from the frontend
@@ -108,7 +123,7 @@ export async function login(req, res) {
 
         // The token goes in an httpOnly cookie (utils/session.js), never to
         // the page's scripts.
-        setSessionCookie(res, issueToken(user), req.body.remember === true);
+        await startSession(res, user, req.body.remember === true);
 
         // Send successful response
         return res.status(200).json({
@@ -190,7 +205,7 @@ export async function changePassword(req, res) {
             [userId]
         );
         // Keep "remember me" as it was: a cookie with an expiry was remembered.
-        setSessionCookie(res, issueToken(req.user), req.body.remember === true);
+        await startSession(res, req.user, req.body.remember === true);
 
         return res.status(200).json({
             success: true,

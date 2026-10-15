@@ -494,7 +494,7 @@ async function addTeacherExamples(db) {
 
         // Notifications: the latest work to review, the faculty notice and a reported post.
         const [pending] = await db.query(
-            `SELECT sub.submitted_at, a.class_id, a.title, c.name AS class_name, s.subject_code, u.first_name, u.last_name
+            `SELECT sub.submitted_at, a.class_id, a.assignment_id, a.title, c.name AS class_name, s.subject_code, u.first_name, u.last_name
              FROM submissions sub
              JOIN assignments a ON a.assignment_id = sub.assignment_id
              JOIN classes c ON c.class_id = a.class_id
@@ -508,12 +508,12 @@ async function addTeacherExamples(db) {
             ...pending
                 .filter((item) => handles(teacherId, item.class_id))
                 .slice(0, 3)
-                .map((item, index) => [teacherId, `${item.class_name} • ${item.subject_code}`, `${item.first_name} ${item.last_name} submitted ${item.title}`, "Assignment", "Assignments", index < 2 ? 0 : 1, item.submitted_at]),
-            [teacherId, "Peer Learning", "A discussion in Oral Communication was reported for review.", "Community", "Peer Learning", 1, at(0, -3)],
-            [teacherId, "School announcement", "Faculty Portal Maintenance", "Announcement", null, 1, at(-1, -4)],
+                .map((item, index) => [teacherId, `${item.class_name} • ${item.subject_code}`, `${item.first_name} ${item.last_name} submitted ${item.title}`, "Assignment", "Assignments", item.class_id, item.assignment_id, index < 2 ? 0 : 1, item.submitted_at]),
+            [teacherId, "Peer Learning", "A discussion in Oral Communication was reported for review.", "Community", "Peer Learning", null, null, 1, at(0, -3)],
+            [teacherId, "School announcement", "Faculty Portal Maintenance", "Announcement", null, null, null, 1, at(-1, -4)],
         ]);
         await db.query(
-            "INSERT INTO notifications (user_id, title, message, category, link_page, is_read, created_at) VALUES ?",
+            "INSERT INTO notifications (user_id, title, message, category, link_page, class_id, assignment_id, is_read, created_at) VALUES ?",
             [notificationRows]
         );
 

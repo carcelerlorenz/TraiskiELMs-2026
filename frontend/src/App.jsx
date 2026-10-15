@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { School } from "lucide-react";
-import API, { sessionEndedEvent } from "./utils/api";
+import API, { sessionEndedEvent, setSignOutNotice } from "./utils/api";
 import CalendarPage from "./pages/student/CalendarPage";
 import CourseWorkspace from "./pages/student/CourseWorkspace";
 import Dashboard from "./pages/student/Dashboard";
@@ -33,6 +33,8 @@ import { StudentDataContext } from "./contexts/studentData";
 import useStudentStore from "./hooks/useStudentStore";
 import usePortalActivity from "./hooks/usePortalActivity";
 import useTeacherStore from "./hooks/useTeacherStore";
+import useIdleSignOut, { idleLimitMinutes } from "./hooks/useIdleSignOut";
+import useVisibleInterval from "./hooks/useVisibleInterval";
 import { UnsavedChangesContext } from "./contexts/unsavedChanges";
 
 const legalPageNames = new Set([
@@ -256,6 +258,22 @@ function App() {
       window.removeEventListener(sessionEndedEvent, endSession);
     };
   }, [endSession]);
+
+  // A student may be signed in on one device at a time: ask every 30 seconds
+  // (and on returning to the tab) whether this sign-in is still the current
+  // one, so an older device signs out without waiting for a click.
+  useVisibleInterval(
+    () => API.get("/auth/me").catch(() => {}),
+    30_000,
+    isAuthenticated && userRole === "student",
+  );
+
+  const signOutWhenIdle = useCallback(() => {
+    API.post("/auth/logout").catch(() => {});
+    setSignOutNotice(`You were signed out after ${idleLimitMinutes} minutes of no activity. Please sign in again.`);
+    endSession();
+  }, [endSession]);
+  const idle = useIdleSignOut(isAuthenticated, signOutWhenIdle);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
@@ -641,6 +659,16 @@ function App() {
       return;
     }
     if (userRole === "teacher") {
+      // Work submitted in one class opens that class's assignment, not the
+      // class viewed last.
+      const subject = notification.classId
+        ? teacherSubjects.find((item) => item.sections.some((section) => Number(section.id) === notification.classId))
+        : null;
+      if (subject) {
+        const section = subject.sections.find((item) => Number(item.id) === notification.classId);
+        openTeacherClass(subject, section, "Assignments", notification.assignmentId ?? null);
+        return;
+      }
       goToPage(
         notification.category === "Assignment" ||
           notification.category === "Grade"
@@ -901,6 +929,17 @@ function App() {
         variant="warning"
         onCancel={() => setPendingNavigation(null)}
         onConfirm={confirmDiscardAndNavigate}
+      />
+      <ConfirmDialog
+        open={idle.warning}
+        title="Are you still there?"
+        message="You have not used TraiSki for a while. For your account's safety, you will be signed out in 1 minute."
+        confirmLabel="Sign Out Now"
+        cancelLabel="Stay Signed In"
+        processingLabel="Signing out..."
+        variant="warning"
+        onCancel={idle.stay}
+        onConfirm={signOutWhenIdle}
       />
     </div>
     </StudentDataContext.Provider>
