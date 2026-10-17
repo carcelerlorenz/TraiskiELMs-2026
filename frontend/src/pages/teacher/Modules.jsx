@@ -1,20 +1,63 @@
 import { useMemo, useState } from "react";
-import { CheckCircle2, ChevronRight, Eye, Search } from "lucide-react";
+import { BookOpen, CheckCircle2, ChevronRight, Eye, Search } from "lucide-react";
 import TeacherPageHeader from "../../components/TeacherPageHeader";
+import { EmptyState } from "../../components/UIFeedback";
 import { useTeacherData } from "../../contexts/teacherData";
+import { gradingPeriods } from "../../utils/teacherApi";
+
+const allValue = "all";
 
 function TeacherModules({ onOpenClass }) {
   const { teacherSubjects, getClassModules } = useTeacherData();
   const [query, setQuery] = useState("");
+  const [subjectFilter, setSubjectFilter] = useState(allValue);
+  const [sectionFilter, setSectionFilter] = useState(allValue);
+  const [periodFilter, setPeriodFilter] = useState(allValue);
+  const [statusFilter, setStatusFilter] = useState(allValue);
+
+  // Sections offered in the section dropdown: those of the chosen subject, or
+  // every section the teacher handles.
+  const sectionOptions = useMemo(() => {
+    const subjects = subjectFilter === allValue
+      ? teacherSubjects
+      : teacherSubjects.filter((subject) => String(subject.id) === subjectFilter);
+    return [...new Set(subjects.flatMap((subject) => subject.sections.map((section) => section.name)))].sort();
+  }, [subjectFilter, teacherSubjects]);
+
+  const search = query.trim().toLowerCase();
   const visibleSubjects = useMemo(
     () =>
-      teacherSubjects.filter(
-        (subject) =>
-          !query.trim() ||
-          subject.name.toLowerCase().includes(query.trim().toLowerCase()),
-      ),
-    [query, teacherSubjects],
+      teacherSubjects
+        .filter((subject) => subjectFilter === allValue || String(subject.id) === subjectFilter)
+        .map((subject) => {
+          const sections = subject.sections.filter(
+            (section) => sectionFilter === allValue || section.name === sectionFilter,
+          );
+          const allModules = sections.flatMap((section) =>
+            getClassModules(subject, section).map((module) => ({ ...module, sectionName: section.name })),
+          );
+          const subjectMatches = !search || subject.name.toLowerCase().includes(search);
+          const modules = allModules.filter(
+            (module) =>
+              (periodFilter === allValue || module.gradingPeriod === periodFilter) &&
+              (statusFilter === allValue || (statusFilter === "published") === Boolean(module.published)) &&
+              (subjectMatches || module.title.toLowerCase().includes(search)),
+          );
+          return { subject, sections, modules, published: allModules.filter((module) => module.published).length, total: allModules.length };
+        })
+        .filter((entry) => entry.sections.length > 0 && entry.modules.length > 0),
+    [getClassModules, periodFilter, search, sectionFilter, statusFilter, subjectFilter, teacherSubjects],
   );
+  const shownCount = visibleSubjects.reduce((total, entry) => total + entry.modules.length, 0);
+  const filtered = search || [subjectFilter, sectionFilter, periodFilter, statusFilter].some((value) => value !== allValue);
+
+  const clearFilters = () => {
+    setQuery("");
+    setSubjectFilter(allValue);
+    setSectionFilter(allValue);
+    setPeriodFilter(allValue);
+    setStatusFilter(allValue);
+  };
 
   return (
     <div className="space-y-5">
@@ -23,22 +66,80 @@ function TeacherModules({ onOpenClass }) {
         title="Modules"
         description="Review module coverage and open the correct class workspace to manage published learning materials."
       />
-      <label className="flex max-w-xl items-center gap-3 rounded-xl border border-stone-200 bg-white px-4 py-3 shadow-sm">
-        <Search className="h-5 w-5 text-stone-400" />
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search assigned subjects"
-          className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-        />
-      </label>
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-        {visibleSubjects.map((subject) => {
-          const modules = subject.sections.flatMap((section) =>
-            getClassModules(subject, section).map((module) => ({ ...module, sectionName: section.name })),
-          );
-          const published = modules.filter((module) => module.published).length;
-          return (
+      <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+        <label className="flex items-center gap-3 rounded-xl border border-stone-200 bg-white px-4 py-2.5">
+          <Search className="h-5 w-5 shrink-0 text-stone-400" />
+          <input
+            id="module-search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search subjects or module titles"
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+          />
+        </label>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <FilterSelect
+            id="module-subject"
+            label="Subject"
+            value={subjectFilter}
+            onChange={(value) => {
+              setSubjectFilter(value);
+              setSectionFilter(allValue);
+            }}
+          >
+            <option value={allValue}>All subjects</option>
+            {teacherSubjects.map((subject) => (
+              <option key={subject.id} value={String(subject.id)}>{subject.name}</option>
+            ))}
+          </FilterSelect>
+          <FilterSelect id="module-section" label="Class / Section" value={sectionFilter} onChange={setSectionFilter}>
+            <option value={allValue}>All sections</option>
+            {sectionOptions.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </FilterSelect>
+          <FilterSelect id="module-period" label="Grading period" value={periodFilter} onChange={setPeriodFilter}>
+            <option value={allValue}>All periods</option>
+            {gradingPeriods.map((period) => (
+              <option key={period} value={period}>{period}</option>
+            ))}
+          </FilterSelect>
+          <FilterSelect id="module-status" label="Status" value={statusFilter} onChange={setStatusFilter}>
+            <option value={allValue}>Published and draft</option>
+            <option value="published">Published only</option>
+            <option value="draft">Draft only</option>
+          </FilterSelect>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-stone-500">
+          <span>
+            Showing {shownCount} {shownCount === 1 ? "module" : "modules"}
+            {visibleSubjects.length > 0 && ` in ${visibleSubjects.length} ${visibleSubjects.length === 1 ? "subject" : "subjects"}`}
+          </span>
+          {filtered && (
+            <button type="button" onClick={clearFilters} className="font-semibold text-school-red hover:underline">
+              Clear filters
+            </button>
+          )}
+        </div>
+      </section>
+      {visibleSubjects.length === 0 ? (
+        <section className="rounded-2xl border border-stone-200 bg-white shadow-sm">
+          <EmptyState
+            icon={BookOpen}
+            title={teacherSubjects.length ? "No modules match these filters" : "No classes assigned yet"}
+            description={teacherSubjects.length
+              ? "Try another subject, section or grading period, or clear the filters to see every module."
+              : "Modules appear here once an administrator assigns you a class."}
+            action={filtered && (
+              <button type="button" onClick={clearFilters} className="rounded-xl bg-school-red px-4 py-2 text-sm font-bold text-white">
+                Clear filters
+              </button>
+            )}
+          />
+        </section>
+      ) : (
+        <section className={`grid grid-cols-1 gap-5 ${visibleSubjects.length > 1 ? "xl:grid-cols-2" : ""}`}>
+          {visibleSubjects.map(({ subject, sections, modules, published, total }) => (
             <article
               key={subject.id}
               className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm"
@@ -53,18 +154,18 @@ function TeacherModules({ onOpenClass }) {
                 <div className="absolute bottom-4 left-5 right-5 text-white">
                   <h2 className="text-xl font-black">{subject.name}</h2>
                   <p className="mt-1 text-xs font-semibold text-white/80">
-                    {published} of {modules.length} modules published
+                    {published} of {total} modules published
                   </p>
                 </div>
               </div>
               <div className="space-y-2 p-4">
                 {modules.map((module) => (
                   <div
-                    key={module.id}
+                    key={`${module.sectionName}-${module.id}`}
                     className="flex items-center gap-3 rounded-xl bg-stone-50 px-4 py-3"
                   >
                     <span
-                      className={`grid h-9 w-9 place-items-center rounded-lg ${module.published ? "bg-emerald-50 text-emerald-700" : "bg-stone-200 text-stone-500"}`}
+                      className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${module.published ? "bg-emerald-50 text-emerald-700" : "bg-stone-200 text-stone-500"}`}
                     >
                       {module.published ? (
                         <CheckCircle2 className="h-4 w-4" />
@@ -91,7 +192,7 @@ function TeacherModules({ onOpenClass }) {
                   Manage by section
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {subject.sections.map((section) => (
+                  {sections.map((section) => (
                     <button
                       key={section.id}
                       type="button"
@@ -105,10 +206,28 @@ function TeacherModules({ onOpenClass }) {
                 </div>
               </div>
             </article>
-          );
-        })}
-      </section>
+          ))}
+        </section>
+      )}
     </div>
+  );
+}
+
+function FilterSelect({ id, label, value, onChange, children }) {
+  return (
+    <label htmlFor={id} className="block min-w-0">
+      <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-stone-500">
+        {label}
+      </span>
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-medium text-stone-700 outline-none focus:border-school-red"
+      >
+        {children}
+      </select>
+    </label>
   );
 }
 
