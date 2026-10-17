@@ -407,16 +407,23 @@ export function buildTeacherData(overview) {
         return result.possible ? Math.round((result.earned / result.possible) * 100) : null;
       });
       const graded = studentPercentages.filter((value) => value !== null);
+      // No graded work yet: there is nothing to measure, which is not 0%.
       const percentage = graded.length
         ? Math.round(graded.reduce((total, value) => total + value, 0) / graded.length)
-        : 0;
+        : null;
 
       return {
         id: `${section.id}-${name}`,
         name,
         percentage,
-        status: getMasteryStatus(percentage),
+        status: percentage === null ? "No grades yet" : getMasteryStatus(percentage),
         linkedAssessments: indexes.map((index) => assessments[index]),
+        students: students.map((student, index) => ({
+          id: student.id,
+          name: student.name,
+          percentage: studentPercentages[index],
+          status: studentPercentages[index] === null ? "No grades yet" : getMasteryStatus(studentPercentages[index]),
+        })),
         studentsBelowMastery: studentPercentages.filter(
           (value) => value !== null && value < masteryThresholds.proficient,
         ).length,
