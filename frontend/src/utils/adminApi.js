@@ -235,6 +235,21 @@ export function toLog(row) {
 const rows = (response) => response.data?.data ?? [];
 
 // Loaders, one per admin resource.
+export function toPhotoRequest(row) {
+  const name = `${row.first_name} ${row.last_name}`.trim();
+  return {
+    id: row.user_id,
+    userId: row.user_id,
+    name,
+    initials: name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase(),
+    username: row.username,
+    role: row.role === "teacher" ? "Teacher" : "Student",
+    currentAvatar: row.avatar ?? "",
+    pendingAvatar: row.pending_avatar,
+    submittedAt: row.pending_avatar_at,
+  };
+}
+
 export const adminLoaders = {
   users: () => API.get("/users").then((r) => rows(r).filter((row) => row.role !== "admin").map(toUser)),
   subjects: () => API.get("/subjects").then((r) => rows(r).map(toSubject)),
@@ -245,10 +260,17 @@ export const adminLoaders = {
   peerPosts: () => API.get("/admin/discussions").then((r) => rows(r).map(toPeerPost)),
   blockedWords: () => API.get("/admin/blocked-words").then((r) => rows(r).map(toBlockedWord)),
   logs: () => API.get("/admin/logs").then((r) => rows(r).map(toLog)),
+  photoRequests: () => API.get("/admin/photo-requests").then((r) => rows(r).map(toPhotoRequest)),
 };
 
 // Writes. Each returns the axios promise; the store reloads what changed.
 export const adminRequests = {
+  reviewPhoto: (request, decision, reason) =>
+    API.post(`/admin/photo-requests/${request.userId}`, {
+      decision,
+      reason,
+      submitted_at: request.submittedAt,
+    }),
   createUser: (user) => API.post("/users", { ...userPayload(user), password: user.password }),
   updateUser: (user) => API.put(`/users/${user.dbId}`, userPayload(user)),
   setUserStatus: (user, status) =>

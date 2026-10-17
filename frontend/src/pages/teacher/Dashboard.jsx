@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -13,6 +12,9 @@ import {
   X,
 } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
+import useRememberedState from "../../hooks/useRememberedState";
+import TeacherTodo from "./TeacherTodo";
+import MiniCalendar from "../../components/MiniCalendar";
 import { savedUserFirstName } from "../../utils/savedUser";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import {
@@ -30,7 +32,7 @@ const statusStyle = {
   Resubmitted: "bg-violet-50 text-violet-700",
 };
 
-function TeacherDashboard({ onNavigate }) {
+function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
   const {
     teacherDashboardStats,
     teacherSubjects,
@@ -44,8 +46,9 @@ function TeacherDashboard({ onNavigate }) {
   const schoolDate = getSchoolDateParts(currentTime);
   const todaysSchedule = getTeacherScheduleForDate(currentTime);
   const submissionsRef = useRef(null);
+  const todoRef = useRef(null);
+  const [todoGroup, setTodoGroup] = useState(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [gradeOpen, setGradeOpen] = useState(false);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [audienceSubject, setAudienceSubject] = useState("all");
   const [audienceSection, setAudienceSection] = useState("all");
@@ -53,7 +56,7 @@ function TeacherDashboard({ onNavigate }) {
   const [posted, setPosted] = useState(false);
   const [postError, setPostError] = useState("");
   const [confirmingAnnouncement, setConfirmingAnnouncement] = useState(false);
-  const [filters, setFilters] = useState({
+  const [filters, setFilters] = useRememberedState("dashboard.submissions", {
     subject: "All",
     section: "All",
     sort: "Latest",
@@ -130,6 +133,21 @@ function TeacherDashboard({ onNavigate }) {
       ? `all ${audience.name} sections`
       : audience.sections.find((section) => section.id === audienceSection)?.name ?? audience.name
     : "all your classes";
+  // Assignment deadlines, shown as dots on the calendar.
+  const dueDates = useMemo(
+    () =>
+      new Set(
+        teacherSubjects.flatMap((subject) =>
+          subject.sections.flatMap((section) =>
+            getClassAssignments(subject, section)
+              .map((assignment) => parsePortalDate(assignment.due))
+              .filter(Boolean)
+              .map((date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`),
+          ),
+        ),
+      ),
+    [getClassAssignments, teacherSubjects],
+  );
   const assignmentSummary = useMemo(() => {
     const assignments = teacherSubjects.flatMap((subject) =>
       subject.sections.flatMap((section) =>
@@ -190,25 +208,6 @@ function TeacherDashboard({ onNavigate }) {
         : 0,
     };
   }, [getClassAssignments, teacherSubjects]);
-  const attentionItems = [
-    {
-      id: 1,
-      label: `${assignmentSummary.missing} missing submissions need follow-up`,
-      target: "Students",
-    },
-    {
-      id: 2,
-      label: assignmentSummary.nextDue
-        ? `${assignmentSummary.nextDue.title} is due ${assignmentSummary.nextDue.due}`
-        : "No upcoming assignment deadlines",
-      target: "Assignments",
-    },
-    {
-      id: 3,
-      label: `${assignmentSummary.late} late submissions need review`,
-      target: "Assignments",
-    },
-  ];
   const currentMinutes = schoolDate.hour * 60 + schoolDate.minute;
   const nextClass = todaysSchedule.find((item) => {
     const match = item.time.match(/(\d+):(\d+)\s*(AM|PM)/i);
@@ -231,7 +230,10 @@ function TeacherDashboard({ onNavigate }) {
     setScheduleOpen(false);
     if (label === "Active Classes") onNavigate("Classes");
     if (label === "Total Students") onNavigate("Students");
-    if (label === "To Grade") setGradeOpen(true);
+    if (label === "To Grade") {
+      setTodoGroup("grade");
+      todoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
     if (label === "Submission Rate") focusSubmissions();
   };
 
@@ -256,7 +258,6 @@ function TeacherDashboard({ onNavigate }) {
             type="button"
             onClick={() => {
               setScheduleOpen((value) => !value);
-              setGradeOpen(false);
             }}
             className="flex w-full items-center justify-between gap-4 rounded-xl border border-white/20 bg-white/10 px-5 py-4 text-left backdrop-blur-sm transition hover:bg-white/15 sm:min-w-56 md:w-auto"
           >
@@ -352,15 +353,8 @@ function TeacherDashboard({ onNavigate }) {
         ))}
       </section>
 
-      {gradeOpen && (
-        <ToGradeModal
-          onClose={() => setGradeOpen(false)}
-          onNavigate={onNavigate}
-          assignmentSummary={assignmentSummary}
-        />
-      )}
-
-      <section className="grid grid-cols-1 items-start gap-5 2xl:grid-cols-[minmax(0,1fr)_350px]">
+      <section className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0 space-y-5">
         <article className="rounded-2xl border border-stone-200 bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4 sm:px-6">
             <div>
@@ -416,8 +410,6 @@ function TeacherDashboard({ onNavigate }) {
             ))}
           </div>
         </article>
-
-        <aside className="space-y-4">
           <SubmissionsPanel
             ref={submissionsRef}
             filtered={filtered}
@@ -425,6 +417,18 @@ function TeacherDashboard({ onNavigate }) {
             sections={sections}
             setFilter={setFilter}
             onNavigate={onNavigate}
+          />
+        </div>
+
+        <aside className="space-y-4">
+          <MiniCalendar markedDates={dueDates} onOpenDay={onOpenCalendar} />
+          <TeacherTodo
+            ref={todoRef}
+            now={currentTime.getTime()}
+            onOpenClass={onOpenClass}
+            onNavigate={onNavigate}
+            openGroup={todoGroup}
+            onOpenGroupChange={setTodoGroup}
           />
           <article className="rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
             <div className="flex items-center justify-between">
@@ -517,30 +521,6 @@ function TeacherDashboard({ onNavigate }) {
               </div>
             )}
           </article>
-          <article className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-school-gold" />
-              <div>
-                <p className="text-xs font-semibold uppercase text-school-red">
-                  Needs attention
-                </p>
-                <h2 className="font-semibold text-stone-900">Action items</h2>
-              </div>
-            </div>
-            <div className="mt-3 space-y-1">
-              {attentionItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onNavigate(item.target)}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red"
-                >
-                  <span>{item.label}</span>
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              ))}
-            </div>
-          </article>
         </aside>
       </section>
       <ConfirmDialog
@@ -553,79 +533,6 @@ function TeacherDashboard({ onNavigate }) {
         onCancel={() => setConfirmingAnnouncement(false)}
         onConfirm={confirmAnnouncement}
       />
-    </div>
-  );
-}
-
-function ToGradeModal({ onClose, onNavigate, assignmentSummary }) {
-  const { teacherSubjects } = useTeacherData();
-  return (
-    <div
-      className="fixed inset-0 z-[70] grid place-items-center bg-stone-950/45 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="to-grade-title"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-              Review queue
-            </p>
-            <h2
-              id="to-grade-title"
-              className="mt-1 text-xl font-semibold text-stone-900"
-            >
-              {assignmentSummary.toGrade} submissions to grade
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid h-9 w-9 place-items-center rounded-lg text-stone-500 hover:bg-stone-100"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="space-y-2 p-4">
-          {teacherSubjects.map((subject) => (
-            <button
-              key={subject.id}
-              type="button"
-              onClick={() => {
-                onClose();
-                onNavigate("Assignments");
-              }}
-              className="flex w-full items-center justify-between rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-left hover:border-school-red/40 hover:bg-amber-50"
-            >
-              <span>
-                <b className="block text-sm text-stone-900">{subject.name}</b>
-                <span className="text-xs text-stone-500">
-                  Open grading queue
-                </span>
-              </span>
-              <span className="rounded-full bg-red-50 px-3 py-1 text-sm font-bold text-school-red">
-                {assignmentSummary.bySubject[subject.id] ?? 0}
-              </span>
-            </button>
-          ))}
-        </div>
-        <div className="border-t border-stone-100 p-4">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onNavigate("Assignments");
-            }}
-            className="w-full rounded-xl bg-school-red px-4 py-3 text-sm font-semibold text-white hover:bg-school-red-dark"
-          >
-            View all submissions
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -657,7 +564,7 @@ function SubmissionsPanel({
         <h2 className="mt-1 text-lg font-semibold text-stone-900">
           Recent Submissions
         </h2>
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
           {options.map(([key, values]) => (
             <select
               key={key}

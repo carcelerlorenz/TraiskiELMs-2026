@@ -17,6 +17,7 @@ import {
   MessageIcon,
 } from "../../components/PortalIcons";
 import useCurrentTime from "../../hooks/useCurrentTime";
+import useMediaQuery from "../../hooks/useMediaQuery";
 import {
   formatSchoolDate,
   getAcademicContext,
@@ -62,7 +63,7 @@ function Dashboard({
       return { ...group, subjects, total: subjects.reduce((sum, item) => sum + item.count, 0) };
     })
     .filter((group) => group.total > 0);
-  const needsPhoto = !identity.avatar;
+  const needsPhoto = !identity.avatar && !identity.pendingAvatar;
   const [openTaskGroup, setOpenTaskGroup] = useState(null);
   const currentTime = useCurrentTime(1_000);
   const schoolDate = getSchoolDateParts(currentTime);
@@ -140,11 +141,16 @@ function Dashboard({
   ];
   const visibleSubjects =
     courseTab === "enrolled" ? enrolledSubjects : completedSubjects;
-  const coursesPerPage = 3;
+  // Three course cards fit side by side from 1440px; between that and phone
+  // width (where cards stack) two fit beside the calendar column.
+  const wideCourses = useMediaQuery("(min-width: 1440px)");
+  const stackedCourses = !useMediaQuery("(min-width: 640px)");
+  const coursesPerPage = wideCourses || stackedCourses ? 3 : 2;
   const lastCourseStart = Math.max(0, visibleSubjects.length - coursesPerPage);
+  const firstCourse = Math.min(courseStart, lastCourseStart);
   const displayedSubjects = visibleSubjects.slice(
-    courseStart,
-    courseStart + coursesPerPage,
+    firstCourse,
+    firstCourse + coursesPerPage,
   );
 
   const changeCourseTab = (tab) => {
@@ -248,7 +254,7 @@ function Dashboard({
       </section>
 
       {/* Courses + Right Sidebar */}
-      <section className="grid grid-cols-1 gap-5 2xl:grid-cols-[minmax(0,1fr)_320px]">
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         {/* My Courses */}
         <section className="flex h-full flex-col rounded-2xl border border-stone-200 bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-stone-100 px-4 py-4 sm:px-6 sm:py-5">
@@ -309,17 +315,15 @@ function Dashboard({
 
             <div className="flex items-center gap-2">
               <span className="mr-1 text-sm font-medium text-stone-500">
-                {courseStart + 1}–
-                {Math.min(courseStart + coursesPerPage, visibleSubjects.length)}{" "}
+                {firstCourse + 1}–
+                {Math.min(firstCourse + coursesPerPage, visibleSubjects.length)}{" "}
                 of {visibleSubjects.length}
               </span>
               <button
                 type="button"
                 aria-label="Previous courses"
-                disabled={courseStart === 0}
-                onClick={() =>
-                  setCourseStart((current) => Math.max(0, current - 1))
-                }
+                disabled={firstCourse === 0}
+                onClick={() => setCourseStart(Math.max(0, firstCourse - 1))}
                 className="grid h-9 w-9 place-items-center rounded-full border border-stone-200 bg-white text-school-red shadow-sm transition hover:border-school-red hover:bg-red-50 disabled:cursor-not-allowed disabled:text-stone-300 disabled:shadow-none disabled:hover:border-stone-200 disabled:hover:bg-white"
               >
                 <ChevronLeft className="h-5 w-5" />
@@ -327,12 +331,8 @@ function Dashboard({
               <button
                 type="button"
                 aria-label="Next courses"
-                disabled={courseStart === lastCourseStart}
-                onClick={() =>
-                  setCourseStart((current) =>
-                    Math.min(lastCourseStart, current + 1),
-                  )
-                }
+                disabled={firstCourse === lastCourseStart}
+                onClick={() => setCourseStart(Math.min(lastCourseStart, firstCourse + 1))}
                 className="grid h-9 w-9 place-items-center rounded-full bg-school-red text-white shadow-sm transition hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400 disabled:shadow-none"
               >
                 <ChevronRight className="h-5 w-5" />
@@ -342,7 +342,7 @@ function Dashboard({
 
           <div
             role="tabpanel"
-            className="grid grid-cols-1 flex-1 items-stretch gap-4 p-3 sm:grid-cols-2 sm:p-5 xl:grid-cols-3"
+            className={`grid flex-1 items-stretch gap-4 p-3 sm:p-5 ${stackedCourses ? "grid-cols-1" : coursesPerPage === 3 ? "grid-cols-3" : "grid-cols-2"}`}
           >
             {displayedSubjects.map((subject) => (
               <button

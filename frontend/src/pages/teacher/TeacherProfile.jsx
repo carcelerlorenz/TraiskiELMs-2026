@@ -24,6 +24,7 @@ import { formatSchoolDate, getAcademicContext } from "../../utils/dateTime";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import useDialogAccessibility from "../../hooks/useDialogAccessibility";
 import { FeedbackBanner } from "../../components/UIFeedback";
+import PhotoReviewStatus from "../../components/PhotoReviewStatus";
 
 const emptyProfile = { id: "", name: "", email: "", username: "", advisoryClass: "", phone: "", officeHours: "", bio: "", avatar: "" };
 
@@ -74,6 +75,8 @@ function TeacherProfile({ onOpenClass }) {
         draft.bio !== contact.bio ||
         draftAvatar !== avatar),
   );
+  const initials = profile.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
+  const subjectNames = teacherSubjects.map((subject) => subject.name).join(", ");
   const sectionCount = teacherSubjects.reduce((total, subject) => total + subject.sections.length, 0);
   const submissionsToGrade = teacherDashboardStats.toGrade;
 
@@ -110,9 +113,15 @@ function TeacherProfile({ onOpenClass }) {
   };
 
   const saveProfile = async () => {
+    const photoChanged = draftAvatar !== avatar;
     try {
-      await actions.saveProfile({ ...draft, avatar: draftAvatar });
-      setProfileFeedback({ type: "success", message: "Profile changes saved successfully." });
+      await actions.saveProfile({ ...draft, ...(photoChanged && { avatar: draftAvatar }) });
+      setProfileFeedback({
+        type: "success",
+        message: photoChanged && draftAvatar
+          ? "Profile saved. Your new photo was sent to an administrator and will appear once approved."
+          : "Profile changes saved successfully.",
+      });
       setEditing(false);
     } catch (error) {
       setProfileFeedback({ type: "error", message: error.message });
@@ -133,13 +142,13 @@ function TeacherProfile({ onOpenClass }) {
                 className="h-full w-full object-cover"
               />
             ) : (
-              "AC"
+              initials
             )}
           </span>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start"><span className="rounded-full bg-white/15 px-3 py-1 text-xs font-black uppercase tracking-wider text-amber-100">Teacher Profile</span><span className="flex items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-bold text-emerald-100"><BadgeCheck className="h-3.5 w-3.5" />Active faculty</span></div>
             <h1 className="mt-3 text-3xl font-black sm:text-4xl">{profile.name}</h1>
-            <p className="mt-1 text-base font-semibold text-red-100">Senior High School Faculty • Oral Communication</p>
+            <p className="mt-1 text-base font-semibold text-red-100">Senior High School Faculty{subjectNames ? ` • ${subjectNames}` : ""}</p>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-red-100/90">{contact.bio || "Add a short bio from Edit profile."}</p>
           </div>
           <button type="button" onClick={openProfileEditor} className="flex shrink-0 items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-3 text-sm font-black backdrop-blur-sm hover:bg-white/20"><Pencil className="h-4 w-4" />Edit profile</button>
@@ -155,6 +164,11 @@ function TeacherProfile({ onOpenClass }) {
           {profileFeedback.message}
         </FeedbackBanner>
       )}
+      <PhotoReviewStatus
+        pendingAvatar={profile.pendingAvatar}
+        pendingAt={profile.pendingAvatarAt}
+        reviewNote={profile.avatarReviewNote}
+      />
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[[teacherSubjects.length, "Handled subjects", BookOpen], [sectionCount, "Class sections", School], [teacherDashboardStats.totalStudents, "Total learners", UsersRound], [submissionsToGrade, "Submissions to grade", BadgeCheck]].map(([value, label, Icon]) => <article key={label} className="flex items-center gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm"><span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-school-red"><Icon className="h-6 w-6" /></span><div><p className="text-2xl font-black text-stone-900">{value}</p><p className="text-sm text-stone-500">{label}</p></div></article>)}
@@ -225,7 +239,7 @@ function TeacherProfile({ onOpenClass }) {
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      "AC"
+                      initials
                     )}
                   </span>
                   <div className="min-w-0 flex-1">
@@ -258,7 +272,8 @@ function TeacherProfile({ onOpenClass }) {
                       )}
                     </div>
                     <p className="mt-2 text-xs text-stone-500">
-                      JPG, PNG, or WebP. Maximum file size is 2 MB.
+                      JPG, PNG, or WebP. Maximum file size is 2 MB. An
+                      administrator checks new photos before others see them.
                     </p>
                     {photoError && (
                       <p className="mt-1 text-xs font-semibold text-school-red">
@@ -309,9 +324,15 @@ function TeacherProfile({ onOpenClass }) {
                   className="mt-2 w-full resize-none rounded-xl border border-stone-200 bg-white px-3 py-2.5 outline-none focus:border-school-red"
                 />
               </label>
+              <PhotoReviewStatus
+                pendingAvatar={profile.pendingAvatar}
+                pendingAt={profile.pendingAvatarAt}
+                reviewNote={profile.avatarReviewNote}
+                compact
+              />
               <p className="text-xs leading-5 text-stone-500">
-                Your profile picture is saved on this browser. Official faculty
-                records remain read-only.
+                Your name, email and official faculty records are managed by
+                the school and can only be changed by an administrator.
               </p>
             </div>
 

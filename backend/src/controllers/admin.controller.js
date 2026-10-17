@@ -2,6 +2,7 @@ import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { clearBlockedWords } from "../utils/profanity.js";
+import { notifyUsers } from "../utils/notify.js";
 
 const contentTables = {
     assignments: { table: "assignments", key: "assignment_id", label: "Assignment" },
@@ -451,5 +452,86 @@ export async function removeBlockedWord(req, res) {
         if (dbErrorResponse(res, error)) return;
         console.error("Remove blocked word error:", error);
         res.status(500).json({ success: false, message: "Failed to unblock the word." });
+    }
+}
+
+
+// PROFILE PHOTOS WAITING FOR APPROVAL (oldest first)
+export async function getPhotoRequests(req, res) {
+    try {
+        const [rows] = await pool.query(
+            `SELECT u.user_id, u.first_name, u.last_name, u.username, u.email, u.role,
+                    p.avatar, p.pending_avatar, p.pending_avatar_at
+             FROM user_profiles p
+             JOIN users u ON u.user_id = p.user_id
+             WHERE p.pending_avatar IS NOT NULL AND u.status = 'active'
+             ORDER BY p.pending_avatar_at, u.user_id`
+        );
+        res.json({ success: true, data: rows });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Photo requests error:", error);
+        res.status(500).json({ success: false, message: "Could not load the photo requests." });
+    }
+}
+
+// APPROVE OR REJECT A PROFILE PHOTO
+// body: { decision: "approve" | "reject", reason?, submitted_at }
+// `submitted_at` is the request the admin looked at: if the user has sent a
+// newer photo since, nothing changes and the admin sees the new one first.
+export async function reviewPhotoRequest(req, res) {
+    try {
+        const { decision, reason, submitted_at } = req.body;
+        if (!["approve", "reject"].includes(decision)) {
+            return res.status(400).json({ success: false, message: "Choose approve or reject." });
+        }
+        const note = String(reason ?? "").trim().slice(0, 255);
+
+        const [[row]] = await pool.query(
+            `SELECT u.user_id, u.first_name, u.last_name, u.username, p.pending_avatar_at
+             FROM user_profiles p JOIN users u ON u.user_id = p.user_id
+             WHERE p.user_id = ? AND p.pending_avatar IS NOT NULL`,
+            [req.params.userId]
+        );
+        if (!row) {
+            return res.status(404).json({ success: false, message: "This photo request was already handled." });
+        }
+        if (submitted_at && new Date(submitted_at).getTime() !== new Date(row.pending_avatar_at).getTime()) {
+            return res.status(409).json({ success: false, message: "This user sent a newer photo. Review the new one." });
+        }
+
+        const [result] = decision === "approve"
+            ? await pool.query(
+                `UPDATE user_profiles
+                 SET avatar = pending_avatar, pending_avatar = NULL, pending_avatar_at = NULL, avatar_review_note = NULL
+                 WHERE user_id = ? AND pending_avatar_at = ?`,
+                [row.user_id, row.pending_avatar_at]
+            )
+            : await pool.query(
+                `UPDATE user_profiles
+                 SET pending_avatar = NULL, pending_avatar_at = NULL, avatar_review_note = ?
+                 WHERE user_id = ? AND pending_avatar_at = ?`,
+                [note || "The photo did not meet the school's photo guidelines.", row.user_id, row.pending_avatar_at]
+            );
+        if (result.affectedRows === 0) {
+            return res.status(409).json({ success: false, message: "This user sent a newer photo. Review the new one." });
+        }
+
+        const target = `${row.first_name} ${row.last_name} (${row.username})`;
+        await logActivity(req, decision === "approve" ? "Approved profile photo" : "Rejected profile photo", target, "Accounts");
+        await notifyUsers([row.user_id], {
+            title: "Profile photo",
+            message: decision === "approve"
+                ? "Your new profile photo was approved and is now visible."
+                : `Your new profile photo was not approved${note ? `: ${note}` : "."} You can choose another photo.`,
+            category: "Account",
+            page: "Profile"
+        });
+
+        res.json({ success: true, message: decision === "approve" ? "Photo approved." : "Photo rejected." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Photo review error:", error);
+        res.status(500).json({ success: false, message: "Could not save the decision. Please try again." });
     }
 }

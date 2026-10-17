@@ -845,7 +845,7 @@ function App() {
             />
           ) : activePage === "Dashboard" ? (
             userRole === "teacher" ? (
-              <TeacherDashboard onNavigate={goToPage} />
+              <TeacherDashboard onNavigate={goToPage} onOpenClass={openTeacherClass} onOpenCalendar={openCalendar} />
             ) : (
               <Dashboard
                 onNavigate={goToPage}
@@ -879,7 +879,11 @@ function App() {
           ) : userRole === "teacher" && activePage === "Modules" ? (
             <TeacherModules onOpenClass={openTeacherClass} />
           ) : userRole === "teacher" && activePage === "Calendar" ? (
-            <TeacherCalendar onOpenClass={openTeacherClass} />
+            <TeacherCalendar
+              key={selectedDate ? `${selectedDate.year}-${selectedDate.monthIndex}-${selectedDate.day}` : "today"}
+              onOpenClass={openTeacherClass}
+              initialSelectedDate={selectedDate}
+            />
           ) : userRole === "teacher" && activePage === "Students" ? (
             <TeacherStudents onOpenClass={openTeacherClass} />
           ) : userRole === "teacher" && activePage === "Gradebook" ? (

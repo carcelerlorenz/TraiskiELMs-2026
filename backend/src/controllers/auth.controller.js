@@ -238,7 +238,10 @@ const meSelect = `
         p.contact_number,
         p.office_hours,
         p.bio,
-        p.avatar
+        p.avatar,
+        p.pending_avatar,
+        p.pending_avatar_at,
+        p.avatar_review_note
     FROM users u
     LEFT JOIN user_profiles p ON p.user_id = u.user_id
     WHERE u.user_id = ?`;
@@ -277,6 +280,8 @@ export async function getMe(req, res) {
 
 
 // UPDATE MY PROFILE (contact details and photo; name, email and role stay admin-managed)
+// A new photo from a student or teacher waits for an administrator's approval;
+// until then everyone keeps seeing the current one. Removing a photo is instant.
 export async function updateMe(req, res) {
     try {
         const { contact_number, office_hours, bio, avatar } = req.body;
@@ -290,28 +295,72 @@ export async function updateMe(req, res) {
         }
 
         // Only the fields sent are changed (e.g. a photo-only save keeps the contact number).
-        const changes = { contact_number, office_hours, bio, avatar };
+        const changes = { contact_number, office_hours, bio };
         const columns = Object.keys(changes).filter((key) => changes[key] !== undefined);
 
-        if (columns.length === 0) {
+        if (columns.length === 0 && avatar === undefined) {
             return res.status(400).json({
                 success: false,
                 message: "Nothing to update."
             });
         }
 
-        await pool.query(
-            `INSERT INTO user_profiles (user_id, ${columns.join(", ")})
-             VALUES (?, ${columns.map(() => "?").join(", ")})
-             ON DUPLICATE KEY UPDATE ${columns.map((column) => `${column} = VALUES(${column})`).join(", ")}`,
-            [req.user.user_id, ...columns.map((column) => changes[column] || null)]
-        );
+        if (columns.length > 0) {
+            await pool.query(
+                `INSERT INTO user_profiles (user_id, ${columns.join(", ")})
+                 VALUES (?, ${columns.map(() => "?").join(", ")})
+                 ON DUPLICATE KEY UPDATE ${columns.map((column) => `${column} = VALUES(${column})`).join(", ")}`,
+                [req.user.user_id, ...columns.map((column) => changes[column] || null)]
+            );
+        }
+
+        let photoSent = false;
+        if (avatar !== undefined) {
+            const [[current]] = await pool.query(
+                "SELECT avatar, pending_avatar FROM user_profiles WHERE user_id = ?",
+                [req.user.user_id]
+            );
+            if (!avatar) {
+                // Removing the photo (and any request waiting) needs no approval.
+                await pool.query(
+                    `INSERT INTO user_profiles (user_id, avatar) VALUES (?, NULL)
+                     ON DUPLICATE KEY UPDATE avatar = NULL, pending_avatar = NULL, pending_avatar_at = NULL`,
+                    [req.user.user_id]
+                );
+            } else if (req.user.role === "admin") {
+                await pool.query(
+                    `INSERT INTO user_profiles (user_id, avatar) VALUES (?, ?)
+                     ON DUPLICATE KEY UPDATE avatar = VALUES(avatar)`,
+                    [req.user.user_id, avatar]
+                );
+            } else if (avatar !== current?.avatar && avatar !== current?.pending_avatar) {
+                await pool.query(
+                    `INSERT INTO user_profiles (user_id, pending_avatar, pending_avatar_at) VALUES (?, ?, NOW())
+                     ON DUPLICATE KEY UPDATE pending_avatar = VALUES(pending_avatar), pending_avatar_at = NOW(), avatar_review_note = NULL`,
+                    [req.user.user_id, avatar]
+                );
+                photoSent = true;
+            }
+        }
 
         const [users] = await pool.query(meSelect, [req.user.user_id]);
 
+        if (photoSent) {
+            const me = users[0];
+            const target = `${me.first_name} ${me.last_name} (${me.username})`;
+            await logActivity(req, "Profile photo sent for approval", target, "Accounts");
+            const [admins] = await pool.query("SELECT user_id FROM users WHERE role = 'admin' AND status = 'active'");
+            await notifyUsers(admins.map((admin) => admin.user_id), {
+                title: "Profile photo to review",
+                message: `${target}, ${me.role}, sent a new profile photo. Review it in User Management.`,
+                category: "Account",
+                page: "User Management"
+            });
+        }
+
         return res.status(200).json({
             success: true,
-            message: "Profile saved.",
+            message: photoSent ? "Your new photo was sent to an administrator for approval." : "Profile saved.",
             data: users[0]
         });
 

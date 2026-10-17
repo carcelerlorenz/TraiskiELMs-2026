@@ -20,12 +20,21 @@ const weekdayIndexes = {
   Sat: 6,
 };
 
-function TeacherCalendar({ onOpenClass }) {
+function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
   const { teacherSubjects, getClassAssignments } = useTeacherData();
   const currentTime = useCurrentTime();
   const today = getSchoolDateParts(currentTime);
-  const [calendarOffset, setCalendarOffset] = useState(0);
-  const [selection, setSelection] = useState(null);
+  // Opened from a day on the dashboard calendar: start on that month and day.
+  const [calendarOffset, setCalendarOffset] = useState(() =>
+    initialSelectedDate
+      ? (initialSelectedDate.year - today.year) * 12 + (initialSelectedDate.monthIndex - today.monthIndex)
+      : 0,
+  );
+  const [selection, setSelection] = useState(() =>
+    initialSelectedDate
+      ? { monthKey: `${initialSelectedDate.year}-${initialSelectedDate.monthIndex}`, day: initialSelectedDate.day }
+      : null,
+  );
   const safeCalendarOffset = Number.isInteger(calendarOffset)
     ? calendarOffset
     : 0;

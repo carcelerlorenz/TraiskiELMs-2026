@@ -27,7 +27,8 @@ export async function getOverview(req, res) {
                     (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
                      FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
                      WHERE e.student_id = u.user_id AND c.status = 'active') AS class_name,
-                    p.contact_number, p.address, p.avatar
+                    p.contact_number, p.address, p.avatar,
+                    p.pending_avatar, p.pending_avatar_at, p.avatar_review_note
              FROM users u
              LEFT JOIN user_profiles p ON p.user_id = u.user_id
              WHERE u.user_id = ?`,
