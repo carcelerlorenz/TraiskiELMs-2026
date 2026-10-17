@@ -301,7 +301,7 @@ function PeerModeration({ store }) {
 
       <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 p-3">
-          <div className="flex gap-1 rounded-xl bg-stone-100 p-1">
+          <div className="flex max-w-full flex-wrap gap-1 rounded-xl bg-stone-100 p-1">
             <button
               type="button"
               onClick={() => setReportedOnly(false)}
