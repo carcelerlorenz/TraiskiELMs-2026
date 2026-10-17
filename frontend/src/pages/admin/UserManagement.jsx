@@ -21,6 +21,7 @@ import {
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import { splitName } from "../../utils/adminApi";
+import PhotoRequests from "./PhotoRequests";
 
 const emptyUser = {
   name: "",
@@ -229,6 +230,8 @@ function UserManagement({ store }) {
           <span className="flex items-start gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />{passwordNotice}</span>
         </FeedbackBanner>
       )}
+
+      <PhotoRequests store={store} />
 
       <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
         <AdminToolbar query={query} onQueryChange={setQuery} placeholder="Search name, ID, email, or class">

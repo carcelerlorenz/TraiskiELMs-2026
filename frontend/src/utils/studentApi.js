@@ -223,6 +223,9 @@ export function buildStudentData(overview) {
     contactNumber: me.contact_number ?? "",
     address: me.address ?? "",
     avatar: me.avatar ?? "",
+    pendingAvatar: me.pending_avatar ?? "",
+    pendingAvatarAt: me.pending_avatar_at ?? null,
+    avatarReviewNote: me.avatar_review_note ?? "",
   };
 
   return {

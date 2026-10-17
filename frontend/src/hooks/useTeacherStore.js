@@ -18,6 +18,9 @@ function toProfile(row) {
     officeHours: row.office_hours ?? "",
     bio: row.bio ?? "",
     avatar: row.avatar ?? "",
+    pendingAvatar: row.pending_avatar ?? "",
+    pendingAvatarAt: row.pending_avatar_at ?? null,
+    avatarReviewNote: row.avatar_review_note ?? "",
   };
 }
 

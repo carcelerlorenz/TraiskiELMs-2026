@@ -5,9 +5,11 @@ import {
     getBlockedWords,
     getContent,
     getDiscussionsForModeration,
+    getPhotoRequests,
     moderateDiscussion,
     moderateReply,
     removeBlockedWord,
+    reviewPhotoRequest,
     updateContentStatus
 } from "../controllers/admin.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
@@ -30,5 +32,7 @@ router.get("/blocked-words", getBlockedWords);
 router.post("/blocked-words", addBlockedWord);
 router.delete("/blocked-words/:id", removeBlockedWord);
 router.get("/logs", getActivityLogs);
+router.get("/photo-requests", getPhotoRequests);
+router.post("/photo-requests/:userId", reviewPhotoRequest);
 
 export default router;

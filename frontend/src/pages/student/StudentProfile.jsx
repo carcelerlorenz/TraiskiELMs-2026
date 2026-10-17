@@ -19,6 +19,8 @@ import useCurrentTime from "../../hooks/useCurrentTime";
 import { getAcademicContext } from "../../utils/dateTime";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import useDialogAccessibility from "../../hooks/useDialogAccessibility";
+import { FeedbackBanner } from "../../components/UIFeedback";
+import PhotoReviewStatus from "../../components/PhotoReviewStatus";
 
 function getStudentDetails(identity, enrolledSubjects) {
   return [
@@ -47,6 +49,7 @@ function StudentProfile({ onNavigate }) {
       )
     : 0;
   const [photoSaveError, setPhotoSaveError] = useState("");
+  const [photoNotice, setPhotoNotice] = useState("");
   const [editingPhoto, setEditingPhoto] = useState(false);
   const [draftAvatar, setDraftAvatar] = useState(avatar);
   const [photoError, setPhotoError] = useState("");
@@ -82,9 +85,16 @@ function StudentProfile({ onNavigate }) {
   };
 
   const savePhoto = async () => {
+    if (draftAvatar === avatar) {
+      setEditingPhoto(false);
+      return;
+    }
     try {
       await actions.saveAvatar(draftAvatar);
       setPhotoSaveError("");
+      setPhotoNotice(draftAvatar
+        ? "Your new photo was sent to an administrator. It will appear once approved."
+        : "Your profile photo was removed.");
       setEditingPhoto(false);
     } catch (error) {
       setPhotoSaveError(error.message);
@@ -135,6 +145,13 @@ function StudentProfile({ onNavigate }) {
         </div>
         <div className="h-1.5 bg-school-gold" />
       </section>
+
+      {photoNotice && <FeedbackBanner type="success" onDismiss={() => setPhotoNotice("")}>{photoNotice}</FeedbackBanner>}
+      <PhotoReviewStatus
+        pendingAvatar={identity.pendingAvatar}
+        pendingAt={identity.pendingAvatarAt}
+        reviewNote={identity.avatarReviewNote}
+      />
 
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5">
@@ -293,16 +310,24 @@ function StudentProfile({ onNavigate }) {
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  "JD"
+                  identity.initials || "?"
                 )}
               </span>
               <p className="mt-4 text-sm font-semibold text-stone-800">
                 Choose your profile picture
               </p>
               <p className="mt-1 text-xs leading-5 text-stone-500">
-                JPG, PNG, or WebP up to 2 MB. Your selected image is kept on
-                this device for your current TraiSki profile.
+                JPG, PNG, or WebP up to 2 MB. An administrator checks new
+                photos before others can see them.
               </p>
+              <div className="mt-3 w-full">
+                <PhotoReviewStatus
+                  pendingAvatar={identity.pendingAvatar}
+                  pendingAt={identity.pendingAvatarAt}
+                  reviewNote={identity.avatarReviewNote}
+                  compact
+                />
+              </div>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
@@ -348,7 +373,7 @@ function StudentProfile({ onNavigate }) {
                 onClick={savePhoto}
                 className="flex items-center gap-2 rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark"
               >
-                <Save className="h-4 w-4" /> Save photo
+                <Save className="h-4 w-4" /> {draftAvatar && draftAvatar !== avatar ? "Send for approval" : "Save photo"}
               </button>
             </div>
           </section>

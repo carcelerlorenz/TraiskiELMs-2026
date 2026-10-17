@@ -4,6 +4,7 @@ import {
   CircleHelp,
   FileStack,
   GraduationCap,
+  ImageUp,
   Megaphone,
   School,
   ShieldCheck,
@@ -39,6 +40,8 @@ function AdminDashboard({ store, onNavigate }) {
     ["Review reports", "Moderate reported Peer Learning content", ShieldCheck, "Peer Moderation"],
   ];
 
+  const photoRequests = store.photoRequests.length;
+
   return (
     <div className="space-y-5">
       <AdminPageHeader
@@ -57,6 +60,25 @@ function AdminDashboard({ store, onNavigate }) {
           </div>
         }
       />
+
+      {photoRequests > 0 && (
+        <button
+          type="button"
+          onClick={() => onNavigate("User Management")}
+          className="flex w-full items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-left shadow-sm transition hover:border-school-red/40"
+        >
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-school-red">
+            <ImageUp className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <b className="block text-stone-900">
+              {photoRequests} profile {photoRequests === 1 ? "photo is" : "photos are"} waiting for approval
+            </b>
+            <span className="text-sm text-stone-500">Review them in User Management.</span>
+          </span>
+          <ChevronRight className="h-5 w-5 shrink-0 text-stone-400" />
+        </button>
+      )}
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {stats.map(([label, value, Icon, page]) => (

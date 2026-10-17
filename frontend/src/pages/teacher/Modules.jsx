@@ -1,19 +1,23 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { BookOpen, CheckCircle2, ChevronRight, Eye, Search } from "lucide-react";
 import TeacherPageHeader from "../../components/TeacherPageHeader";
 import { EmptyState } from "../../components/UIFeedback";
 import { useTeacherData } from "../../contexts/teacherData";
 import { gradingPeriods } from "../../utils/teacherApi";
+import useRememberedState from "../../hooks/useRememberedState";
 
 const allValue = "all";
 
 function TeacherModules({ onOpenClass }) {
   const { teacherSubjects, getClassModules } = useTeacherData();
-  const [query, setQuery] = useState("");
-  const [subjectFilter, setSubjectFilter] = useState(allValue);
-  const [sectionFilter, setSectionFilter] = useState(allValue);
-  const [periodFilter, setPeriodFilter] = useState(allValue);
-  const [statusFilter, setStatusFilter] = useState(allValue);
+  // Remembered, so opening a class and coming back keeps the same view.
+  const [query, setQuery] = useRememberedState("modules.query", "");
+  const [savedSubject, setSubjectFilter] = useRememberedState("modules.subject", allValue);
+  const [savedSection, setSectionFilter] = useRememberedState("modules.section", allValue);
+  const [periodFilter, setPeriodFilter] = useRememberedState("modules.period", allValue);
+  const [statusFilter, setStatusFilter] = useRememberedState("modules.status", allValue);
+  // A remembered subject or section the teacher no longer has shows everything.
+  const subjectFilter = teacherSubjects.some((subject) => String(subject.id) === savedSubject) ? savedSubject : allValue;
 
   // Sections offered in the section dropdown: those of the chosen subject, or
   // every section the teacher handles.
@@ -23,6 +27,7 @@ function TeacherModules({ onOpenClass }) {
       : teacherSubjects.filter((subject) => String(subject.id) === subjectFilter);
     return [...new Set(subjects.flatMap((subject) => subject.sections.map((section) => section.name)))].sort();
   }, [subjectFilter, teacherSubjects]);
+  const sectionFilter = sectionOptions.includes(savedSection) ? savedSection : allValue;
 
   const search = query.trim().toLowerCase();
   const visibleSubjects = useMemo(

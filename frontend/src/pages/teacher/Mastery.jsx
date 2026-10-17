@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import useRememberedState from "../../hooks/useRememberedState";
 import {
   Award,
   BookOpenCheck,
@@ -69,11 +70,11 @@ function TeacherMastery() {
 
 function MasteryReport() {
   const { teacherSubjects, getMasteryData } = useTeacherData();
-  const [subjectId, setSubjectId] = useState(teacherSubjects[0].id);
+  const [subjectId, setSubjectId] = useRememberedState("mastery.subject", teacherSubjects[0].id);
   const subject =
     teacherSubjects.find((item) => item.id === subjectId) ?? teacherSubjects[0];
-  const [sectionId, setSectionId] = useState(subject.sections[0].id);
-  const [period, setPeriod] = useState(gradingPeriods[0]);
+  const [sectionId, setSectionId] = useRememberedState("mastery.section", subject.sections[0].id);
+  const [period, setPeriod] = useRememberedState("mastery.period", gradingPeriods[0]);
   const [expandedCompetencyId, setExpandedCompetencyId] = useState(null);
   const section =
     subject.sections.find((item) => item.id === sectionId) ?? subject.sections[0];

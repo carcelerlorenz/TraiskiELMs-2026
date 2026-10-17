@@ -468,7 +468,7 @@ export const teacherRequests = {
       contact_number: profile.phone,
       office_hours: profile.officeHours,
       bio: profile.bio,
-      avatar: profile.avatar || null,
+      ...(profile.avatar !== undefined && { avatar: profile.avatar || null }),
     }, { timeout: 5 * 60_000 }).then((response) => response.data.data),
 
   createAssignment: (classId, form) =>
