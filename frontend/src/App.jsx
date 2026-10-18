@@ -451,6 +451,18 @@ function App() {
     setPublicLegalPage(page);
   };
 
+  // Remembers the signed-in user (the server has set the cookie) and returns
+  // the account the portal opens with.
+  const completeSignIn = (user, identifier, remember) => {
+    saveSignIn(user, remember);
+    return {
+      id: user.user_id ?? user.id,
+      account: user.username || user.email || identifier,
+      role: user.role ? user.role.toLowerCase() : "student",
+      mustChangePassword: user.mustChangePassword || false,
+    };
+  };
+
   // Signs in through the backend; every account lives in the database.
   const handleAuthenticate = async (identifier, password, remember = false) => {
     try {
@@ -459,6 +471,12 @@ function App() {
         password: password,
         remember,
       });
+
+      // A right password leads to the second step: a code texted to the
+      // user's phone (components/SignInCodeStep.jsx).
+      if (response.data?.data?.two_step) {
+        return { ok: false, twoStep: response.data.data, message: response.data.message };
+      }
 
       // Backend responds with { success, message, data: { user } } and sets
       // the sign-in cookie.
@@ -472,17 +490,7 @@ function App() {
         };
       }
 
-      saveSignIn(user, remember);
-
-      return {
-        ok: true,
-        account: {
-          id: user.user_id ?? user.id,
-          account: user.username || user.email || identifier,
-          role: user.role ? user.role.toLowerCase() : "student",
-          mustChangePassword: user.mustChangePassword || false,
-        },
-      };
+      return { ok: true, account: completeSignIn(user, identifier, remember) };
     } catch (error) {
       // The backend answered (wrong password, inactive account, too many tries).
       if (error.response) {
@@ -734,6 +742,7 @@ function App() {
     return (
       <LoginPage
         onAuthenticate={handleAuthenticate}
+        onCodeVerified={completeSignIn}
         onOpenLegal={openPublicLegalPage}
         onLogin={handleSuccessfulLogin}
       />

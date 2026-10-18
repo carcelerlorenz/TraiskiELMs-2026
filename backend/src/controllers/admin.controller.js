@@ -177,9 +177,11 @@ export async function getDiscussionsForModeration(req, res) {
                 r.content,
                 r.status,
                 r.created_at,
-                CONCAT(u.first_name, ' ', u.last_name) AS author_name
+                CONCAT(u.first_name, ' ', u.last_name) AS author_name,
+                CONCAT(ab.first_name, ' ', ab.last_name) AS approved_by_name
              FROM discussion_replies r
              LEFT JOIN users u ON u.user_id = r.user_id
+             LEFT JOIN users ab ON ab.user_id = r.approved_by
              ORDER BY r.created_at`
         );
 
@@ -320,9 +322,10 @@ export async function moderateReply(req, res) {
             });
         }
 
+        // Restoring clears who removed it; hiding or archiving records this admin.
         await pool.query(
-            "UPDATE discussion_replies SET status = ? WHERE reply_id = ?",
-            [status === "visible" ? "active" : status, id]
+            "UPDATE discussion_replies SET status = ?, removed_by = ?, removed_at = ? WHERE reply_id = ?",
+            status === "visible" ? ["active", null, null, id] : [status, req.user.user_id, new Date(), id]
         );
 
         if (status === "visible") {

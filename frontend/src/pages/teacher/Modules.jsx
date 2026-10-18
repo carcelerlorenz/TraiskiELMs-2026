@@ -9,7 +9,7 @@ import useRememberedState from "../../hooks/useRememberedState";
 const allValue = "all";
 
 function TeacherModules({ onOpenClass }) {
-  const { teacherSubjects, getClassModules } = useTeacherData();
+  const { teacherSubjects, getClassModules, isTermHidden } = useTeacherData();
   // Remembered, so opening a class and coming back keeps the same view.
   const [query, setQuery] = useRememberedState("modules.query", "");
   const [savedSubject, setSubjectFilter] = useRememberedState("modules.subject", allValue);
@@ -39,7 +39,11 @@ function TeacherModules({ onOpenClass }) {
             (section) => sectionFilter === allValue || section.name === sectionFilter,
           );
           const allModules = sections.flatMap((section) =>
-            getClassModules(subject, section).map((module) => ({ ...module, sectionName: section.name })),
+            getClassModules(subject, section).map((module) => ({
+              ...module,
+              sectionName: section.name,
+              termHidden: isTermHidden(section, module.gradingPeriod),
+            })),
           );
           const subjectMatches = !search || subject.name.toLowerCase().includes(search);
           const modules = allModules.filter(
@@ -51,7 +55,7 @@ function TeacherModules({ onOpenClass }) {
           return { subject, sections, modules, published: allModules.filter((module) => module.published).length, total: allModules.length };
         })
         .filter((entry) => entry.sections.length > 0 && entry.modules.length > 0),
-    [getClassModules, periodFilter, search, sectionFilter, statusFilter, subjectFilter, teacherSubjects],
+    [getClassModules, isTermHidden, periodFilter, search, sectionFilter, statusFilter, subjectFilter, teacherSubjects],
   );
   const shownCount = visibleSubjects.reduce((total, entry) => total + entry.modules.length, 0);
   const filtered = search || [subjectFilter, sectionFilter, periodFilter, statusFilter].some((value) => value !== allValue);
@@ -184,6 +188,7 @@ function TeacherModules({ onOpenClass }) {
                       </b>
                       <span className="text-xs text-stone-500">
                         {module.gradingPeriod} • {module.sectionName} • {module.lessons.length} learning items
+                        {module.termHidden && " • Term hidden from students"}
                       </span>
                     </span>
                     <span className="text-[10px] font-black uppercase text-stone-400">

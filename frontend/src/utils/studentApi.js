@@ -27,6 +27,13 @@ function gradeFromSection(section) {
   return match ? `Grade ${match[1]}` : "Senior High School";
 }
 
+// What a student reads for an assignment's status. "Missing" (past the
+// deadline, nothing submitted) reads as "Not submitted", so students see one
+// plain word instead of due / missing / overdue.
+export function studentStatusLabel(status) {
+  return status === "Missing" || status === "To submit" ? "Not submitted" : status;
+}
+
 export function buildStudentData(overview) {
   const now = Date.now();
   const me = overview.me ?? {};
@@ -61,8 +68,8 @@ export function buildStudentData(overview) {
   };
 
   // Modules with their lesson pages and this student's progress. A lesson is
-  // done once opened (readings), when its assignment is submitted
-  // (activities), or when its quiz is taken (knowledge checks).
+  // done once read and marked finished (readings), when its assignment is
+  // submitted (activities), or when its quiz is taken (knowledge checks).
   const assignmentById = Object.fromEntries(
     overview.assignments.map((row) => [row.assignment_id, toAssignment(row)]),
   );
@@ -94,6 +101,13 @@ export function buildStudentData(overview) {
       timeLimitMinutes: quiz ? row.time_limit_minutes ?? null : null,
     };
   };
+  const finishedByModule = Object.fromEntries(
+    (overview.moduleCompletions ?? []).map((row) => [row.module_id, row.finished_at]),
+  );
+  const materialsByModule = {};
+  for (const row of overview.materials ?? []) {
+    (materialsByModule[row.module_id] ??= []).push({ id: row.material_id, title: row.title, name: row.file_name, size: row.file_size });
+  }
   const modulesByClass = {};
   for (const row of overview.modules) {
     const lessons = (overview.lessons ?? []).filter((lesson) => lesson.module_id === row.module_id).map(toLesson);
@@ -111,7 +125,11 @@ export function buildStudentData(overview) {
       done,
       percent: lessons.length ? Math.round((done / lessons.length) * 100) : 0,
       nextLesson: lessons.find((lesson) => !lesson.done) ?? lessons[0] ?? null,
+      // When the student pressed "Finish module" with every lesson done.
+      finishedAt: finishedByModule[row.module_id] ?? null,
       handout: row.handout_name ? { name: row.handout_name, size: row.handout_size } : null,
+      // The teacher's own files (PowerPoints, extra handouts).
+      materials: materialsByModule[row.module_id] ?? [],
     });
   }
 
@@ -279,6 +297,7 @@ export const studentRequests = {
 
   lesson: (lessonId) => API.get(`/student/lessons/${lessonId}`).then((response) => response.data.data),
   completeLesson: (lessonId) => API.post(`/student/lessons/${lessonId}/complete`),
+  finishModule: (moduleId) => API.post(`/student/modules/${moduleId}/finish`),
   // answers: the chosen choice index for every question, in order.
   startQuiz: (lessonId) => API.post(`/student/lessons/${lessonId}/quiz/start`).then((response) => response.data.data),
   submitQuiz: (lessonId, answers) =>

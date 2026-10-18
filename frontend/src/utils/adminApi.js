@@ -207,6 +207,7 @@ export function toPeerPost(row) {
         body: reply.content,
         status: moderationStatus(reply.status, replyReports),
         reportEntries: replyReports,
+        approvedBy: reply.approved_by_name ?? null,
       };
     }),
   };

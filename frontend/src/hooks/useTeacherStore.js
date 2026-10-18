@@ -5,6 +5,7 @@ import {
   emptyOverview,
   teacherRequests,
 } from "../utils/teacherApi";
+import useVisibleInterval from "./useVisibleInterval";
 
 function toProfile(row) {
   return {
@@ -65,6 +66,18 @@ export default function useTeacherStore(sessionKey) {
     );
   }, [sessionKey]);
 
+  // New submissions appear without reloading the page: check again every 30
+  // seconds and on returning to the tab. A failed check keeps what is shown.
+  const refresh = useCallback(
+    () =>
+      teacherRequests.overview().then(
+        (overview) => setState((previous) => (previous.key === sessionKey ? { ...previous, overview } : previous)),
+        () => {},
+      ),
+    [sessionKey],
+  );
+  useVisibleInterval(refresh, 30_000, Boolean(sessionKey) && state.key === sessionKey);
+
   const data = useMemo(() => buildTeacherData(current.overview), [current.overview]);
   const overviewRef = useRef(current.overview);
   useEffect(() => {
@@ -118,12 +131,18 @@ export default function useTeacherStore(sessionKey) {
         run(() => teacherRequests.saveHandout(moduleId, file), "Could not upload the handout."),
       removeHandout: (moduleId) =>
         run(() => teacherRequests.removeHandout(moduleId), "Could not remove the handout."),
+      addMaterial: (moduleId, title, file) =>
+        run(() => teacherRequests.addMaterial(moduleId, title, file), "Could not upload the file."),
+      removeMaterial: (materialId) =>
+        run(() => teacherRequests.removeMaterial(materialId), "Could not remove the file."),
       // Posts the same announcement to each of the given sections.
       postAnnouncement: (sections, title, message) =>
         run(
           () => Promise.all(sections.map((section) => teacherRequests.postAnnouncement(section, title, message))),
           "Could not post the announcement.",
         ),
+      setTermHidden: (section, period, hidden) =>
+        run(() => teacherRequests.setTermHidden(section.id, period, hidden), "Could not change what students see."),
       removeAnnouncement: (announcementId) =>
         run(() => teacherRequests.removeAnnouncement(announcementId), "Could not remove the announcement."),
       submitConcern: async (concern) => {

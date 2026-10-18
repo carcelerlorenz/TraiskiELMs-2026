@@ -6,6 +6,7 @@ import { taughtBy } from "../utils/classAccess.js";
 import { gradingPeriods, syncLessonRows } from "../utils/lessons.js";
 import { removeUpload, saveUpload, UploadError } from "../utils/files.js";
 import { syncActivityPoints } from "../utils/rubric.js";
+import { maskBlockedWords } from "../utils/profanity.js";
 
 // Returns the class if it is active and taught (or co-taught) by this teacher, otherwise null.
 async function findOwnClass(teacherId, classId) {
@@ -106,7 +107,7 @@ export async function getOverview(req, res) {
         if (classIds.length === 0) {
             return res.status(200).json({
                 success: true,
-                data: { classes: [], roster: [], assignments: [], submissions: [], modules: [], announcements: [] }
+                data: { classes: [], roster: [], assignments: [], submissions: [], modules: [], announcements: [], hiddenTerms: [], lessonProgress: [], moduleCompletions: [], materials: [] }
             });
         }
 
@@ -167,9 +168,40 @@ export async function getOverview(req, res) {
             [classIds]
         );
 
+        // Each student's lesson progress and finished modules, for "who finished".
+        const [lessonProgress] = await pool.query(
+            `SELECT p.lesson_id, p.student_id, p.completed_at, p.attempts
+             FROM lesson_progress p
+             JOIN module_lessons l ON l.lesson_id = p.lesson_id
+             JOIN modules m ON m.module_id = l.module_id
+             WHERE m.class_id IN (?) AND m.status <> 'archived'`,
+            [classIds]
+        );
+        const [moduleCompletions] = await pool.query(
+            `SELECT mc.module_id, mc.student_id, mc.finished_at
+             FROM module_completions mc
+             JOIN modules m ON m.module_id = mc.module_id
+             WHERE m.class_id IN (?)`,
+            [classIds]
+        );
+
+        const [materials] = await pool.query(
+            `SELECT mm.material_id, mm.module_id, mm.title, mm.file_name, mm.file_size, mm.created_at
+             FROM module_materials mm
+             JOIN modules m ON m.module_id = mm.module_id
+             WHERE m.class_id IN (?) AND m.status <> 'archived'
+             ORDER BY mm.created_at, mm.material_id`,
+            [classIds]
+        );
+
+        const [hiddenTerms] = await pool.query(
+            "SELECT class_id, grading_period FROM class_hidden_terms WHERE class_id IN (?)",
+            [classIds]
+        );
+
         res.status(200).json({
             success: true,
-            data: { classes, roster, assignments, submissions, modules, lessons, announcements }
+            data: { classes, roster, assignments, submissions, modules, lessons, announcements, hiddenTerms, lessonProgress, moduleCompletions, materials }
         });
 
     } catch (error) {
@@ -949,7 +981,8 @@ export async function messageStudents(req, res) {
         const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
         if (!assignment) return notFound(res, "Assignment not found.");
 
-        const body = String(req.body.body ?? "").trim();
+        // Blocked words are hidden here too, as in every chat message.
+        const body = (await maskBlockedWords(String(req.body.body ?? "").trim())).text;
         if (!body) return badRequest(res, "Write a message first.");
         if (body.length > 5000) return badRequest(res, "Messages must be 5000 characters or fewer.");
         const ids = [...new Set((Array.isArray(req.body.student_ids) ? req.body.student_ids : []).map(Number))];
@@ -1011,5 +1044,92 @@ export async function messageStudents(req, res) {
         if (dbErrorResponse(res, error)) return;
         console.error("Message students error:", error);
         res.status(500).json({ success: false, message: "Failed to send the message." });
+    }
+}
+
+
+// HIDE OR SHOW A TERM: hides every module of one grading period from the
+// class's students (for example during a quiz), without changing which
+// modules are published. body: { hidden: true | false }
+export async function setTermHidden(req, res) {
+    try {
+        const classRecord = await findOwnClass(req.user.user_id, req.params.classId);
+        if (!classRecord) return notFound(res, "Class not found.");
+        const period = gradingPeriods.find((item) => item === req.params.period);
+        if (!period) {
+            return res.status(400).json({ success: false, message: "Choose Prelim, Midterm, Pre-final or Final." });
+        }
+
+        const hidden = req.body.hidden !== false;
+        if (hidden) {
+            await pool.query(
+                `INSERT INTO class_hidden_terms (class_id, grading_period, hidden_by) VALUES (?, ?, ?)
+                 ON DUPLICATE KEY UPDATE hidden_by = VALUES(hidden_by), hidden_at = NOW()`,
+                [classRecord.class_id, period, req.user.user_id]
+            );
+        } else {
+            await pool.query(
+                "DELETE FROM class_hidden_terms WHERE class_id = ? AND grading_period = ?",
+                [classRecord.class_id, period]
+            );
+        }
+        await logActivity(
+            req,
+            hidden ? `${period} modules hidden from students` : `${period} modules shown to students`,
+            `${classRecord.subject_name} • ${classRecord.name}`,
+            "Content"
+        );
+
+        res.json({ success: true, message: hidden ? `${period} is hidden from students.` : `${period} is visible to students again.` });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Hide term error:", error);
+        res.status(500).json({ success: false, message: "Could not change what students see. Please try again." });
+    }
+}
+
+
+// ADD A MATERIAL to a module: the teacher's own PowerPoint or handout.
+// body: { title, file: { name, type, data } }
+export async function addModuleMaterial(req, res) {
+    try {
+        const module = await findOwnModule(req.user.user_id, req.params.id);
+        if (!module) return notFound(res, "Module not found.");
+        const title = String(req.body.title ?? "").trim().slice(0, 200);
+
+        const saved = await saveUpload("modules", req.body.file);
+        const [result] = await pool.query(
+            `INSERT INTO module_materials (module_id, title, file_name, file_path, file_type, file_size, uploaded_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [module.module_id, title || saved.fileName.replace(/\.[^.]+$/, ""), saved.fileName, saved.filePath, saved.fileType, saved.fileSize, req.user.user_id]
+        );
+        await logActivity(req, "Module material added", `${module.title} • ${saved.fileName}`, "Content");
+        res.status(201).json({ success: true, message: "Material added.", data: { material_id: result.insertId } });
+    } catch (error) {
+        if (error instanceof UploadError) return badRequest(res, error.message);
+        if (dbErrorResponse(res, error)) return;
+        console.error("Add module material error:", error);
+        res.status(500).json({ success: false, message: "Failed to add the material." });
+    }
+}
+
+// REMOVE A MATERIAL (and its file).
+export async function removeModuleMaterial(req, res) {
+    try {
+        const [[material]] = await pool.query(
+            "SELECT material_id, module_id, file_path, file_name FROM module_materials WHERE material_id = ?",
+            [req.params.id]
+        );
+        const module = material && await findOwnModule(req.user.user_id, material.module_id);
+        if (!module) return notFound(res, "Material not found.");
+
+        await pool.query("DELETE FROM module_materials WHERE material_id = ?", [material.material_id]);
+        await removeUpload(material.file_path);
+        await logActivity(req, "Module material removed", `${module.title} • ${material.file_name}`, "Content");
+        res.json({ success: true, message: "Material removed." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Remove module material error:", error);
+        res.status(500).json({ success: false, message: "Failed to remove the material." });
     }
 }

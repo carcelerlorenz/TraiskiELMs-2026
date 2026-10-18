@@ -13,7 +13,7 @@ import {
 import { lessonIcons } from "./lessonIcons";
 import LessonBlocks from "../../components/LessonBlocks";
 import { useStudentData } from "../../contexts/studentData";
-import { studentRequests } from "../../utils/studentApi";
+import { studentRequests, studentStatusLabel } from "../../utils/studentApi";
 import { apiErrorMessage } from "../../utils/adminApi";
 import { FeedbackBanner } from "../../components/UIFeedback";
 import { formatSchoolDate } from "../../utils/dateTime";
@@ -29,7 +29,7 @@ function AssignmentCard({ assignment, onOpenAssignment }) {
         <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">Assignment for this activity</p>
         <p className="font-semibold text-stone-900">{assignment.title}</p>
         <p className="text-sm text-stone-500">
-          Due {assignment.due} • {assignment.status}
+          Due {assignment.due} • {studentStatusLabel(assignment.status)}
           {assignment.score !== null && ` • Score ${assignment.score}/${assignment.maxScore}`}
         </p>
       </div>
@@ -317,9 +317,83 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
 // One lesson page: a reading, an activity (with its assignment) or a quiz.
 // Readings, and activities and quizzes with nothing to submit, count as done
 // once opened.
+// A reading is finished with a button that unlocks once the student has
+// scrolled to the end and spent enough time on the page; the server checks
+// the time too. Pages with nothing to read are done when opened.
+function ReadingFinish({ lessonId, reading, done }) {
+  const { actions } = useStudentData();
+  const [secondsLeft, setSecondsLeft] = useState(reading.seconds_left);
+  const [reachedEnd, setReachedEnd] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const endRef = useRef(null);
+
+  useEffect(() => {
+    if (done || secondsLeft <= 0) return undefined;
+    const timer = window.setTimeout(() => setSecondsLeft((current) => Math.max(0, current - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [done, secondsLeft]);
+
+  useEffect(() => {
+    const target = endRef.current;
+    if (done || !target) return undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setReachedEnd(true);
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [done]);
+
+  const finish = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      await actions.completeLesson(lessonId);
+    } catch (problem) {
+      setError(problem.message);
+      const left = problem.cause?.response?.data?.seconds_left;
+      if (left) setSecondsLeft(left);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (done) {
+    return (
+      <p className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">
+        <CheckCircle2 className="h-4 w-4" /> You finished this lesson.
+      </p>
+    );
+  }
+  const ready = reachedEnd && secondsLeft <= 0;
+  return (
+    <div ref={endRef} className="flex flex-col gap-2 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="flex items-center gap-2 text-sm text-stone-600">
+        <Timer className="h-4 w-4 shrink-0 text-school-red" />
+        {ready
+          ? "Done reading? Mark this lesson as finished."
+          : secondsLeft > 0
+            ? `Read the whole lesson. You can mark it finished in ${secondsLeft}s.`
+            : "Scroll to the end of the lesson to mark it finished."}
+      </p>
+      <button
+        type="button"
+        disabled={!ready || saving}
+        onClick={finish}
+        className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-2 text-sm font-semibold text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300"
+      >
+        <CheckCircle2 className="h-4 w-4" /> {saving ? "Saving..." : "Mark as finished"}
+      </button>
+      {error && <p className="text-xs font-semibold text-school-red sm:basis-full">{error}</p>}
+    </div>
+  );
+}
+
 function LessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }) {
   const { actions } = useStudentData();
   const [page, setPage] = useState({ id: null, data: null, error: "" });
+  const [finishError, setFinishError] = useState("");
+  const [finishing, setFinishing] = useState(false);
   const index = module.lessons.findIndex((lesson) => lesson.id === lessonId);
   const lesson = module.lessons[index];
   const next = module.lessons[index + 1];
@@ -332,10 +406,10 @@ function LessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }
       (data) => {
         if (cancelled) return;
         setPage({ id: lessonId, data, error: "" });
-        const completesOnOpen = data.kind === "reading"
-          || (data.kind === "activity" && !data.assignment_id)
-          || (data.kind === "quiz" && !data.quiz?.question_count);
-        if (completesOnOpen && !data.progress.completed_at) actions.completeLesson(lessonId).catch(() => {});
+        // Only a page with nothing to read is done just by opening it.
+        if (data.reading && data.reading.min_seconds === 0 && !data.progress.completed_at) {
+          actions.completeLesson(lessonId).catch(() => {});
+        }
       },
       (error) => {
         if (!cancelled) setPage({ id: lessonId, data: null, error: apiErrorMessage(error, "This lesson could not be opened.") });
@@ -388,10 +462,14 @@ function LessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }
             )}
             {lesson.assignment && <AssignmentCard assignment={lesson.assignment} onOpenAssignment={onOpenAssignment} />}
             {data.kind === "quiz" && <Quiz key={lessonId} lessonId={lessonId} questions={data.questions} settings={data.quiz} progress={data.progress} />}
+            {data.reading && data.reading.min_seconds > 0 && (
+              <ReadingFinish key={lessonId} lessonId={lessonId} reading={data.reading} done={lesson.done} />
+            )}
           </>
         )}
       </div>
 
+      {finishError && <div className="mt-4"><FeedbackBanner type="error" onDismiss={() => setFinishError("")}>{finishError}</FeedbackBanner></div>}
       <div className="mt-6 flex flex-col gap-2 border-t border-stone-100 pt-4 sm:flex-row sm:justify-between">
         {previous ? (
           <button type="button" onClick={() => onOpenLesson(previous.id)} className="flex items-center gap-2 rounded-lg border border-stone-200 px-4 py-2.5 text-sm font-semibold text-stone-700 hover:bg-stone-50">
@@ -401,10 +479,31 @@ function LessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }
         ) : <span />}
         <button
           type="button"
-          onClick={() => (next ? onOpenLesson(next.id) : onBack())}
-          className="flex items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark"
+          disabled={finishing}
+          onClick={async () => {
+            if (next) {
+              onOpenLesson(next.id);
+              return;
+            }
+            // Recorded for the teacher only when every lesson is done.
+            if (module.finishedAt) {
+              onBack();
+              return;
+            }
+            setFinishing(true);
+            try {
+              await actions.finishModule(module.id);
+              setFinishError("");
+              onBack();
+            } catch (error) {
+              setFinishError(error.message);
+            } finally {
+              setFinishing(false);
+            }
+          }}
+          className="flex items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark disabled:bg-stone-300"
         >
-          <span className="truncate">{next ? `Next: ${next.title}` : "Finish module"}</span>
+          <span className="truncate">{next ? `Next: ${next.title}` : module.finishedAt ? "Back to modules" : finishing ? "Saving..." : "Finish module"}</span>
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>

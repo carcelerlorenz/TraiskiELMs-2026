@@ -10,17 +10,19 @@ import {
   Download,
   FileText,
   GraduationCap,
+  Search,
   Lock,
   Megaphone,
   Play,
+  Presentation,
   Save,
   Send,
   Upload,
   UsersRound,
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
-import { maxAttempts } from "../../utils/studentApi";
-import { downloadSubmissionFile, openModuleHandout } from "../../utils/sharedApi";
+import { maxAttempts, studentStatusLabel } from "../../utils/studentApi";
+import { downloadSubmissionFile, openModuleHandout, openModuleMaterial } from "../../utils/sharedApi";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import { formatRelativeTime, formatSchoolDate } from "../../utils/dateTime";
 import LessonView from "./LessonView";
@@ -94,6 +96,14 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
   const currentTime = useCurrentTime();
   const assignments = activeSubject ? courseAssignments[activeSubject.code] ?? [] : [];
   const modules = getCourseModules(activeSubject);
+  const [moduleQuery, setModuleQuery] = useState("");
+  // Search module titles, descriptions and lesson titles.
+  const moduleSearch = moduleQuery.trim().toLowerCase();
+  const moduleMatches = (module) =>
+    !moduleSearch ||
+    `${module.title} ${module.description} ${module.term} ${module.lessons.map((lesson) => lesson.title).join(" ")}`
+      .toLowerCase()
+      .includes(moduleSearch);
   const courseAnnouncements = getCourseAnnouncements(activeSubject);
   const classmates = getClassmates(activeSubject);
   const subjectCoverOffset = Math.max(
@@ -165,6 +175,18 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
       setSubmissionFeedback({ type: "error", message: error.message });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openMaterial = async (material) => {
+    setOpeningHandoutId(`material-${material.id}`);
+    setHandoutError("");
+    try {
+      await openModuleMaterial(material.id, material.name);
+    } catch (error) {
+      setHandoutError(error.message);
+    } finally {
+      setOpeningHandoutId(null);
     }
   };
 
@@ -271,18 +293,6 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
               {activeSubject.units}
             </p>
           </div>
-          <div className="w-full max-w-xs rounded-xl border border-white/20 bg-white/10 p-4 backdrop-blur-sm">
-            <div className="flex items-center justify-between text-sm font-bold">
-              <span>Course progress</span>
-              <span>{activeSubject.progress}%</span>
-            </div>
-            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/20">
-              <div
-                className="h-full rounded-full bg-school-gold"
-                style={{ width: `${activeSubject.progress}%` }}
-              />
-            </div>
-          </div>
         </div>
         <div className="h-1.5 bg-school-gold" />
       </section>
@@ -353,7 +363,25 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
               {!modules.length && (
                 <EmptyState compact icon={BookOpen} title="No modules yet" description="Your teacher has not published any modules for this subject." />
               )}
+              {modules.length > 1 && (
+                <label className="flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5">
+                  <Search className="h-4 w-4 shrink-0 text-stone-400" />
+                  <input
+                    id="module-search"
+                    type="search"
+                    value={moduleQuery}
+                    onChange={(event) => setModuleQuery(event.target.value)}
+                    placeholder="Search modules and lessons"
+                    aria-label="Search modules and lessons"
+                    className="min-w-0 flex-1 bg-transparent text-sm text-stone-800 outline-none"
+                  />
+                </label>
+              )}
+              {modules.length > 0 && !modules.some(moduleMatches) && (
+                <p className="rounded-xl bg-stone-50 px-4 py-6 text-center text-sm text-stone-500">No module or lesson matches “{moduleQuery.trim()}”.</p>
+              )}
               {modules.map((module, index) => {
+                if (!moduleMatches(module)) return null;
                 const isExpanded = expandedModule === index;
                 return (
                   <article
@@ -384,13 +412,30 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                         {module.nextLesson && (
                           <button
                             type="button"
-                            onClick={() => openLesson(module.nextLesson.id)}
+                            onClick={async () => {
+                              // Every lesson done but not finished yet: finish it here.
+                              if (module.done === module.lessons.length && !module.finishedAt) {
+                                try {
+                                  await actions.finishModule(module.id);
+                                  setSubmissionFeedback({ type: "success", message: `You finished ${module.title}. Your teacher can see it.` });
+                                } catch (error) {
+                                  setSubmissionFeedback({ type: "error", message: error.message });
+                                }
+                                return;
+                              }
+                              openLesson(module.nextLesson.id);
+                            }}
                             className="mt-2 flex items-center gap-2 rounded-lg py-1 text-sm font-semibold text-stone-800 hover:text-school-red"
                           >
-                            {module.done === module.lessons.length ? (
+                            {module.finishedAt ? (
                               <>
-                                Completed
+                                Finished
                                 <Check className="h-4 w-4 text-emerald-600" />
+                              </>
+                            ) : module.done === module.lessons.length ? (
+                              <>
+                                All lessons done · Finish module
+                                <Check className="h-4 w-4 text-school-red" />
                               </>
                             ) : (
                               <>
@@ -437,7 +482,29 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                             </span>
                           </button>
                         )}
-                        {!module.lessons.length && !module.handout && <p className="px-4 py-3 text-sm text-stone-500">{module.description || "No lessons listed yet."}</p>}
+                        {module.materials.map((material) => (
+                          <button
+                            key={material.id}
+                            type="button"
+                            onClick={() => openMaterial(material)}
+                            disabled={openingHandoutId === `material-${material.id}`}
+                            className="flex w-full items-center gap-3 border-b border-stone-100 px-4 py-3 text-left text-sm font-semibold text-school-red transition hover:underline disabled:opacity-60"
+                          >
+                            <Presentation className="h-4 w-4 shrink-0" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate">{material.title}</span>
+                              <span className="block truncate text-xs font-medium text-stone-500">
+                                From your teacher · {material.name}
+                                {material.size ? ` · ${Math.max(1, Math.round(material.size / 1024))} KB` : ""}
+                              </span>
+                            </span>
+                            <span className="flex items-center gap-1.5 text-xs font-bold">
+                              <Download className="h-4 w-4" />
+                              {openingHandoutId === `material-${material.id}` ? "Opening..." : "Open"}
+                            </span>
+                          </button>
+                        ))}
+                        {!module.lessons.length && !module.handout && !module.materials.length && <p className="px-4 py-3 text-sm text-stone-500">{module.description || "No lessons listed yet."}</p>}
                         {module.lessons.length > 0 && (
                           <>
                             <div className={`${lessonColumns} border-b border-stone-100 px-4 py-2 text-xs font-bold text-stone-500`}>
@@ -478,7 +545,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                                       {lesson.done ? (
                                         <Check className="h-5 w-5 text-emerald-600" aria-label="Done" />
                                       ) : lesson.missing ? (
-                                        <span className="text-xs font-bold text-school-red">Missing</span>
+                                        <span className="text-xs font-bold text-school-red">Not submitted</span>
                                       ) : (
                                         <Circle className="h-4 w-4 text-stone-400" aria-label="Not done" />
                                       )}
@@ -692,7 +759,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                         Score
                       </p>
                       <p className="mt-2 text-2xl font-bold text-stone-900">
-                        {selectedAssignment.score ?? "?"}
+                        {selectedAssignment.score ?? "–"}
                         <span className="text-base text-stone-400">
                           /{selectedAssignment.maxScore}
                         </span>
@@ -750,7 +817,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                             {assignment.title}
                           </span>
                           <span className="mt-1 block text-xs font-semibold text-school-red">
-                            {savedSubmission?.status ?? assignment.status}
+                            {savedSubmission?.status ?? studentStatusLabel(assignment.status)}
                           </span>
                         </span>
                       </span>
@@ -762,7 +829,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                         {assignment.due.replace(/,\s*\d{4}$/, "")}
                       </span>
                       <span className="text-right text-base font-bold text-school-red">
-                        {assignment.score ?? "?"}/{assignment.maxScore}
+                        {assignment.score ?? "–"}/{assignment.maxScore}
                       </span>
                       </button>
                     );
@@ -835,32 +902,6 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
         </main>
 
         <aside className="space-y-4">
-          <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-              Progress
-            </p>
-            <div className="mt-4 flex items-center gap-4">
-              <div
-                className="grid h-20 w-20 shrink-0 place-items-center rounded-full"
-                style={{
-                  background: `conic-gradient(#d9aa36 ${activeSubject.progress}%, #e7e5e4 0)`,
-                }}
-              >
-                <div className="grid h-14 w-14 place-items-center rounded-full bg-white text-sm font-black text-school-red">
-                  {activeSubject.progress}%
-                </div>
-              </div>
-              <div>
-                <p className="font-semibold text-stone-900">
-                  {assignments.filter((item) => item.status === "Missing").length ? "Needs attention" : "On track"}
-                </p>
-                <p className="mt-1 text-sm text-stone-500">
-                  Share of assignments submitted or graded.
-                </p>
-              </div>
-            </div>
-          </article>
-
           <article className="rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
             <div className="flex items-center gap-2 text-school-red">
               <Megaphone className="h-5 w-5" />

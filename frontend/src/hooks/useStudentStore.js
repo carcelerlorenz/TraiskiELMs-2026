@@ -5,6 +5,7 @@ import {
   emptyStudentOverview,
   studentRequests,
 } from "../utils/studentApi";
+import useVisibleInterval from "./useVisibleInterval";
 
 // Errors thrown before a request is sent (e.g. a file that is too large)
 // already carry a message meant for the student.
@@ -43,6 +44,19 @@ export default function useStudentStore(sessionKey) {
     );
   }, [sessionKey]);
 
+  // New work from a teacher (or a new grade) appears without reloading the
+  // page: check again every 30 seconds and on returning to the tab. A failed
+  // check keeps what is on screen.
+  const refresh = useCallback(
+    () =>
+      studentRequests.overview().then(
+        (overview) => setState((previous) => (previous.key === sessionKey ? { ...previous, overview } : previous)),
+        () => {},
+      ),
+    [sessionKey],
+  );
+  useVisibleInterval(refresh, 30_000, Boolean(sessionKey) && state.key === sessionKey);
+
   const data = useMemo(() => buildStudentData(current.overview), [current.overview]);
 
   const actions = useMemo(() => {
@@ -64,6 +78,7 @@ export default function useStudentStore(sessionKey) {
         run(() => studentRequests.saveSubmission(assignmentId, { action: "submit", file, text }), "Could not submit your work."),
       saveAvatar: (avatar) => run(() => studentRequests.saveAvatar(avatar), "Could not save your photo."),
       completeLesson: (lessonId) => run(() => studentRequests.completeLesson(lessonId), "Could not save your progress."),
+      finishModule: (moduleId) => run(() => studentRequests.finishModule(moduleId), "Could not save that you finished the module."),
       // Resolves to the scored quiz: { score, total, best, attempts, results }.
       submitQuiz: (lessonId, answers) => run(() => studentRequests.submitQuiz(lessonId, answers), "Could not submit your answers."),
       submitConcern: async (concern) => {

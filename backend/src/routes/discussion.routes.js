@@ -1,5 +1,6 @@
 import express from 'express';
 import {
+  approveReply,
   createDiscussion,
   createReply,
   deleteDiscussion,
@@ -21,6 +22,7 @@ router.get('/', getDiscussions);
 router.post('/', createDiscussion);
 router.post('/reports', reportContent);
 router.patch('/replies/:id/helpful', setReplyHelpful);
+router.patch('/replies/:id/approve', requireRole('teacher'), approveReply);
 router.delete('/replies/:id', deleteReply);
 router.post('/:id/replies', createReply);
 router.post('/:id/like', toggleLike);

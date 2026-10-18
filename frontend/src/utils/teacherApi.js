@@ -154,6 +154,8 @@ export function buildTeacherData(overview) {
     (rosterByClass[row.class_id] ??= []).push({
       user_id: row.user_id,
       name: `${row.first_name} ${row.last_name}`.trim(),
+      firstName: row.first_name ?? "",
+      lastName: row.last_name ?? "",
       enrolledAt: row.enrolled_at ?? null,
     });
   }
@@ -227,6 +229,10 @@ export function buildTeacherData(overview) {
     });
   }
 
+  const materialsByModule = {};
+  for (const row of overview.materials ?? []) {
+    (materialsByModule[row.module_id] ??= []).push({ id: row.material_id, title: row.title, name: row.file_name, size: row.file_size });
+  }
   const modulesByClass = {};
   for (const row of overview.modules) {
     const list = (modulesByClass[row.class_id] ??= []);
@@ -238,6 +244,8 @@ export function buildTeacherData(overview) {
       lessons: Array.isArray(row.lessons) ? row.lessons : [],
       sections: sectionsByModule[row.module_id] ?? [],
       handout: row.handout_name ? { name: row.handout_name, size: row.handout_size } : null,
+      // The teacher's own files (PowerPoints, extra handouts).
+      materials: materialsByModule[row.module_id] ?? [],
       gradingPeriod: row.grading_period ?? gradingPeriods[0],
       published: Boolean(row.published),
       adminStatus: row.status,
@@ -288,6 +296,44 @@ export function buildTeacherData(overview) {
   const getClassPremade = (section) => premadeByClass[section?.id] ?? [];
   const getClassAnnouncements = (subject, section) => announcementsByClass[section.id] ?? [];
   const getClassRoster = (section) => rosterByClass[section.id] ?? [];
+
+  // Grading periods the teacher has hidden from a class's students.
+  const hiddenTerms = new Set((overview.hiddenTerms ?? []).map((row) => `${row.class_id}:${row.grading_period}`));
+  const isTermHidden = (section, period) => hiddenTerms.has(`${section.id}:${period}`);
+
+  // Who finished a module: each student's lessons done (same rules as the
+  // student's own progress) and when they pressed "Finish module".
+  const progressByLessonStudent = Object.fromEntries(
+    (overview.lessonProgress ?? []).map((row) => [`${row.lesson_id}:${row.student_id}`, row]),
+  );
+  const finishedByModuleStudent = Object.fromEntries(
+    (overview.moduleCompletions ?? []).map((row) => [`${row.module_id}:${row.student_id}`, row.finished_at]),
+  );
+  const getModuleProgress = (section, module) => {
+    // Activities count once their assignment is given, as students see them.
+    const lessons = module.sections.filter((lesson) => !lesson.assignmentId || lesson.assignment?.given);
+    return getClassRoster(section).map((student) => {
+      const done = lessons.filter((lesson) => {
+        const progress = progressByLessonStudent[`${lesson.id}:${student.user_id}`];
+        if (lesson.kind === "activity" && lesson.assignment) {
+          const status = lesson.assignment.submissions.find((item) => item.id === student.user_id)?.status;
+          return status === "Submitted" || status === "Late" || status === "Graded";
+        }
+        if (lesson.kind === "quiz" && lesson.questionCount > 0) return (progress?.attempts ?? 0) > 0;
+        return Boolean(progress?.completed_at);
+      }).length;
+      const finishedAt = finishedByModuleStudent[`${module.id}:${student.user_id}`] ?? null;
+      return {
+        id: student.user_id,
+        name: student.name,
+        lastName: student.lastName,
+        done,
+        total: lessons.length,
+        finishedAt,
+        status: finishedAt ? "Finished" : done === 0 ? "Not started" : done === lessons.length ? "Not finished yet" : "In progress",
+      };
+    });
+  };
 
   const findSection = (subjectId, sectionId) => {
     const subject = teacherSubjects.find((item) => item.id === subjectId);
@@ -444,6 +490,8 @@ export function buildTeacherData(overview) {
     getClassPremade,
     getClassAnnouncements,
     getClassRoster,
+    isTermHidden,
+    getModuleProgress,
     getTeacherScheduleForDate,
     getGradebookData,
     getMasteryData,
@@ -451,6 +499,10 @@ export function buildTeacherData(overview) {
 }
 
 export const emptyOverview = {
+  hiddenTerms: [],
+  materials: [],
+  lessonProgress: [],
+  moduleCompletions: [],
   classes: [],
   roster: [],
   assignments: [],
@@ -476,6 +528,8 @@ export const teacherRequests = {
   updateAssignment: (assignmentId, form) =>
     API.put(`/teacher/assignments/${assignmentId}`, assignmentPayload(form)),
   archiveAssignment: (assignmentId) => API.patch(`/teacher/assignments/${assignmentId}/archive`),
+  setTermHidden: (classId, period, hidden) =>
+    API.put(`/teacher/classes/${classId}/hidden-terms/${encodeURIComponent(period)}`, { hidden }),
   giveAssignment: (assignmentId, { dueDate, maxPoints, allowLate }) =>
     API.patch(`/teacher/assignments/${assignmentId}/give`, {
       due_date: fromDateTimeInput(dueDate),
@@ -512,6 +566,15 @@ export const teacherRequests = {
     );
   },
   removeHandout: (moduleId) => API.delete(`/teacher/modules/${moduleId}/handout`),
+  addMaterial: async (moduleId, title, file) => {
+    const data = await readFileAsDataUrl(file);
+    return API.post(
+      `/teacher/modules/${moduleId}/materials`,
+      { title, file: { name: file.name, type: file.type, data } },
+      { timeout: 5 * 60_000 },
+    );
+  },
+  removeMaterial: (materialId) => API.delete(`/teacher/materials/${materialId}`),
 
   postAnnouncement: (section, title, message) =>
     API.post("/announcements", {

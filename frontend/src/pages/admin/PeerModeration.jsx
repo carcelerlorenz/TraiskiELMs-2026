@@ -522,6 +522,11 @@ function PeerModeration({ store }) {
                     <AdminStatusBadge value={comment.status} />
                   </div>
                   <p className="mt-2 text-sm text-stone-600">{comment.body}</p>
+                  {comment.approvedBy && (
+                    <p className="mt-2 text-xs font-semibold text-emerald-700">
+                      ✓ Approved as the correct answer by Teacher {comment.approvedBy}
+                    </p>
+                  )}
                   {(comment.reportEntries ?? []).some((report) => report.status !== "Resolved") && (
                     <p className="mt-2 text-xs font-semibold text-school-red">
                       {(comment.reportEntries ?? []).filter((report) => report.status !== "Resolved").length} open comment report(s)
