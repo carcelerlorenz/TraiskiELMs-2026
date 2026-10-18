@@ -17,6 +17,7 @@ import {
   MessageCircle,
   Pencil,
   Plus,
+  Presentation,
   RotateCcw,
   Save,
   Search,
@@ -28,9 +29,10 @@ import {
 import { useTeacherData } from "../../contexts/teacherData";
 import { gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { formatSchoolDate } from "../../utils/dateTime";
-import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHandout } from "../../utils/sharedApi";
+import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHandout, openModuleMaterial } from "../../utils/sharedApi";
 import { lessonIcons } from "../student/lessonIcons";
 import TeacherLessonView from "./TeacherLessonView";
+import PrintAttendanceButton from "./AttendanceSheet";
 import {
   AdminModal,
   adminFieldClass,
@@ -445,9 +447,12 @@ function OverviewPanel({
 }
 
 function StudentsPanel({ assignments, subject, section }) {
+  const { getClassRoster } = useTeacherData();
   const [searchQuery, setSearchQuery] = useState("");
   const [followUpOnly, setFollowUpOnly] = useState(false);
-  const students = (assignments[0]?.submissions ?? []).map((student) => {
+  // From the class roster, so a class without assignments still lists its students.
+  const students = getClassRoster(section).map(({ user_id: id, name }) => {
+    const student = { id, name };
     const records = assignments.map((assignment) =>
       assignment.submissions.find((submission) => submission.id === student.id),
     );
@@ -507,6 +512,7 @@ function StudentsPanel({ assignments, subject, section }) {
         >
           Needs follow-up ({followUpCount})
         </button>
+        <PrintAttendanceButton subject={subject} section={section} />
       </div>
 
       <div className="overflow-x-auto">
@@ -554,9 +560,142 @@ function StudentsPanel({ assignments, subject, section }) {
   );
 }
 
+// Who finished a module, for the teacher: lessons done and when each student
+// pressed "Finish module" (accepted only once every lesson is done).
+const progressStyles = {
+  Finished: "bg-emerald-50 text-emerald-700",
+  "Not finished yet": "bg-amber-50 text-amber-800",
+  "In progress": "bg-sky-50 text-sky-700",
+  "Not started": "bg-stone-100 text-stone-500",
+};
+
+function ModuleProgress({ progress, open, onToggle }) {
+  if (!progress.length) return null;
+  const finished = progress.filter((student) => student.status === "Finished").length;
+  const sorted = [...progress].sort(
+    (a, b) => Object.keys(progressStyles).indexOf(b.status) - Object.keys(progressStyles).indexOf(a.status)
+      || (a.lastName ?? a.name).localeCompare(b.lastName ?? b.name),
+  );
+  return (
+    <div className="border-b border-stone-200">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 py-2.5 text-left hover:text-school-red">
+        <UsersRound className="h-4 w-4 shrink-0 text-school-red" />
+        <span className="flex-1 text-sm font-semibold text-stone-800">
+          Student progress · {finished} of {progress.length} finished
+        </span>
+        {open ? <ChevronUp className="h-4 w-4 text-school-red" /> : <ChevronDown className="h-4 w-4 text-stone-400" />}
+      </button>
+      {open && (
+        <div className="overflow-x-auto pb-3">
+          <table className="w-full min-w-[480px] text-left text-sm">
+            <thead className="text-xs uppercase tracking-wider text-stone-400">
+              <tr>
+                <th className="py-2 font-semibold">Student</th>
+                <th className="py-2 font-semibold">Lessons done</th>
+                <th className="py-2 font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {sorted.map((student) => (
+                <tr key={student.id}>
+                  <td className="py-2 font-semibold text-stone-800">{student.name}</td>
+                  <td className="py-2 tabular-nums text-stone-600">{student.done}/{student.total}</td>
+                  <td className="py-2">
+                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${progressStyles[student.status]}`}>
+                      {student.status === "Finished"
+                        ? `Finished ${formatSchoolDate(new Date(student.finishedAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+                        : student.status}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-xs text-stone-500">
+            A student is finished after reading every lesson, submitting the activity and taking the quiz, then pressing Finish module.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Adding the teacher's own file to a module: a title students will see and
+// the file itself (PowerPoint, PDF, Word, image...).
+function AddMaterialDialog({ module, onClose, onSave }) {
+  const [title, setTitle] = useState("");
+  const [file, setFile] = useState(null);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (!file) {
+      setError("Choose a file to upload.");
+      return;
+    }
+    if (file.size > maxUploadBytes) {
+      setError("Files must be 10 MB or smaller. Save the PowerPoint as PDF or compress its pictures, then try again.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await onSave(title.trim(), file);
+    } catch (problem) {
+      setError(problem.message);
+      setSaving(false);
+    }
+  };
+  return (
+    <AdminModal
+      eyebrow={module.title}
+      title="Add your own PowerPoint or handout"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button>
+          <button type="button" onClick={save} disabled={saving} className={adminPrimaryButton}>{saving ? "Uploading..." : "Add file"}</button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <label htmlFor="material-file" className="block text-sm font-semibold text-stone-700">
+          File
+          <input
+            id="material-file"
+            type="file"
+            accept={handoutTypes}
+            onChange={(event) => {
+              const chosen = event.target.files?.[0] ?? null;
+              setFile(chosen);
+              setError("");
+              if (chosen && !title) setTitle(chosen.name.replace(/\.[^.]+$/, ""));
+            }}
+            className={`${adminFieldClass} file:mr-3 file:rounded-lg file:border-0 file:bg-school-red file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white`}
+          />
+          <span className="mt-1 block text-xs font-normal text-stone-500">PowerPoint, PDF, Word, Excel, images or ZIP, up to 10 MB.</span>
+        </label>
+        <label htmlFor="material-title" className="block text-sm font-semibold text-stone-700">
+          Title students will see
+          <input
+            id="material-title"
+            value={title}
+            maxLength={200}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="Example: Lecture slides - Earth's subsystems"
+            className={adminFieldClass}
+          />
+        </label>
+        {error && <p className="text-sm font-semibold text-school-red">{error}</p>}
+      </div>
+    </AdminModal>
+  );
+}
+
 const handoutTypes = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip";
 
 function ModulesPanel({ modules, subject, section, actions, classOptions, modulesFor, onOpenAssignment }) {
+  const { isTermHidden, getModuleProgress } = useTeacherData();
+  const [termBusy, setTermBusy] = useState(null);
+  const [progressModuleId, setProgressModuleId] = useState(null);
   const [expandedModuleId, setExpandedModuleId] = useState(
     modules[0]?.id ?? null,
   );
@@ -568,6 +707,20 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
   const [openLessonId, setOpenLessonId] = useState(null);
   const [handoutBusyId, setHandoutBusyId] = useState(null);
   const [removingHandout, setRemovingHandout] = useState(null);
+  const [addingMaterialTo, setAddingMaterialTo] = useState(null);
+  const [removingMaterial, setRemovingMaterial] = useState(null);
+  const [materialBusyId, setMaterialBusyId] = useState(null);
+  const openMaterial = async (material) => {
+    setMaterialBusyId(material.id);
+    try {
+      await openModuleMaterial(material.id, material.name);
+    } catch (error) {
+      setNotice("");
+      setErrorNotice(error.message);
+    } finally {
+      setMaterialBusyId(null);
+    }
+  };
   const [givingAssignment, setGivingAssignment] = useState(null);
   const [addingToModule, setAddingToModule] = useState(null);
 
@@ -691,15 +844,55 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
         }
       />
       {banners}
+      <section className="mx-4 mt-4 rounded-xl border border-stone-200 bg-stone-50 p-4 sm:mx-5">
+        <p className="text-sm font-semibold text-stone-800">What students can see</p>
+        <p className="mt-0.5 text-xs leading-5 text-stone-500">
+          Hide a term to stop students from opening its modules, lessons and quizzes, for example during an in-class quiz. Assignments you already gave stay in their list.
+        </p>
+        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {gradingPeriods.map((period) => {
+            const hidden = isTermHidden(section, period);
+            const count = modules.filter((module) => module.gradingPeriod === period).length;
+            return (
+              <button
+                key={period}
+                type="button"
+                aria-pressed={!hidden}
+                disabled={termBusy === period}
+                onClick={async () => {
+                  setTermBusy(period);
+                  await runAction(
+                    () => actions.setTermHidden(section, period, !hidden),
+                    hidden ? `${period} is visible to students again.` : `${period} is hidden. Students cannot open its modules, lessons or quizzes.`,
+                  );
+                  setTermBusy(null);
+                }}
+                className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-sm transition disabled:opacity-60 ${
+                  hidden ? "border-stone-300 bg-stone-200 text-stone-500" : "border-emerald-200 bg-white text-stone-800 hover:border-school-red/40"
+                }`}
+              >
+                {hidden ? <EyeOff className="h-4 w-4 shrink-0" /> : <Eye className="h-4 w-4 shrink-0 text-emerald-700" />}
+                <span className="min-w-0 flex-1">
+                  <b className="block">{period}</b>
+                  <span className="block text-xs">{hidden ? "Hidden · tap to show" : `Visible · ${count} ${count === 1 ? "module" : "modules"}`}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
       <div className="grid gap-3 p-4 sm:p-5">
         {!modules.length && <div className="rounded-xl border border-dashed border-stone-300"><EmptyState compact icon={FileText} title="No modules yet" description="Create the first learning module for this section." /></div>}
         {modules.map((module) => {
           const expanded = expandedModuleId === module.id;
           const waiting = module.sections.filter((item) => item.assignment && !item.assignment.given).length;
+          const termHidden = isTermHidden(section, module.gradingPeriod);
+          const progress = getModuleProgress(section, module);
+          const finished = progress.filter((student) => student.status === "Finished").length;
           return (
             <article
               key={module.id}
-              className="overflow-hidden rounded-xl border border-stone-200 bg-white"
+              className={`overflow-hidden rounded-xl border bg-white ${termHidden ? "border-dashed border-stone-300 opacity-70" : "border-stone-200"}`}
             >
               <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
                 <button
@@ -720,6 +913,16 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
                       <span className="font-semibold text-school-red">{module.gradingPeriod}</span>
                       {module.description && ` • ${module.description}`}
                     </span>
+                    {module.published && progress.length > 0 && (
+                      <span className={`mr-2 mt-1.5 inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${finished === progress.length ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-600"}`}>
+                        {finished} of {progress.length} finished
+                      </span>
+                    )}
+                    {termHidden && (
+                      <span className="mr-2 mt-1.5 inline-flex items-center gap-1 rounded-full bg-stone-200 px-2.5 py-0.5 text-xs font-semibold text-stone-600">
+                        <EyeOff className="h-3 w-3" /> Hidden from students ({module.gradingPeriod})
+                      </span>
+                    )}
                     {waiting > 0 && (
                       <span className="mt-1.5 inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
                         {waiting === 1 ? "1 assignment not given yet" : `${waiting} assignments not given yet`}
@@ -759,6 +962,11 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
               </div>
               {expanded && (
                 <div className="border-t border-stone-100 bg-stone-50 px-4 py-3 sm:pl-[72px]">
+                  <ModuleProgress
+                    progress={progress}
+                    open={progressModuleId === module.id}
+                    onToggle={() => setProgressModuleId((current) => (current === module.id ? null : module.id))}
+                  />
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 py-2.5">
                     <FileText className="h-4 w-4 shrink-0 text-school-red" />
                     {module.handout ? (
@@ -795,6 +1003,28 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
                       )}
                     </span>
                   </div>
+                  {module.materials.map((material) => (
+                    <div key={material.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 py-2.5">
+                      <Presentation className="h-4 w-4 shrink-0 text-school-red" />
+                      <button type="button" onClick={() => openMaterial(material)} disabled={materialBusyId === material.id} className="min-w-0 flex-1 text-left disabled:opacity-60">
+                        <span className="block truncate text-sm font-bold text-stone-700 hover:text-school-red hover:underline">{material.title}</span>
+                        <span className="block truncate text-xs text-stone-500">
+                          Your file · {material.name}{material.size ? ` · ${Math.max(1, Math.round(material.size / 1024))} KB` : ""}
+                        </span>
+                      </button>
+                      <span className="flex shrink-0 items-center gap-1">
+                        <button type="button" onClick={() => openMaterial(material)} disabled={materialBusyId === material.id} className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-school-red hover:bg-amber-50 disabled:opacity-60">
+                          <Download className="h-4 w-4" /> {materialBusyId === material.id ? "Opening..." : "Open"}
+                        </button>
+                        <button type="button" onClick={() => setRemovingMaterial(material)} aria-label={`Remove ${material.title}`} className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-school-red">
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </span>
+                    </div>
+                  ))}
+                  <button type="button" onClick={() => setAddingMaterialTo(module)} className="flex items-center gap-2 border-b border-stone-200 py-2.5 text-sm font-semibold text-school-red hover:underline">
+                    <Plus className="h-4 w-4" /> Add your own PowerPoint or handout
+                  </button>
                   {!module.sections.length && <p className="py-2.5 text-sm text-stone-500">No lessons listed yet. Edit the module to add lessons.</p>}
                   {module.sections.map((item) => {
                     const LessonIcon = lessonIcons[item.kind] ?? FileText;
@@ -861,6 +1091,30 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
             `${pendingModule.title} is now ${pendingModule.published ? "a draft" : "published"}.`,
           );
           setPendingModule(null);
+        }}
+      />
+      {addingMaterialTo && (
+        <AddMaterialDialog
+          module={addingMaterialTo}
+          onClose={() => setAddingMaterialTo(null)}
+          onSave={async (title, file) => {
+            await actions.addMaterial(addingMaterialTo.id, title, file);
+            setErrorNotice("");
+            setNotice(`${title || file.name} was added to ${addingMaterialTo.title}. Students can open it now.`);
+            setAddingMaterialTo(null);
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={Boolean(removingMaterial)}
+        title="Remove this file?"
+        message={`Students will no longer be able to open “${removingMaterial?.title ?? "this file"}”. You can upload it again any time.`}
+        confirmLabel="Remove file"
+        processingLabel="Removing..."
+        onCancel={() => setRemovingMaterial(null)}
+        onConfirm={async () => {
+          await runAction(() => actions.removeMaterial(removingMaterial.id), `${removingMaterial.title} was removed.`);
+          setRemovingMaterial(null);
         }}
       />
       <ConfirmDialog
@@ -1779,7 +2033,7 @@ function SubmissionList({
 function MessageStudentsDialog({ recipients, reminder, assignment, subject, section, onClose, onSent }) {
   const [text, setText] = useState(() =>
     reminder
-      ? `Reminder: "${assignment.title}" (${subject.name}) is due ${assignment.due}. Please submit it in the Assignments tab.`
+      ? `Reminder: "${assignment.title}" (${subject.name}) is due ${assignment.due}. To submit it, go to Subjects → ${subject.name} → Assignments.`
       : `About your work on "${assignment.title}" (${subject.name}): `,
   );
   const [sending, setSending] = useState(false);

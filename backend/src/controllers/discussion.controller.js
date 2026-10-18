@@ -100,13 +100,17 @@ export const getDiscussions = async (req, res) => {
     const ids = discussions.map((item) => item.discussion_id);
     const [replies] = ids.length
       ? await pool.query(
-          `SELECT r.reply_id, r.discussion_id, r.user_id, r.content, r.helpful, r.created_at,
+          `SELECT r.reply_id, r.discussion_id, r.user_id, r.content, r.helpful, r.created_at, r.status,
+                  r.removed_by, rb.role AS removed_by_role, r.approved_at,
+                  CONCAT(ab.first_name, ' ', ab.last_name) AS approved_by_name,
                   CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role,
                   EXISTS (SELECT 1 FROM discussion_reports x WHERE x.reply_id = r.reply_id AND x.reported_by = ?) AS reported,
                   ${openReports('x.reply_id = r.reply_id')} AS open_reports
            FROM discussion_replies r
            JOIN users u ON u.user_id = r.user_id
-           WHERE r.discussion_id IN (?) AND r.status = 'active'
+           LEFT JOIN users ab ON ab.user_id = r.approved_by
+           LEFT JOIN users rb ON rb.user_id = r.removed_by
+           WHERE r.discussion_id IN (?)
            ORDER BY r.created_at`,
           [userId, ids]
         )
@@ -115,6 +119,14 @@ export const getDiscussions = async (req, res) => {
     // Words added to the list later are hidden in older posts too.
     await maskRows(discussions, ['title', 'content', 'tags']);
     await maskRows(replies, ['content']);
+    // A removed comment keeps its place and author but not its words.
+    for (const reply of replies) {
+      reply.removed = removedLabel(reply);
+      if (reply.removed) Object.assign(reply, { content: null, helpful: 0, approved_by_name: null, approved_at: null });
+      delete reply.status;
+      delete reply.removed_by;
+      delete reply.removed_by_role;
+    }
 
     // Only moderators see how many open reports something has.
     const reportCount = (row) => (isTeacher ? Number(row.open_reports) : 0);
@@ -227,6 +239,15 @@ export const createReply = async (req, res) => {
   }
 };
 
+// Who took a comment down, for its placeholder: null while it is visible.
+function removedLabel(reply) {
+  if (reply.status === 'active') return null;
+  if (reply.removed_by_role === 'admin') return 'moderator';
+  if (reply.removed_by_role === 'teacher' && reply.removed_by !== reply.user_id) return 'teacher';
+  if (reply.status === 'archived' || reply.removed_by === reply.user_id) return 'author';
+  return 'review';
+}
+
 // Toggles this user's "Helpful" vote on a discussion.
 export const toggleLike = async (req, res) => {
   try {
@@ -251,7 +272,8 @@ export const toggleLike = async (req, res) => {
   }
 };
 
-// The discussion's author or a teacher marks a reply as the helpful answer.
+// The student who asked marks a reply as helpful to them. This does not make
+// the question solved: only a teacher's approval does (approveReply).
 export const setReplyHelpful = async (req, res) => {
   try {
     const [[reply]] = await pool.query(
@@ -299,7 +321,14 @@ async function removeItem(req, res, { table, key, ownerColumn, label }) {
       return res.status(403).json({ success: false, message: `You can only delete your own ${label.toLowerCase()}.` });
     }
 
-    await pool.query(`UPDATE ${table} SET status = ? WHERE ${key} = ?`, [isOwner ? 'archived' : 'hidden', item.id]);
+    await pool.query(
+      table === 'discussion_replies'
+        ? `UPDATE ${table} SET status = ?, removed_by = ?, removed_at = NOW() WHERE ${key} = ?`
+        : `UPDATE ${table} SET status = ? WHERE ${key} = ?`,
+      table === 'discussion_replies'
+        ? [isOwner ? 'archived' : 'hidden', req.user.user_id, item.id]
+        : [isOwner ? 'archived' : 'hidden', item.id]
+    );
     if (!isOwner) {
       await pool.query(
         `UPDATE discussion_reports SET status = 'resolved'
@@ -321,6 +350,43 @@ async function removeItem(req, res, { table, key, ownerColumn, label }) {
     res.status(500).json({ success: false, message: `Error removing the ${label.toLowerCase()}` });
   }
 }
+
+// A teacher confirms an answer is correct (or takes that back). Only then does
+// the question count as solved, so a wrong answer is never shown as one.
+// body: { approved: true | false }
+export const approveReply = async (req, res) => {
+  try {
+    const [[reply]] = await pool.query(
+      `SELECT r.reply_id, r.user_id, r.approved_by, d.created_by, d.title FROM discussion_replies r
+       JOIN discussions d ON d.discussion_id = r.discussion_id
+       WHERE r.reply_id = ? AND r.status = 'active' AND d.status = 'active'`,
+      [req.params.id]
+    );
+    if (!reply) return res.status(404).json({ success: false, message: 'Response not found.' });
+
+    const approved = req.body.approved !== false;
+    await pool.query(
+      'UPDATE discussion_replies SET approved_by = ?, approved_at = ? WHERE reply_id = ?',
+      approved ? [req.user.user_id, new Date(), reply.reply_id] : [null, null, reply.reply_id]
+    );
+    const [title] = await maskRows([{ title: reply.title }], ['title']);
+    await logActivity(req, approved ? 'Peer answer approved by teacher' : 'Peer answer approval removed', title.title, 'Moderation');
+    if (approved && !reply.approved_by) {
+      const teacher = await fullName(req.user.user_id);
+      if (reply.user_id !== req.user.user_id) {
+        await notifyPeer([reply.user_id], 'Peer Learning', `${teacher} approved your answer in ${quoted(title.title)}`);
+      }
+      if (reply.created_by !== reply.user_id && reply.created_by !== req.user.user_id) {
+        await notifyPeer([reply.created_by], 'Peer Learning', `${teacher} approved an answer to your question ${quoted(title.title)}`);
+      }
+    }
+    res.json({ success: true, message: approved ? 'Answer approved' : 'Approval removed' });
+  } catch (error) {
+    if (dbErrorResponse(res, error)) return;
+    console.error('Approve answer error:', error);
+    res.status(500).json({ success: false, message: 'Error updating the answer' });
+  }
+};
 
 export const deleteDiscussion = (req, res) =>
   removeItem(req, res, { table: 'discussions', key: 'discussion_id', ownerColumn: 'created_by', label: 'Discussion' });

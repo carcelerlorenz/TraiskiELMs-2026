@@ -778,3 +778,167 @@
     color: #f0a0ab;
   }
 }
+
+/* Printed sheets (attendance, class record): only the
+   sheet prints, in black on white whatever the screen theme. */
+#print-sheet {
+  display: none;
+}
+
+/* In the base layer, where the dark theme's !important page background
+   lives: an important rule outside the layer would lose to it. */
+@layer base {
+  @media print {
+    html,
+    body,
+    .dark,
+    .dark body {
+      background: #fff !important;
+      color-scheme: light !important;
+    }
+  }
+}
+
+@media print {
+  body > *:not(#print-sheet) {
+    display: none !important;
+  }
+
+  #print-sheet {
+    display: block;
+  }
+}
+
+.attendance-sheet {
+  color: #000;
+  font-family: Arial, "Helvetica Neue", sans-serif;
+  font-size: 11px;
+}
+
+.attendance-sheet header {
+  margin-bottom: 10px;
+  text-align: center;
+}
+
+.attendance-sheet .attendance-school {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.attendance-sheet h1 {
+  margin: 2px 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.attendance-sheet dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px 16px;
+  margin: 0;
+  text-align: left;
+}
+
+.attendance-sheet dl div {
+  display: flex;
+  gap: 4px;
+}
+
+.attendance-sheet dt {
+  font-weight: 700;
+}
+
+.attendance-sheet dt::after {
+  content: ":";
+}
+
+.attendance-sheet dd {
+  margin: 0;
+}
+
+.attendance-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.attendance-sheet th,
+.attendance-sheet td {
+  height: 20px;
+  border: 1px solid #000;
+  padding: 2px 4px;
+  text-align: center;
+}
+
+.attendance-sheet tr {
+  break-inside: avoid;
+}
+
+.attendance-sheet th {
+  background: #eee;
+  font-weight: 700;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.attendance-sheet .attendance-no {
+  width: 30px;
+}
+
+.attendance-sheet .attendance-name {
+  width: 32%;
+  overflow: hidden;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.attendance-sheet .attendance-day small {
+  display: block;
+  font-size: 8px;
+  font-weight: 400;
+}
+
+.attendance-sheet .attendance-mark {
+  width: 60px;
+}
+
+.attendance-sheet .attendance-total {
+  width: 26px;
+}
+
+.attendance-sheet footer {
+  margin-top: 10px;
+}
+
+.attendance-sheet footer p {
+  margin: 0 0 4px;
+}
+
+.attendance-sheet .attendance-legend {
+  font-style: italic;
+}
+
+.attendance-sheet .attendance-signatures {
+  display: flex;
+  justify-content: space-between;
+  gap: 40px;
+  margin-top: 28px;
+}
+
+.attendance-sheet .attendance-signatures div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  max-width: 260px;
+}
+
+.attendance-sheet .attendance-line {
+  width: 100%;
+  min-height: 16px;
+  border-bottom: 1px solid #000;
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+}

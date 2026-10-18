@@ -75,9 +75,9 @@ app.use((req, res, next) => {
 
 // Limits are checked before a request body is read, so an abusive caller
 // cannot make the server download large bodies.
-const uploadPath = /^\/api\/(?:student\/assignments\/\d+\/submission|teacher\/modules\/\d+\/handout)$/;
+const uploadPath = /^\/api\/(?:student\/assignments\/\d+\/submission|teacher\/modules\/\d+\/(?:handout|materials))$/;
 app.use("/api", apiLimit, writeLimit);
-app.use((req, res, next) => (req.method === "PUT" && uploadPath.test(req.path) ? uploadLimit(req, res, next) : next()));
+app.use((req, res, next) => ((req.method === "PUT" || req.method === "POST") && uploadPath.test(req.path) ? uploadLimit(req, res, next) : next()));
 
 // Assignment files (up to 10 MB) arrive as base64; profile photos as data URLs.
 const uploadBody = express.json({ limit: "15mb" });

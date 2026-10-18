@@ -32,6 +32,8 @@ export const discussionRequests = {
   reply: (discussionId, content) => API.post(`/discussions/${discussionId}/replies`, { content }),
   toggleLike: (discussionId) => API.post(`/discussions/${discussionId}/like`),
   setHelpful: (replyId, helpful) => API.patch(`/discussions/replies/${replyId}/helpful`, { helpful }),
+  // Teachers only: confirm an answer is correct (or take that back).
+  approveAnswer: (replyId, approved) => API.patch(`/discussions/replies/${replyId}/approve`, { approved }),
   removeDiscussion: (discussionId) => API.delete(`/discussions/${discussionId}`),
   removeReply: (replyId) => API.delete(`/discussions/replies/${replyId}`),
   report: (report) => API.post("/discussions/reports", report),
@@ -55,14 +57,23 @@ export async function downloadSubmissionFile(submissionId, fileName) {
   }
 }
 
-// Opens a module's handout: PDFs in a new tab (the browser's viewer), other
-// files are saved like a download.
-export async function openModuleHandout(moduleId, fileName) {
+// Opens a teacher's material (PowerPoint, extra handout) like a handout.
+export function openModuleMaterial(materialId, fileName) {
+  return openModuleFile(`/student/materials/${materialId}/file`, fileName);
+}
+
+export function openModuleHandout(moduleId, fileName) {
+  return openModuleFile(`/student/modules/${moduleId}/handout`, fileName);
+}
+
+// Opens a module file: PDFs in a new tab (the browser's viewer), other files
+// are saved like a download.
+async function openModuleFile(path, fileName) {
   // Opened before the request so the browser treats it as the click's pop-up.
   const isPdf = /\.pdf$/i.test(fileName ?? "");
   const viewer = isPdf ? window.open("", "_blank") : null;
   try {
-    const response = await API.get(`/student/modules/${moduleId}/handout`, { responseType: "blob", timeout: 5 * 60_000 });
+    const response = await API.get(path, { responseType: "blob", timeout: 5 * 60_000 });
     const url = URL.createObjectURL(response.data);
     if (viewer) {
       viewer.location.href = url;
@@ -78,7 +89,7 @@ export async function openModuleHandout(moduleId, fileName) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
     viewer?.close();
-    throw new Error(apiErrorMessage(error, "The handout could not be opened."), { cause: error });
+    throw new Error(apiErrorMessage(error, "The file could not be opened."), { cause: error });
   }
 }
 

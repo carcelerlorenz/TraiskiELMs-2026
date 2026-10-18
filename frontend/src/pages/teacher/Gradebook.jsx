@@ -18,6 +18,7 @@ import {
 import { getStudentAverage, gradingPeriods } from "../../utils/teacherApi";
 import { useTeacherData } from "../../contexts/teacherData";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
+import ClassRecordExport from "./ClassRecordExport";
 
 const summaryIcons = [UsersRound, ClipboardCheck, TrendingUp, CircleAlert];
 
@@ -277,6 +278,13 @@ function TeacherGradebook() {
               <option value="average-low">Lowest average</option>
               <option value="pending">Most pending</option>
             </select>
+            <ClassRecordExport
+              subject={subject}
+              section={section}
+              period={period}
+              assessments={assessments}
+              students={studentRecords}
+            />
           </div>
         </div>
 

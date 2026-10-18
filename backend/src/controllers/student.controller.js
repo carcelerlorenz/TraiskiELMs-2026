@@ -52,7 +52,7 @@ export async function getOverview(req, res) {
         );
 
         const classIds = classes.map((item) => item.class_id);
-        const empty = { me, classes, assignments: [], submissions: [], modules: [], lessons: [], lessonProgress: [], announcements: [], classmates: [] };
+        const empty = { me, classes, assignments: [], submissions: [], modules: [], lessons: [], lessonProgress: [], moduleCompletions: [], materials: [], announcements: [], classmates: [] };
 
         // School-wide announcements apply even before the student has classes.
         const [schoolAnnouncements] = await pool.query(
@@ -87,11 +87,13 @@ export async function getOverview(req, res) {
             )
             : [[]];
 
+        // Published modules, except those in a term the teacher has hidden.
         const [modules] = await pool.query(
-            `SELECT module_id, class_id, title, description, position, grading_period, handout_name, handout_size
-             FROM modules
-             WHERE class_id IN (?) AND published = 1 AND status = 'visible'
-             ORDER BY position, module_id`,
+            `SELECT m.module_id, m.class_id, m.title, m.description, m.position, m.grading_period, m.handout_name, m.handout_size
+             FROM modules m
+             WHERE m.class_id IN (?) AND m.published = 1 AND m.status = 'visible'
+               AND NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period)
+             ORDER BY m.position, m.module_id`,
             [classIds]
         );
 
@@ -110,6 +112,19 @@ export async function getOverview(req, res) {
                  LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
                  WHERE l.module_id IN (?) AND ${givenOrNoAssignment}
                  ORDER BY l.module_id, l.position, l.lesson_id`,
+                [studentId, moduleIds]
+            )
+            : [[]];
+        const [materials] = moduleIds.length
+            ? await pool.query(
+                `SELECT material_id, module_id, title, file_name, file_size
+                 FROM module_materials WHERE module_id IN (?) ORDER BY created_at, material_id`,
+                [moduleIds]
+            )
+            : [[]];
+        const [moduleCompletions] = moduleIds.length
+            ? await pool.query(
+                "SELECT module_id, finished_at FROM module_completions WHERE student_id = ? AND module_id IN (?)",
                 [studentId, moduleIds]
             )
             : [[]];
@@ -151,6 +166,8 @@ export async function getOverview(req, res) {
                 modules,
                 lessons,
                 lessonProgress,
+                moduleCompletions,
+                materials,
                 announcements: [...classAnnouncements, ...schoolAnnouncements],
                 classmates
             }
@@ -356,9 +373,10 @@ export async function downloadSubmissionFile(req, res) {
 export async function downloadModuleHandout(req, res) {
     try {
         const [[row]] = await pool.query(
-            `SELECT class_id, published, status, handout_name, handout_path, handout_type
-             FROM modules
-             WHERE module_id = ?`,
+            `SELECT m.class_id, m.published, m.status, m.handout_name, m.handout_path, m.handout_type,
+                    NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period) AS term_shown
+             FROM modules m
+             WHERE m.module_id = ?`,
             [req.params.id]
         );
 
@@ -366,7 +384,7 @@ export async function downloadModuleHandout(req, res) {
         let allowed = Boolean(row) && role === "admin";
         if (row && role === "teacher") {
             allowed = (await getClassTeacherIds(row.class_id)).includes(user_id);
-        } else if (row && role === "student" && row.published && row.status === "visible") {
+        } else if (row && role === "student" && row.published && row.status === "visible" && row.term_shown) {
             const [[enrollment]] = await pool.query(
                 "SELECT 1 FROM class_enrollments WHERE class_id = ? AND student_id = ?",
                 [row.class_id, user_id]
@@ -405,13 +423,14 @@ async function findStudentLesson(studentId, lessonId) {
     const [[lesson]] = await pool.query(
         `SELECT l.lesson_id, l.module_id, l.position, l.title, l.kind, l.body, a.assignment_id, l.quiz,
                 l.time_limit_minutes, l.due_at, l.max_attempts,
-                p.completed_at, p.score, p.total, p.attempts, p.quiz_started_at
+                p.completed_at, p.score, p.total, p.attempts, p.quiz_started_at, p.opened_at
          FROM module_lessons l
          JOIN modules m ON m.module_id = l.module_id
          JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
          LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
          LEFT JOIN lesson_progress p ON p.lesson_id = l.lesson_id AND p.student_id = e.student_id
-         WHERE l.lesson_id = ? AND m.published = 1 AND m.status = 'visible' AND ${givenOrNoAssignment}`,
+         WHERE l.lesson_id = ? AND m.published = 1 AND m.status = 'visible' AND ${givenOrNoAssignment}
+           AND NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period)`,
         [studentId, lessonId]
     );
     return lesson ?? null;
@@ -460,6 +479,30 @@ function quizState(lesson) {
     };
 }
 
+// Time a student must spend on a reading before marking it finished: about
+// half the time to read its words at 200 words a minute, from 20 seconds to
+// 2 minutes. A page with no words needs none.
+function minReadSeconds(lesson) {
+    const words = JSON.stringify(Array.isArray(lesson.body) ? lesson.body : [])
+        .replace(/"(type|kind|src|url|level|id)":"[^"]*"/g, " ")
+        .split(/[^A-Za-z0-9\u00C0-\u024F]+/)
+        .filter((word) => word.length > 1).length;
+    if (words < 20) return 0;
+    return Math.min(120, Math.max(20, Math.round((words / 200) * 60 * 0.5)));
+}
+
+const readsTo = (lesson) => lesson.kind === "reading"
+    || (lesson.kind === "activity" && !lesson.assignment_id)
+    || (lesson.kind === "quiz" && !quizItems(lesson).length);
+
+// Seconds still to wait before this reading can be marked finished.
+function readingSecondsLeft(lesson) {
+    const min = minReadSeconds(lesson);
+    if (!min || lesson.completed_at) return 0;
+    const opened = lesson.opened_at ? new Date(lesson.opened_at).getTime() : Date.now();
+    return Math.max(0, Math.ceil(min - (Date.now() - opened) / 1000));
+}
+
 const progressOf = (lesson) => ({
     completed_at: lesson.completed_at ?? null,
     score: lesson.score ?? null,
@@ -470,8 +513,17 @@ const progressOf = (lesson) => ({
 // One lesson page. Quiz answers stay on the server until the quiz is taken.
 export async function getLesson(req, res) {
     try {
-        const lesson = await findStudentLesson(req.user.user_id, req.params.id);
+        let lesson = await findStudentLesson(req.user.user_id, req.params.id);
         if (!lesson) return res.status(404).json({ success: false, message: "Lesson not found." });
+        // The reading timer starts the first time the lesson is opened.
+        if (!lesson.opened_at) {
+            await pool.query(
+                `INSERT INTO lesson_progress (lesson_id, student_id, opened_at) VALUES (?, ?, NOW())
+                 ON DUPLICATE KEY UPDATE opened_at = COALESCE(opened_at, NOW())`,
+                [lesson.lesson_id, req.user.user_id]
+            );
+            lesson = { ...lesson, opened_at: new Date() };
+        }
 
         res.status(200).json({
             success: true,
@@ -483,7 +535,10 @@ export async function getLesson(req, res) {
                 body: Array.isArray(lesson.body) ? lesson.body : [],
                 assignment_id: lesson.assignment_id,
                 ...quizState(lesson),
-                progress: progressOf(lesson)
+                progress: progressOf(lesson),
+                reading: readsTo(lesson)
+                    ? { min_seconds: minReadSeconds(lesson), seconds_left: readingSecondsLeft(lesson) }
+                    : null
             }
         });
 
@@ -498,14 +553,23 @@ export async function getLesson(req, res) {
     }
 }
 
-// Marks a lesson done once the student has opened it. Activities linked to
-// an assignment and quizzes with questions are done when submitted instead.
+// Marks a reading done once the student has spent enough time on it (see
+// minReadSeconds). Activities linked to an assignment and quizzes with
+// questions are done when submitted instead.
 export async function completeLesson(req, res) {
     try {
         const lesson = await findStudentLesson(req.user.user_id, req.params.id);
         if (!lesson) return res.status(404).json({ success: false, message: "Lesson not found." });
         if ((lesson.kind === "quiz" && quizItems(lesson).length) || (lesson.kind === "activity" && lesson.assignment_id)) {
             return res.status(400).json({ success: false, message: "This lesson is completed by submitting it." });
+        }
+        const secondsLeft = readingSecondsLeft(lesson);
+        if (secondsLeft > 0) {
+            return res.status(400).json({
+                success: false,
+                message: `Keep reading: you can mark this lesson finished in ${secondsLeft} seconds.`,
+                seconds_left: secondsLeft
+            });
         }
 
         await pool.query(
@@ -645,5 +709,97 @@ export async function submitQuiz(req, res) {
             success: false,
             message: "Failed to submit the quiz."
         });
+    }
+}
+
+
+// FINISH A MODULE: recorded only when every lesson the student can see is done
+// (readings finished, activities submitted, quizzes taken), so the teacher
+// knows who really finished. Otherwise the answer lists what is left.
+export async function finishModule(req, res) {
+    try {
+        const studentId = req.user.user_id;
+        const [[module]] = await pool.query(
+            `SELECT m.module_id, m.title FROM modules m
+             JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
+             WHERE m.module_id = ? AND m.published = 1 AND m.status = 'visible' AND NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period)`,
+            [studentId, req.params.id]
+        );
+        if (!module) return res.status(404).json({ success: false, message: "Module not found." });
+
+        const [lessons] = await pool.query(
+            `SELECT l.lesson_id, l.title, l.kind, l.assignment_id, COALESCE(JSON_LENGTH(l.quiz), 0) AS question_count,
+                    p.completed_at, COALESCE(p.attempts, 0) AS attempts,
+                    (SELECT 1 FROM submissions s WHERE s.assignment_id = l.assignment_id AND s.student_id = e.student_id
+                       AND (s.status <> 'draft' OR s.score IS NOT NULL) LIMIT 1) AS submitted
+             FROM module_lessons l
+             JOIN modules m ON m.module_id = l.module_id
+             JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
+             LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
+             LEFT JOIN lesson_progress p ON p.lesson_id = l.lesson_id AND p.student_id = e.student_id
+             WHERE l.module_id = ? AND ${givenOrNoAssignment}
+             ORDER BY l.position, l.lesson_id`,
+            [studentId, module.module_id]
+        );
+        const unfinished = lessons.filter((lesson) =>
+            lesson.kind === "activity" && lesson.assignment_id ? !lesson.submitted
+                : lesson.kind === "quiz" && lesson.question_count > 0 ? !(lesson.attempts > 0)
+                    : !lesson.completed_at
+        );
+        if (unfinished.length) {
+            return res.status(400).json({
+                success: false,
+                message: `Finish these first: ${unfinished.map((lesson) => lesson.title).join(", ")}.`,
+                unfinished: unfinished.map((lesson) => lesson.lesson_id)
+            });
+        }
+
+        await pool.query(
+            "INSERT IGNORE INTO module_completions (module_id, student_id) VALUES (?, ?)",
+            [module.module_id, studentId]
+        );
+        res.json({ success: true, message: `You finished ${module.title}.` });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Finish module error:", error);
+        res.status(500).json({ success: false, message: "Could not save that you finished the module. Please try again." });
+    }
+}
+
+
+// A TEACHER'S MATERIAL: the same rules as the module handout. Students of the
+// class open it while the module is published and its term is shown; the
+// class's teachers and admins can always open it.
+export async function downloadModuleMaterial(req, res) {
+    try {
+        const [[row]] = await pool.query(
+            `SELECT mm.file_name, mm.file_path, m.class_id, m.published, m.status, NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period) AS term_shown
+             FROM module_materials mm
+             JOIN modules m ON m.module_id = mm.module_id
+             WHERE mm.material_id = ?`,
+            [req.params.id]
+        );
+        const { role, user_id } = req.user;
+        let allowed = Boolean(row) && role === "admin";
+        if (row && role === "teacher") {
+            allowed = (await getClassTeacherIds(row.class_id)).includes(user_id);
+        } else if (row && role === "student" && row.published && row.status === "visible" && row.term_shown) {
+            const [[enrollment]] = await pool.query(
+                "SELECT 1 FROM class_enrollments WHERE class_id = ? AND student_id = ?",
+                [row.class_id, user_id]
+            );
+            allowed = Boolean(enrollment);
+        }
+        const fullPath = allowed ? resolveUpload(row.file_path) : null;
+        if (!fullPath) return res.status(404).json({ success: false, message: "File not found." });
+
+        res.type(contentTypeFor(row.file_name));
+        res.download(fullPath, row.file_name, (error) => {
+            if (error && !res.headersSent) res.status(404).json({ success: false, message: "File not found." });
+        });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Download module material error:", error);
+        res.status(500).json({ success: false, message: "Failed to open the file." });
     }
 }

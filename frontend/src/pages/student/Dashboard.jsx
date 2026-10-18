@@ -3,10 +3,10 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CircleAlert,
   CircleCheck,
   ClipboardList,
   Lightbulb,
+  Search,
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
 import { savedUserFirstName } from "../../utils/savedUser";
@@ -18,6 +18,7 @@ import {
 } from "../../components/PortalIcons";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import useMediaQuery from "../../hooks/useMediaQuery";
+import useRememberedState from "../../hooks/useRememberedState";
 import {
   formatSchoolDate,
   getAcademicContext,
@@ -28,18 +29,46 @@ import {
   shiftMonth,
 } from "../../utils/dateTime";
 
-// Unsubmitted work with the given status, per subject (soonest due first):
-// [{ subject, count, next }], where `next` is the subject's most urgent one.
-function getTaskSubjects(status, enrolledSubjects, courseAssignments) {
+// Unsubmitted work (before or after its deadline), per subject, soonest due
+// first: [{ subject, count, next }], where `next` is the most urgent one.
+function getTaskSubjects(enrolledSubjects, courseAssignments) {
   return enrolledSubjects
     .map((subject) => {
       const tasks = (courseAssignments[subject.code] ?? [])
-        .filter((assignment) => assignment.status === status)
+        .filter((assignment) => assignment.status === "To submit" || assignment.status === "Missing")
         .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
       return { subject, count: tasks.length, next: tasks[0] };
     })
     .filter((item) => item.count > 0)
     .sort((a, b) => new Date(a.next.dueDate) - new Date(b.next.dueDate));
+}
+
+// Every unsubmitted assignment, soonest deadline first, grouped by day
+// (Today, Tomorrow, then each date). `past` marks days already gone.
+function getDeadlineGroups(enrolledSubjects, courseAssignments, now) {
+  const dayKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const today = dayKey(now);
+  const tomorrow = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  const tasks = enrolledSubjects
+    .flatMap((subject) =>
+      (courseAssignments[subject.code] ?? [])
+        .filter((assignment) => assignment.status === "To submit" || assignment.status === "Missing")
+        .map((assignment) => ({ subject, assignment, due: new Date(assignment.dueDate) })),
+    )
+    .filter((task) => !Number.isNaN(task.due.getTime()))
+    .sort((a, b) => a.due - b.due);
+  const groups = [];
+  for (const task of tasks) {
+    const key = dayKey(task.due);
+    const label = key === today
+        ? "Today"
+        : key === tomorrow
+          ? "Tomorrow"
+          : task.due.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const group = groups.find((item) => item.key === key) ?? groups[groups.push({ key, label, past: key < today, tasks: [] }) - 1];
+    group.tasks.push(task);
+  }
+  return groups;
 }
 
 function Dashboard({
@@ -55,16 +84,18 @@ function Dashboard({
     studentSubmissions,
   } = useStudentData();
   const taskGroups = [
-    { key: "due", status: "To submit", label: (count) => `${count} ${count === 1 ? "assignment" : "assignments"} due`, icon: ClipboardList, color: "text-school-red" },
-    { key: "missing", status: "Missing", label: (count) => `${count} missing ${count === 1 ? "assignment" : "assignments"}`, icon: CircleAlert, color: "text-school-red" },
+    { key: "assignments", label: (count) => `${count} ${count === 1 ? "assignment" : "assignments"}`, icon: ClipboardList, color: "text-school-red" },
   ]
     .map((group) => {
-      const subjects = getTaskSubjects(group.status, enrolledSubjects, courseAssignments);
+      const subjects = getTaskSubjects(enrolledSubjects, courseAssignments);
       return { ...group, subjects, total: subjects.reduce((sum, item) => sum + item.count, 0) };
     })
     .filter((group) => group.total > 0);
   const needsPhoto = !identity.avatar && !identity.pendingAvatar;
   const [openTaskGroup, setOpenTaskGroup] = useState(null);
+  // To-do arranged by subject (counts) or by deadline date.
+  const [todoView, setTodoView] = useRememberedState("dashboard.todoView", "subject");
+  const [courseQuery, setCourseQuery] = useState("");
   const currentTime = useCurrentTime(1_000);
   const schoolDate = getSchoolDateParts(currentTime);
   const academicContext = getAcademicContext(currentTime);
@@ -139,8 +170,11 @@ function Dashboard({
       Icon: ChartIcon,
     },
   ];
-  const visibleSubjects =
-    courseTab === "enrolled" ? enrolledSubjects : completedSubjects;
+  // Search by subject name, code or teacher.
+  const courseSearch = courseQuery.trim().toLowerCase();
+  const visibleSubjects = (courseTab === "enrolled" ? enrolledSubjects : completedSubjects).filter(
+    (subject) => !courseSearch || `${subject.name} ${subject.code} ${subject.teacher ?? ""}`.toLowerCase().includes(courseSearch),
+  );
   // Three course cards fit side by side from 1440px; between that and phone
   // width (where cards stack) two fit beside the calendar column.
   const wideCourses = useMediaQuery("(min-width: 1440px)");
@@ -254,10 +288,11 @@ function Dashboard({
       </section>
 
       {/* Courses + Right Sidebar */}
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+      {/* items-start: opening the To-do must not stretch the course cards. */}
+      <section className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         {/* My Courses */}
-        <section className="flex h-full flex-col rounded-2xl border border-stone-200 bg-white shadow-sm">
-          <div className="flex items-center justify-between border-b border-stone-100 px-4 py-4 sm:px-6 sm:py-5">
+        <section className="flex flex-col rounded-2xl border border-stone-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 px-4 py-4 sm:px-6 sm:py-5">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
                 Learning
@@ -271,6 +306,21 @@ function Dashboard({
                 Continue learning and track your academic progress.
               </p>
             </div>
+            <label className="flex w-full items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 sm:w-64">
+              <Search className="h-4 w-4 shrink-0 text-stone-400" />
+              <input
+                id="course-search"
+                type="search"
+                value={courseQuery}
+                onChange={(event) => {
+                  setCourseQuery(event.target.value);
+                  setCourseStart(0);
+                }}
+                placeholder="Search your subjects"
+                aria-label="Search your subjects"
+                className="min-w-0 flex-1 bg-transparent text-sm text-stone-800 outline-none"
+              />
+            </label>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 px-3 pt-4 sm:px-5">
@@ -518,14 +568,22 @@ function Dashboard({
             </div>
           </article>
 
-          {/* To-do: a profile reminder, then assignments due and missing,
+          {/* To-do: a profile reminder, then every assignment not yet submitted,
               each opening into the subjects they belong to. */}
-          <article className="rounded-xl border border-stone-200 bg-stone-50 shadow-sm">
-            <div className="flex items-center gap-2.5 border-b border-stone-100 px-4 py-3">
-              <CircleCheck className="h-5 w-5 text-school-red" />
-              <h2 className="text-lg font-semibold text-stone-900">To-do</h2>
+          <article className="rounded-2xl border border-stone-200 bg-stone-50 shadow-sm">
+            {todoView === "date" ? (
+              <DeadlineList
+                groups={getDeadlineGroups(enrolledSubjects, courseAssignments, currentTime)}
+                switcher={<TodoSwitch value={todoView} onChange={setTodoView} />}
+                onOpen={(subject) => onNavigate("Modules", subject, "Assignments")}
+              />
+            ) : (
+            <>
+            <div className="border-b border-stone-100 px-4 pb-3 pt-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-school-red">To-do</p>
+              <h2 className="mt-1 text-lg font-semibold text-stone-900">Tasks</h2>
+              <TodoSwitch value={todoView} onChange={setTodoView} />
             </div>
-
             <div className="divide-y divide-stone-100">
               {needsPhoto && (
                 <button
@@ -567,7 +625,7 @@ function Dashboard({
                                 {subject.name}
                               </span>
                               <span className="block truncate text-xs text-stone-500">
-                                {next.title} · {key === "missing" ? "was due" : "due"} {next.due}
+                                {next.title} · due {next.due}
                               </span>
                             </span>
                             <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-stone-200 px-1.5 text-xs font-bold text-stone-700">
@@ -588,10 +646,116 @@ function Dashboard({
                 </p>
               )}
             </div>
+            </>
+            )}
           </article>
         </div>
       </section>
     </div>
+  );
+}
+
+// Switches the To-do between deadlines by day and tasks by subject.
+function TodoSwitch({ value, onChange }) {
+  return (
+    <div role="tablist" aria-label="Arrange to-do" className="mt-2 inline-flex rounded-lg bg-stone-100 p-0.5 text-xs font-semibold">
+      {[["date", "By date"], ["subject", "By subject"]].map(([option, label]) => (
+        <button
+          key={option}
+          type="button"
+          role="tab"
+          aria-selected={value === option}
+          onClick={() => onChange(option)}
+          className={`rounded-md px-2.5 py-1 ${value === option ? "bg-school-red text-white" : "text-stone-600 hover:text-school-red"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// "Deadlines": one day at a time, each subject with how many of its
+// assignments are due that day. ‹ and › step to the previous or next day
+// that has deadlines; it opens on the nearest upcoming one, and earlier
+// days (shown in red) are a step back.
+function DeadlineList({ groups, switcher, onOpen }) {
+  const upcoming = groups.findIndex((group) => !group.past);
+  const firstUpcoming = upcoming === -1 ? Math.max(0, groups.length - 1) : upcoming;
+  const [chosen, setChosen] = useState(null);
+  const index = Math.min(chosen ?? firstUpcoming, Math.max(0, groups.length - 1));
+  const group = groups[index];
+  const past = Boolean(group?.past);
+  const bySubject = [];
+  for (const task of group?.tasks ?? []) {
+    const row = bySubject.find((item) => item.subject.code === task.subject.code)
+      ?? bySubject[bySubject.push({ subject: task.subject, titles: [] }) - 1];
+    row.titles.push(task.assignment.title);
+  }
+
+  return (
+    <>
+      <div className="border-b border-stone-100 px-4 pb-3 pt-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">To-do</p>
+            <h2 className="mt-1 text-lg font-semibold text-stone-900">Deadlines</h2>
+          </div>
+          {group && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setChosen(index - 1)}
+                disabled={index === 0}
+                aria-label="Previous deadline day"
+                className="grid h-8 w-6 place-items-center rounded-lg text-stone-500 hover:text-school-red disabled:cursor-not-allowed disabled:opacity-30"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className={`min-w-14 text-center text-sm font-bold ${past ? "text-school-red" : "text-stone-900"}`}>
+                {group.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => setChosen(index + 1)}
+                disabled={index === groups.length - 1}
+                aria-label="Next deadline day"
+                className="grid h-8 w-8 place-items-center rounded-lg bg-school-red text-white shadow-sm hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
+        {switcher}
+      </div>
+
+      {!group ? (
+        <p className="flex items-center gap-3 px-4 py-4 text-sm text-stone-500">
+          <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+          You're all caught up. Nothing to do right now.
+        </p>
+      ) : (
+        <div className="max-h-72 overflow-y-auto py-1">
+          {bySubject.map(({ subject, titles }) => (
+            <button
+              key={subject.code}
+              type="button"
+              onClick={() => onOpen(subject)}
+              className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors duration-200 hover:bg-amber-100"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-stone-900">{subject.name}</span>
+                <span className="block truncate text-xs text-stone-500">{titles.join(", ")}</span>
+              </span>
+              <span className="grid h-7 min-w-7 shrink-0 place-items-center rounded-full bg-school-red px-1.5 text-xs font-bold text-white shadow-sm">
+                {titles.length}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 

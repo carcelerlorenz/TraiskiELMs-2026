@@ -1,5 +1,6 @@
 import pool from '../config/database.js';
 import { dbErrorResponse } from '../utils/dbErrors.js';
+import { maskRows } from '../utils/profanity.js';
 
 // Notifications are created by the server when something happens (see
 // utils/notify.js); users can only read and manage their own.
@@ -14,6 +15,8 @@ export const getNotifications = async (req, res) => {
        LIMIT 100`,
       [req.user.user_id]
     );
+    // Message previews in notifications follow the blocked-word list too.
+    await maskRows(rows, ['title', 'message']);
     res.json({ success: true, data: rows });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;

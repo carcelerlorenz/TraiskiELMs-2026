@@ -1,5 +1,6 @@
 import express from "express";
 import {
+    addModuleMaterial,
     archiveAssignment,
     archiveModule,
     createAssignment,
@@ -9,9 +10,11 @@ import {
     messageStudents,
     giveAssignment,
     removeModuleHandout,
+    removeModuleMaterial,
     saveGrade,
     saveModuleHandout,
     saveQuizSettings,
+    setTermHidden,
     takeBackAssignment,
     updateAssignment,
     updateModule
@@ -32,10 +35,13 @@ router.patch("/assignments/:id/take-back", takeBackAssignment);
 router.post("/assignments/:id/message", messageStudents);
 router.put("/assignments/:id/grades/:studentId", saveGrade);
 router.post("/classes/:classId/modules", createModule);
+router.put("/classes/:classId/hidden-terms/:period", setTermHidden);
 router.put("/modules/:id", updateModule);
 router.patch("/modules/:id/archive", archiveModule);
 router.put("/modules/:id/handout", saveModuleHandout);
 router.delete("/modules/:id/handout", removeModuleHandout);
+router.post("/modules/:id/materials", addModuleMaterial);
+router.delete("/materials/:id", removeModuleMaterial);
 router.get("/lessons/:id", getLesson);
 router.patch("/lessons/:id/quiz-settings", saveQuizSettings);
 

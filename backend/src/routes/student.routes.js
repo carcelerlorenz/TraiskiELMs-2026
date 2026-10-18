@@ -2,7 +2,9 @@ import express from "express";
 import {
     completeLesson,
     downloadModuleHandout,
+    downloadModuleMaterial,
     downloadSubmissionFile,
+    finishModule,
     getLesson,
     getOverview,
     saveSubmission,
@@ -19,8 +21,10 @@ router.get("/overview", authenticateToken, requireRole("student"), getOverview);
 router.put("/assignments/:id/submission", authenticateToken, requireRole("student"), saveSubmission);
 router.get("/submissions/:id/file", authenticateToken, downloadSubmissionFile);
 router.get("/modules/:id/handout", authenticateToken, downloadModuleHandout);
+router.get("/materials/:id/file", authenticateToken, downloadModuleMaterial);
 router.get("/lessons/:id", authenticateToken, requireRole("student"), getLesson);
 router.post("/lessons/:id/complete", authenticateToken, requireRole("student"), completeLesson);
+router.post("/modules/:id/finish", authenticateToken, requireRole("student"), finishModule);
 router.post("/lessons/:id/quiz/start", authenticateToken, requireRole("student"), startQuiz);
 router.post("/lessons/:id/quiz", authenticateToken, requireRole("student"), submitQuiz);
 

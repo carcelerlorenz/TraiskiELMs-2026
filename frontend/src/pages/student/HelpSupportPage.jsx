@@ -26,7 +26,7 @@ const faqs = [
   ],
   [
     "Where can I see my scores?",
-    "Scores are shown in the Assignments tab of each subject. A question mark means the teacher has not graded the submission yet.",
+    "Scores are shown in each subject's Assignments tab (Subjects → choose the subject → Assignments). A dash (–) means the teacher has not graded the work yet.",
   ],
   [
     "Why is my uploaded file not showing?",

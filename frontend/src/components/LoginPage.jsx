@@ -9,8 +9,11 @@ import {
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
 import API, { clearSignOutNotice, readSignOutNotice } from "../utils/api";
+import SignInCodeStep from "./SignInCodeStep";
 
-function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
+function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
+  // The second step (code texted to the phone) after a right password.
+  const [codeStep, setCodeStep] = useState(null);
   const [form, setForm] = useState({
     account: "",
     password: "",
@@ -66,6 +69,13 @@ function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
       
       // Fixed crash check: Handles undefined or missing .ok properties gracefully
       const isSuccess = result && (result.ok || result.success || result.status === 200 || result.account);
+
+      if (result?.twoStep) {
+        setError("");
+        setErrorField("");
+        setCodeStep({ ...result.twoStep, message: result.message });
+        return;
+      }
 
       if (!isSuccess) {
         setError(result?.message || "Invalid credentials. Please try again.");
@@ -164,6 +174,24 @@ function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
               Sign in to access the Learning Management System.
             </p>
 
+            {codeStep ? (
+              <SignInCodeStep
+                step={codeStep}
+                onBack={(message) => {
+                  setCodeStep(null);
+                  setForm((current) => ({ ...current, password: "" }));
+                  if (message) {
+                    setError(message);
+                    setErrorField("account");
+                  }
+                }}
+                onSignedIn={async (user) => {
+                  const account = onCodeVerified(user, form.account, form.remember);
+                  await Promise.resolve(onLogin(account));
+                }}
+              />
+            ) : (
+            <>
             <form onSubmit={submitLogin} className="mt-6 space-y-5">
               <label className="block text-sm font-black text-[#292524]">
                 Email or Username
@@ -295,6 +323,8 @@ function LoginPage({ onAuthenticate, onLogin, onOpenLegal }) {
                   {forgot.sending ? "Sending..." : "Ask for a password reset"}
                 </button>
               </form>
+            )}
+            </>
             )}
 
             <p className="mt-5 text-center text-xs leading-5 text-[#78716c]">

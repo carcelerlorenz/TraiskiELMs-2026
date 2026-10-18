@@ -7,6 +7,7 @@ import { recordFailedLogin } from "../utils/usageMonitor.js";
 import { clearSessionCookie, setSessionCookie } from "../utils/session.js";
 import { logActivity } from "../utils/activityLog.js";
 import { notifyUsers } from "../utils/notify.js";
+import { normalizePhone, phoneHint, sendSms, smsDemoMode } from "../utils/sms.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
 const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
@@ -38,6 +39,222 @@ async function startSession(res, user, remember) {
         );
     }
     setSessionCookie(res, token, remember);
+}
+
+const codeLifetimeMinutes = 5;
+const challengeLifetimeMinutes = 15;
+const maxCodeAttempts = 5;
+const maxSendsPerChallenge = 4;
+const maxSendsPerUserPer15Minutes = 8;
+const resendWaitSeconds = 60;
+
+const hashCode = (challengeId, code) => crypto.createHash("sha256").update(`${challengeId}:${code}`).digest("hex");
+
+// Sends a fresh 6-digit code for this sign-in. Throws a SendLimit error when
+// too many codes went out recently (each SMS costs money).
+class SendLimit extends Error {}
+async function sendSignInCode(challenge, phone) {
+    const [[recent]] = await pool.query(
+        `SELECT COALESCE(SUM(sends), 0) AS sends FROM sign_in_challenges
+         WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE`,
+        [challenge.user_id]
+    );
+    if (Number(recent.sends) >= maxSendsPerUserPer15Minutes || challenge.sends >= maxSendsPerChallenge) {
+        throw new SendLimit("Too many codes were requested. Please wait 15 minutes and try again.");
+    }
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+    await pool.query(
+        `UPDATE sign_in_challenges
+         SET phone = ?, code_hash = ?, code_expires_at = NOW() + INTERVAL ${codeLifetimeMinutes} MINUTE,
+             attempts = 0, sends = sends + 1, last_sent_at = NOW()
+         WHERE challenge_id = ?`,
+        [phone, hashCode(challenge.challenge_id, code), challenge.challenge_id]
+    );
+    await sendSms(phone, `${code} is your TraiSki sign-in code. It expires in ${codeLifetimeMinutes} minutes. Do not share it with anyone.`);
+    return code;
+}
+
+// What the sign-in page needs for the code step. In demo mode (no SMS
+// service configured) the code itself is included so it can be shown.
+function codeStepResponse(challenge, phone, code) {
+    return {
+        two_step: true,
+        challenge: challenge.challenge_id,
+        needs_phone: !phone,
+        phone_hint: phone ? phoneHint(phone) : null,
+        resend_after: phone ? resendWaitSeconds : 0,
+        demo: smsDemoMode,
+        ...(smsDemoMode && code ? { demo_code: code } : {})
+    };
+}
+
+async function startSignInChallenge(res, user, remember) {
+    await pool.query("DELETE FROM sign_in_challenges WHERE created_at < NOW() - INTERVAL 1 DAY");
+    const challenge = { challenge_id: crypto.randomUUID(), user_id: user.user_id, sends: 0 };
+    await pool.query(
+        "INSERT INTO sign_in_challenges (challenge_id, user_id, remember) VALUES (?, ?, ?)",
+        [challenge.challenge_id, user.user_id, remember ? 1 : 0]
+    );
+    const [[profile]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [user.user_id]);
+    const phone = normalizePhone(profile?.contact_number);
+    let code = null;
+    if (phone) {
+        try {
+            code = await sendSignInCode(challenge, phone);
+        } catch (error) {
+            if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
+            throw error;
+        }
+    }
+    return res.status(200).json({
+        success: true,
+        message: phone ? `We sent a code to ${phoneHint(phone)}.` : "Add your mobile number to finish signing in.",
+        data: codeStepResponse(challenge, phone, code)
+    });
+}
+
+// The sign-in waiting for its code, if it is still open.
+async function findChallenge(challengeId) {
+    if (typeof challengeId !== "string" || challengeId.length !== 36) return null;
+    const [[challenge]] = await pool.query(
+        `SELECT c.*, c.code_expires_at < NOW() AS code_expired,
+                TIMESTAMPDIFF(SECOND, c.last_sent_at, NOW()) AS seconds_since_send
+         FROM sign_in_challenges c
+         JOIN users u ON u.user_id = c.user_id AND u.status = 'active'
+         WHERE c.challenge_id = ? AND c.created_at > NOW() - INTERVAL ${challengeLifetimeMinutes} MINUTE`,
+        [challengeId]
+    );
+    return challenge ?? null;
+}
+
+const challengeExpired = (res) =>
+    res.status(410).json({ success: false, code: "CHALLENGE_EXPIRED", message: "This sign-in expired. Please sign in again." });
+
+// A user without a mobile number enters one during sign-in; the code sent to
+// it proves the number is theirs before it is saved. body: { challenge, phone }
+export async function setSignInPhone(req, res) {
+    try {
+        const challenge = await findChallenge(req.body.challenge);
+        if (!challenge) return challengeExpired(res);
+        if (challenge.phone && !challenge.new_phone) {
+            return res.status(400).json({ success: false, message: "A code was already sent to your saved number." });
+        }
+        const phone = normalizePhone(req.body.phone);
+        if (!phone) {
+            return res.status(400).json({ success: false, message: "Enter a Philippine mobile number, like 09171234567." });
+        }
+        if (challenge.phone && Number(challenge.seconds_since_send) < resendWaitSeconds) {
+            return res.status(429).json({ success: false, message: `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before asking for another code.` });
+        }
+        await pool.query("UPDATE sign_in_challenges SET new_phone = 1 WHERE challenge_id = ?", [challenge.challenge_id]);
+        const code = await sendSignInCode(challenge, phone);
+        res.json({ success: true, message: `We sent a code to ${phoneHint(phone)}.`, data: codeStepResponse(challenge, phone, code) });
+    } catch (error) {
+        if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
+        if (dbErrorResponse(res, error)) return;
+        console.error("Sign-in phone error:", error);
+        res.status(500).json({ success: false, message: "The code could not be sent. Please try again." });
+    }
+}
+
+// Sends the code again (after a short wait). body: { challenge }
+export async function resendSignInCode(req, res) {
+    try {
+        const challenge = await findChallenge(req.body.challenge);
+        if (!challenge) return challengeExpired(res);
+        if (!challenge.phone) return res.status(400).json({ success: false, message: "Enter your mobile number first." });
+        if (Number(challenge.seconds_since_send) < resendWaitSeconds) {
+            return res.status(429).json({ success: false, message: `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before asking for another code.` });
+        }
+        const code = await sendSignInCode(challenge, challenge.phone);
+        res.json({ success: true, message: `We sent a new code to ${phoneHint(challenge.phone)}.`, data: codeStepResponse(challenge, challenge.phone, code) });
+    } catch (error) {
+        if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
+        if (dbErrorResponse(res, error)) return;
+        console.error("Resend sign-in code error:", error);
+        res.status(500).json({ success: false, message: "The code could not be sent. Please try again." });
+    }
+}
+
+// Second step: the right code finishes signing in. body: { challenge, code }
+export async function verifySignInCode(req, res) {
+    try {
+        const challenge = await findChallenge(req.body.challenge);
+        if (!challenge || !challenge.code_hash) return challengeExpired(res);
+        if (challenge.attempts >= maxCodeAttempts) {
+            return res.status(429).json({ success: false, message: "Too many wrong codes. Ask for a new code." });
+        }
+        if (challenge.code_expired) {
+            return res.status(400).json({ success: false, code: "CODE_EXPIRED", message: "This code expired. Ask for a new code." });
+        }
+        const code = String(req.body.code ?? "").replace(/\s/g, "");
+        const given = Buffer.from(hashCode(challenge.challenge_id, code));
+        const expected = Buffer.from(challenge.code_hash);
+        if (!/^\d{6}$/.test(code) || !crypto.timingSafeEqual(given, expected)) {
+            await pool.query("UPDATE sign_in_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);
+            const left = maxCodeAttempts - challenge.attempts - 1;
+            return res.status(401).json({
+                success: false,
+                message: left > 0 ? `That code is not right. ${left} ${left === 1 ? "try" : "tries"} left.` : "Too many wrong codes. Ask for a new code."
+            });
+        }
+
+        // The code is used up; a number entered during this sign-in is now
+        // known to be the user's and is saved to their profile.
+        await pool.query("DELETE FROM sign_in_challenges WHERE challenge_id = ?", [challenge.challenge_id]);
+        if (challenge.new_phone) {
+            await pool.query(
+                `INSERT INTO user_profiles (user_id, contact_number) VALUES (?, ?)
+                 ON DUPLICATE KEY UPDATE contact_number = VALUES(contact_number)`,
+                [challenge.user_id, challenge.phone]
+            );
+        }
+        const [[user]] = await pool.query(
+            "SELECT user_id, first_name, last_name, email, username, role FROM users WHERE user_id = ?",
+            [challenge.user_id]
+        );
+        return await finishSignIn(res, user, Boolean(challenge.remember));
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Verify sign-in code error:", error);
+        res.status(500).json({ success: false, message: "Could not finish signing in. Please try again." });
+    }
+}
+
+// Signs the user in on this device and answers with their account.
+async function finishSignIn(res, user, remember) {
+    const [profiles] = await pool.query(
+        "SELECT must_change_password FROM user_profiles WHERE user_id = ?",
+        [user.user_id]
+    );
+    const mustChangePassword = Boolean(profiles[0]?.must_change_password);
+
+    await pool.query(
+        `INSERT INTO user_profiles (user_id, last_login_at)
+         VALUES (?, NOW())
+         ON DUPLICATE KEY UPDATE last_login_at = NOW()`,
+        [user.user_id]
+    );
+
+    // The token goes in an httpOnly cookie (utils/session.js), never to
+    // the page's scripts.
+    await startSession(res, user, remember);
+
+    return res.status(200).json({
+        success: true,
+        message: "Login successful.",
+        data: {
+            user: {
+                user_id: user.user_id,
+                first_name: user.first_name,
+                last_name: user.last_name,
+                email: user.email,
+                username: user.username,
+                role: user.role,
+                mustChangePassword
+            }
+        }
+    });
 }
 
 export async function login(req, res) {
@@ -108,39 +325,9 @@ export async function login(req, res) {
             });
         }
 
-        const [profiles] = await pool.query(
-            "SELECT must_change_password FROM user_profiles WHERE user_id = ?",
-            [user.user_id]
-        );
-        const mustChangePassword = Boolean(profiles[0]?.must_change_password);
-
-        await pool.query(
-            `INSERT INTO user_profiles (user_id, last_login_at)
-             VALUES (?, NOW())
-             ON DUPLICATE KEY UPDATE last_login_at = NOW()`,
-            [user.user_id]
-        );
-
-        // The token goes in an httpOnly cookie (utils/session.js), never to
-        // the page's scripts.
-        await startSession(res, user, req.body.remember === true);
-
-        // Send successful response
-        return res.status(200).json({
-            success: true,
-            message: "Login successful.",
-            data: {
-                user: {
-                    user_id: user.user_id,
-                    first_name: user.first_name,
-                    last_name: user.last_name,
-                    email: user.email,
-                    username: user.username,
-                    role: user.role,
-                    mustChangePassword
-                }
-            }
-        });
+        // Right password: the second step is a code texted to the user's
+        // mobile number. Signing in finishes in verifySignInCode.
+        return await startSignInChallenge(res, user, req.body.remember === true);
 
     } catch (error) {
         if (dbErrorResponse(res, error)) return;

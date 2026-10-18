@@ -2,6 +2,8 @@ import pool from '../config/database.js';
 import { dbErrorResponse } from '../utils/dbErrors.js';
 import { notifyUsers } from '../utils/notify.js';
 import { taughtBy } from '../utils/classAccess.js';
+import { maskBlockedWords, maskRows } from '../utils/profanity.js';
+import { logActivity } from '../utils/activityLog.js';
 
 // Conversations (direct and group) between people who share a class.
 
@@ -111,6 +113,9 @@ export const listConversations = async (req, res) => {
        ORDER BY COALESCE(last.created_at, cv.created_at) DESC`,
       [userId, userId]
     );
+    // Blocked words are hidden in chats too, including messages sent before
+    // a word was added to the list.
+    await maskRows(rows, ['last_body']);
     res.json({ success: true, data: rows });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
@@ -141,6 +146,7 @@ export const getConversationMessages = async (req, res) => {
       [req.params.id, req.user.user_id]
     );
 
+    await maskRows(rows, ['body']);
     res.json({ success: true, data: rows.reverse() });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
@@ -241,7 +247,10 @@ export const createGroupConversation = async (req, res) => {
 
 export const sendMessage = async (req, res) => {
   try {
-    const body = String(req.body.body ?? '').trim();
+    // The same blocked-word filter as Peer Learning: blocked words are saved
+    // as *** so they never reach the other person.
+    const masked = await maskBlockedWords(String(req.body.body ?? '').trim());
+    const body = masked.text;
     if (!body) return res.status(400).json({ success: false, message: 'Write a message first.' });
     if (body.length > 5000) return res.status(400).json({ success: false, message: 'Messages must be 5000 characters or fewer.' });
 
@@ -253,6 +262,7 @@ export const sendMessage = async (req, res) => {
       'INSERT INTO chat_messages (conversation_id, sender_id, body) VALUES (?, ?, ?)',
       [req.params.id, req.user.user_id, body]
     );
+    if (masked.filtered) await logActivity(req, 'Blocked words hidden in a message', `Conversation #${req.params.id}`, 'Moderation');
     await pool.query(
       'UPDATE conversation_members SET last_read_at = NOW(3) WHERE conversation_id = ? AND user_id = ?',
       [req.params.id, req.user.user_id]
@@ -275,7 +285,7 @@ export const sendMessage = async (req, res) => {
        FROM chat_messages m LEFT JOIN users u ON u.user_id = m.sender_id WHERE m.message_id = ?`,
       [result.insertId]
     );
-    res.status(201).json({ success: true, data: message });
+    res.status(201).json({ success: true, data: message, filtered: masked.filtered });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Send message error:', error);
