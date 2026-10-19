@@ -21,6 +21,7 @@ import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import useDialogAccessibility from "../../hooks/useDialogAccessibility";
 import { FeedbackBanner } from "../../components/UIFeedback";
 import PhotoReviewStatus from "../../components/PhotoReviewStatus";
+import SubjectProgress from "./SubjectProgress";
 
 function getStudentDetails(identity, enrolledSubjects) {
   return [
@@ -186,53 +187,6 @@ function StudentProfile({ onNavigate }) {
             </dl>
           </article>
 
-          <article className="rounded-2xl border border-stone-200 bg-white shadow-sm">
-            <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4 sm:px-6">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-                  Current enrollment
-                </p>
-                <h2 className="mt-1 text-xl font-semibold text-stone-900">
-                  Enrolled Subjects
-                </h2>
-              </div>
-              <span className="rounded-full bg-red-50 px-3 py-1 text-sm font-bold text-school-red">
-                {enrolledSubjects.length}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 sm:p-5">
-              {enrolledSubjects.map((subject) => (
-                <button
-                  key={subject.code}
-                  type="button"
-                  onClick={() => onNavigate("Modules", subject)}
-                  className="flex items-center gap-3 rounded-xl border border-stone-200 p-3 text-left transition hover:border-school-red/40 hover:bg-red-50"
-                >
-                  <img
-                    src={subject.image}
-                    alt=""
-                    className="h-14 w-16 shrink-0 rounded-lg object-cover"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-stone-900">
-                      {subject.name}
-                    </span>
-                    <span className="mt-2 flex items-center gap-2">
-                      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-200">
-                        <span
-                          className="block h-full rounded-full bg-school-gold"
-                          style={{ width: `${subject.progress}%` }}
-                        />
-                      </span>
-                      <span className="text-xs font-semibold text-school-red">
-                        {subject.progress}%
-                      </span>
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </article>
         </div>
 
         <aside className="space-y-4">
@@ -269,6 +223,11 @@ function StudentProfile({ onNavigate }) {
           </article>
         </aside>
       </section>
+
+      <SubjectProgress
+        subjects={enrolledSubjects}
+        onOpenSubject={(subject) => onNavigate("Modules", subject)}
+      />
 
       {editingPhoto && (
         <div

@@ -34,6 +34,60 @@ export function studentStatusLabel(status) {
   return status === "Missing" || status === "To submit" ? "Not submitted" : status;
 }
 
+// DepEd senior high: 75% is the passing grade.
+export const passingPercent = 75;
+
+// One subject's progress for the student's own tracking (Profile): modules
+// finished, work submitted, average of graded work and whether it is passing,
+// the next deadline, the competency to review and the last activity.
+function subjectReport(assignments, modules, progressByLesson) {
+  const graded = assignments.filter((item) => item.score !== null);
+  const possible = graded.reduce((sum, item) => sum + item.maxScore, 0);
+  const average = possible ? Math.round((graded.reduce((sum, item) => sum + item.score, 0) / possible) * 100) : null;
+
+  const byCompetency = {};
+  for (const item of graded) {
+    const entry = (byCompetency[item.competency] ??= { earned: 0, possible: 0 });
+    entry.earned += item.score;
+    entry.possible += item.maxScore;
+  }
+  const weakest = Object.entries(byCompetency)
+    .map(([name, { earned, possible: max }]) => ({ name, percent: max ? Math.round((earned / max) * 100) : 0 }))
+    .filter((item) => item.percent < passingPercent)
+    .sort((a, b) => a.percent - b.percent)[0] ?? null;
+
+  const now = Date.now();
+  const open = assignments.filter((item) => item.status === "To submit" || item.status === "Missing");
+  const upcoming = open
+    .filter((item) => item.dueDate && new Date(item.dueDate).getTime() >= now)
+    .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))[0] ?? null;
+
+  const times = [
+    ...assignments.map((item) => item.submittedAt),
+    ...modules.flatMap((module) => module.lessons).flatMap((lesson) => {
+      const row = progressByLesson[lesson.id];
+      return row ? [row.updated_at, row.opened_at, row.completed_at] : [];
+    }),
+    ...modules.map((module) => module.finishedAt),
+  ]
+    .filter(Boolean)
+    .map((value) => new Date(value).getTime())
+    .filter((value) => !Number.isNaN(value));
+
+  return {
+    modulesFinished: modules.filter((module) => module.finishedAt).length,
+    modulesTotal: modules.length,
+    submitted: assignments.filter((item) => item.status === "Submitted" || item.status === "Graded").length,
+    assignmentsTotal: assignments.length,
+    notSubmitted: open.length,
+    average,
+    standing: average === null ? "No grades yet" : average >= passingPercent ? "Passing" : "At risk",
+    nextDeadline: upcoming ? { title: upcoming.title, due: upcoming.due, dueDate: upcoming.dueDate } : null,
+    weakest,
+    lastActivity: times.length ? Math.max(...times) : null,
+  };
+}
+
 export function buildStudentData(overview) {
   const now = Date.now();
   const me = overview.me ?? {};
@@ -60,6 +114,7 @@ export function buildStudentData(overview) {
       closed: overdue && !allowLate && !graded,
       score: graded && submission.score !== null ? Number(submission.score) : null,
       maxScore: row.max_points,
+      competency: row.competency || "General",
       submittedAt: submitted || graded ? submission.submitted_at : null,
       feedback: graded ? submission.feedback ?? "" : "",
       type: "File upload",
@@ -164,6 +219,7 @@ export function buildStudentData(overview) {
       enrolledAt: row.enrolled_at,
       active: row.status === "active",
       assignments,
+      report: subjectReport(assignments, modulesByClass[row.class_id] ?? [], progressByLesson),
     };
   });
 

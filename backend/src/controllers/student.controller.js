@@ -70,7 +70,7 @@ export async function getOverview(req, res) {
         }
 
         const [assignments] = await pool.query(
-            `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.allow_late, a.max_points, a.created_at
+            `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.allow_late, a.max_points, a.created_at, a.competency
              FROM assignments a
              JOIN class_enrollments e ON e.class_id = a.class_id AND e.student_id = ?
              WHERE a.class_id IN (?) AND a.status = 'visible' AND a.assigned_at IS NOT NULL AND NOT ${excused}
@@ -131,7 +131,7 @@ export async function getOverview(req, res) {
             : [[]];
         const [lessonProgress] = lessons.length
             ? await pool.query(
-                `SELECT lesson_id, completed_at, score, total, attempts
+                `SELECT lesson_id, completed_at, opened_at, updated_at, score, total, attempts
                  FROM lesson_progress
                  WHERE student_id = ? AND lesson_id IN (?)`,
                 [studentId, lessons.map((item) => item.lesson_id)]
