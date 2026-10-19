@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Bell,
+  KeyRound,
   CheckCheck,
   ChevronDown,
   CircleHelp,
@@ -11,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import useCurrentTime from "../hooks/useCurrentTime";
+import ChangePasswordDialog from "./ChangePasswordDialog";
 import { formatRelativeTime } from "../utils/dateTime";
 import { savedUserName } from "../utils/savedUser";
 
@@ -50,6 +53,13 @@ function Header({
   const currentTime = useCurrentTime();
   const [isScrolled, setIsScrolled] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [toast, setToast] = useState("");
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = window.setTimeout(() => setToast(""), 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
   const notificationsRef = useRef(null);
   const profileRef = useRef(null);
   const unreadCount = notifications.filter((item) => item.unread).length;
@@ -394,6 +404,19 @@ function Header({
                     />
                   </span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    setChangingPassword(true);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-stone-700 hover:bg-stone-100"
+                >
+                  <span className="grid h-9 w-9 place-items-center rounded-lg bg-stone-100 text-stone-500">
+                    <KeyRound className="h-4.5 w-4.5" />
+                  </span>
+                  Change password
+                </button>
                 {[
                   ...(isAdmin ? [] : [["My profile", UserRound, "Profile"]]),
                   ["Help & support", CircleHelp, "Help & Support"],
@@ -433,6 +456,24 @@ function Header({
           )}
         </div>
       </div>
+      {/* Outside the header (which may blur its background) so the dialog
+          and the confirmation cover the whole screen. */}
+      {changingPassword && createPortal(
+        <ChangePasswordDialog
+          onClose={() => setChangingPassword(false)}
+          onChanged={(message) => {
+            setChangingPassword(false);
+            setToast(message);
+          }}
+        />,
+        document.body,
+      )}
+      {toast && createPortal(
+        <div role="status" className="fixed inset-x-0 top-4 z-[90] flex justify-center px-4">
+          <p className="max-w-md rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white shadow-2xl">{toast}</p>
+        </div>,
+        document.body,
+      )}
     </header>
   );
 }

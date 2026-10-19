@@ -54,10 +54,10 @@ const helpGuides = [
   {
     icon: BookOpen,
     title: "Portal guides",
-    text: "Learn how to use courses and assignments.",
+    text: "Learn how to use subjects and assignments.",
     steps: [
-      "Open Subjects and choose an enrolled course.",
-      "Select Modules or Assignments inside the course workspace.",
+      "Open Subjects and choose an enrolled subject.",
+      "Select Modules or Assignments inside the subject.",
       "Review instructions before submitting files for grading.",
     ],
   },

@@ -151,7 +151,7 @@ function Dashboard({
   const stats = [
     {
       value: enrolledSubjects.length,
-      label: "Enrolled Courses",
+      label: "Enrolled Subjects",
       Icon: BookOpenIcon,
     },
     {
@@ -257,7 +257,7 @@ function Dashboard({
             </h2>
 
             <p className="mt-1 text-sm leading-6 text-stone-600">
-              Check your courses, modules, activities, and messages regularly to
+              Check your subjects, modules, activities, and messages regularly to
               stay updated with your training.
             </p>
           </div>
@@ -290,7 +290,7 @@ function Dashboard({
       {/* Courses + Right Sidebar */}
       {/* items-start: opening the To-do must not stretch the course cards. */}
       <section className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-        {/* My Courses */}
+        {/* My Subjects */}
         <section className="flex flex-col rounded-2xl border border-stone-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 px-4 py-4 sm:px-6 sm:py-5">
             <div>
@@ -299,7 +299,7 @@ function Dashboard({
               </p>
 
               <h2 className="mt-1 text-xl font-semibold text-stone-900">
-                My Courses
+                My Subjects
               </h2>
 
               <p className="mt-1 text-sm text-stone-500">
@@ -326,7 +326,7 @@ function Dashboard({
           <div className="flex flex-wrap items-center justify-between gap-3 px-3 pt-4 sm:px-5">
             <div
               role="tablist"
-              aria-label="Course status"
+              aria-label="Subject status"
               className="inline-flex rounded-xl bg-stone-100 p-1"
             >
               {[
@@ -371,7 +371,7 @@ function Dashboard({
               </span>
               <button
                 type="button"
-                aria-label="Previous courses"
+                aria-label="Previous subjects"
                 disabled={firstCourse === 0}
                 onClick={() => setCourseStart(Math.max(0, firstCourse - 1))}
                 className="grid h-9 w-9 place-items-center rounded-full border border-stone-200 bg-white text-school-red shadow-sm transition hover:border-school-red hover:bg-red-50 disabled:cursor-not-allowed disabled:text-stone-300 disabled:shadow-none disabled:hover:border-stone-200 disabled:hover:bg-white"
@@ -380,7 +380,7 @@ function Dashboard({
               </button>
               <button
                 type="button"
-                aria-label="Next courses"
+                aria-label="Next subjects"
                 disabled={firstCourse === lastCourseStart}
                 onClick={() => setCourseStart(Math.min(lastCourseStart, firstCourse + 1))}
                 className="grid h-9 w-9 place-items-center rounded-full bg-school-red text-white shadow-sm transition hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-200 disabled:text-stone-400 disabled:shadow-none"
@@ -465,7 +465,7 @@ function Dashboard({
                   <div className="mt-4 flex items-center justify-between border-t border-stone-100 pt-3">
                     <span className="text-sm font-medium text-stone-500">
                       {courseTab === "completed"
-                        ? "Course completed"
+                        ? "Subject completed"
                         : "Grade 11 STEM"}
                     </span>
 

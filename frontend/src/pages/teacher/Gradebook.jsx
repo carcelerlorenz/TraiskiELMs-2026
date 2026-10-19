@@ -253,7 +253,7 @@ function TeacherGradebook() {
               {subject.name} · {section.name}
             </h2>
             <p className="mt-1 text-sm text-stone-500">
-              {period} · Score changes are kept for this session
+              {period} · Scores are saved as soon as you enter them
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
