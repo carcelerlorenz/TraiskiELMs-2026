@@ -41,6 +41,12 @@ async function startSession(res, user, remember) {
     setSessionCookie(res, token, remember);
 }
 
+// SIGN_IN_CODES in .env: "sms" (the default) texts a code after the password;
+// "off" signs in with the password alone.
+const signInCodesOn = (process.env.SIGN_IN_CODES ?? "sms").toLowerCase() !== "off";
+// Demo mode (no SMS service) shows the code on the sign-in page, but never on
+// a real server.
+const showDemoCode = smsDemoMode && process.env.NODE_ENV !== "production";
 const codeLifetimeMinutes = 5;
 const challengeLifetimeMinutes = 15;
 const maxCodeAttempts = 5;
@@ -83,8 +89,8 @@ function codeStepResponse(challenge, phone, code) {
         needs_phone: !phone,
         phone_hint: phone ? phoneHint(phone) : null,
         resend_after: phone ? resendWaitSeconds : 0,
-        demo: smsDemoMode,
-        ...(smsDemoMode && code ? { demo_code: code } : {})
+        demo: showDemoCode,
+        ...(showDemoCode && code ? { demo_code: code } : {})
     };
 }
 
@@ -326,7 +332,9 @@ export async function login(req, res) {
         }
 
         // Right password: the second step is a code texted to the user's
-        // mobile number. Signing in finishes in verifySignInCode.
+        // mobile number (finished in verifySignInCode), unless sign-in codes
+        // are turned off in .env (SIGN_IN_CODES=off).
+        if (!signInCodesOn) return await finishSignIn(res, user, req.body.remember === true);
         return await startSignInChallenge(res, user, req.body.remember === true);
 
     } catch (error) {
