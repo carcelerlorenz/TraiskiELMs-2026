@@ -1,3 +1,4 @@
+import fs from "fs/promises";
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { contentTypeFor, removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
@@ -368,6 +369,19 @@ export async function downloadSubmissionFile(req, res) {
 }
 
 
+// A file the database lists but the uploads folder does not have (for example
+// a database copied from another computer without its uploads folder).
+const fileOnDisk = (fullPath) => fs.access(fullPath).then(() => true, () => false);
+function missingFile(res, role) {
+    return res.status(404).json({
+        success: false,
+        code: "FILE_MISSING",
+        message: role === "student"
+            ? "This file is not available right now. Please tell your teacher."
+            : "This file is missing on this computer's server (backend/uploads). Upload it again, or for the sample handouts run npm run seed:handout."
+    });
+}
+
 // MODULE HANDOUT: students of the class see it once the module is published
 // and visible; the class's teachers and admins can always open it.
 export async function downloadModuleHandout(req, res) {
@@ -396,6 +410,7 @@ export async function downloadModuleHandout(req, res) {
         if (!fullPath) {
             return res.status(404).json({ success: false, message: "Handout not found." });
         }
+        if (!(await fileOnDisk(fullPath))) return missingFile(res, role);
 
         res.type(contentTypeFor(row.handout_name));
         res.download(fullPath, row.handout_name, (error) => {
@@ -792,6 +807,7 @@ export async function downloadModuleMaterial(req, res) {
         }
         const fullPath = allowed ? resolveUpload(row.file_path) : null;
         if (!fullPath) return res.status(404).json({ success: false, message: "File not found." });
+        if (!(await fileOnDisk(fullPath))) return missingFile(res, role);
 
         res.type(contentTypeFor(row.file_name));
         res.download(fullPath, row.file_name, (error) => {

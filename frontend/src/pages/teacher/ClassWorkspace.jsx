@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Archive,
   ArrowLeft,
@@ -199,6 +199,8 @@ function ClassWorkspace({
         classOptions={classOptions}
         modulesFor={teacherData.getModulesByClassId}
         onOpenAssignment={openAssignment}
+        // Opened from a module on the Modules page: start on that module.
+        initialModuleId={initialAssignmentId}
       />
     );
   } else if (activeTab === "Announcements") {
@@ -692,13 +694,17 @@ function AddMaterialDialog({ module, onClose, onSave }) {
 
 const handoutTypes = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip";
 
-function ModulesPanel({ modules, subject, section, actions, classOptions, modulesFor, onOpenAssignment }) {
+function ModulesPanel({ modules, subject, section, actions, classOptions, modulesFor, onOpenAssignment, initialModuleId = null }) {
   const { isTermHidden, getModuleProgress } = useTeacherData();
   const [termBusy, setTermBusy] = useState(null);
   const [progressModuleId, setProgressModuleId] = useState(null);
   const [expandedModuleId, setExpandedModuleId] = useState(
-    modules[0]?.id ?? null,
+    modules.some((module) => module.id === initialModuleId) ? initialModuleId : modules[0]?.id ?? null,
   );
+  // Scroll to the module the teacher came to see.
+  useEffect(() => {
+    if (initialModuleId) document.getElementById(`module-${initialModuleId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [initialModuleId]);
   const [pendingModule, setPendingModule] = useState(null);
   const [archivingModule, setArchivingModule] = useState(null);
   const [editingModule, setEditingModule] = useState(null);
@@ -892,7 +898,8 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
           return (
             <article
               key={module.id}
-              className={`overflow-hidden rounded-xl border bg-white ${termHidden ? "border-dashed border-stone-300 opacity-70" : "border-stone-200"}`}
+              id={`module-${module.id}`}
+              className={`scroll-mt-28 overflow-hidden rounded-xl border bg-white ${termHidden ? "border-dashed border-stone-300 opacity-70" : "border-stone-200"}`}
             >
               <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
                 <button
