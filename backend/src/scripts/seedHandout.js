@@ -1,14 +1,17 @@
 // Loaded first so UPLOADS_DIR is set before utils/files.js reads it.
 import "dotenv/config";
+import fs from "fs/promises";
 import mysql from "mysql2/promise";
-import { saveUpload } from "../utils/files.js";
+import { resolveUpload, saveUpload } from "../utils/files.js";
 import { handouts } from "./handoutContent.js";
 
 // Attaches a sample handout PDF to every module from npm run seed:examples
 // (all subjects and sections, published or not), so the student portal's
 // Modules tabs have handouts to open. The text for each topic is in
-// handoutContent.js. A module that already has a handout is left alone, and
-// modules with no matching text are listed and skipped.
+// handoutContent.js. A module that already has a handout is left alone, unless
+// its file is missing from the uploads folder (e.g. the database came from
+// another computer or a dump): then the PDF is made again. Modules with no
+// matching text are listed and skipped.
 //
 // Run with: npm run seed:handout (after npm run migrate and seed:examples)
 
@@ -224,7 +227,7 @@ async function seedHandouts() {
 
     try {
         const [modules] = await db.query(
-            `SELECT m.module_id, m.title, m.position, m.handout_name, c.name AS section, s.subject_code, s.subject_name
+            `SELECT m.module_id, m.title, m.position, m.handout_name, m.handout_path, c.name AS section, s.subject_code, s.subject_name
              FROM modules m
              JOIN classes c ON c.class_id = m.class_id
              JOIN subjects s ON s.subject_id = c.subject_id
@@ -238,12 +241,18 @@ async function seedHandouts() {
 
         let added = 0;
         let skipped = 0;
+        let restored = 0;
         const missing = new Set();
+        const fileExists = (relativePath) => {
+            const fullPath = relativePath && resolveUpload(relativePath);
+            return fullPath ? fs.access(fullPath).then(() => true, () => false) : Promise.resolve(false);
+        };
         for (const module of modules) {
-            if (module.handout_name) {
+            if (module.handout_name && await fileExists(module.handout_path)) {
                 skipped += 1;
                 continue;
             }
+            if (module.handout_name) restored += 1;
             const handout = handouts[`${module.subject_code}:${module.title}`];
             if (!handout) {
                 missing.add(`${module.subject_code}: ${module.title}`);
@@ -270,7 +279,7 @@ async function seedHandouts() {
             added += 1;
         }
 
-        console.log(`\n${added} handout(s) added, ${skipped} module(s) already had one.`);
+        console.log(`\n${added} handout(s) added (${restored} of them replace a missing file), ${skipped} module(s) already had one.`);
         if (missing.size) {
             console.log(`No handout text for these modules (add them to handoutContent.js):\n  ${[...missing].join("\n  ")}`);
         }

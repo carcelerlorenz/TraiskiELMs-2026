@@ -41,6 +41,7 @@ function TeacherModules({ onOpenClass }) {
           const allModules = sections.flatMap((section) =>
             getClassModules(subject, section).map((module) => ({
               ...module,
+              section,
               sectionName: section.name,
               termHidden: isTermHidden(section, module.gradingPeriod),
             })),
@@ -169,9 +170,11 @@ function TeacherModules({ onOpenClass }) {
               </div>
               <div className="space-y-2 p-4">
                 {modules.map((module) => (
-                  <div
+                  <button
+                    type="button"
                     key={`${module.sectionName}-${module.id}`}
-                    className="flex items-center gap-3 rounded-xl bg-stone-50 px-4 py-3"
+                    onClick={() => onOpenClass(subject, module.section, "Modules", module.id)}
+                    className="flex w-full items-center gap-3 rounded-xl bg-stone-50 px-4 py-3 text-left transition hover:bg-amber-50 hover:ring-1 hover:ring-school-red/30"
                   >
                     <span
                       className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${module.published ? "bg-emerald-50 text-emerald-700" : "bg-stone-200 text-stone-500"}`}
@@ -194,7 +197,8 @@ function TeacherModules({ onOpenClass }) {
                     <span className="text-[10px] font-black uppercase text-stone-400">
                       {module.published ? "Published" : "Draft"}
                     </span>
-                  </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-stone-300" />
+                  </button>
                 ))}
               </div>
               <div className="border-t border-stone-100 px-4 py-4">

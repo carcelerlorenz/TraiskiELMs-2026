@@ -41,6 +41,21 @@ export const discussionRequests = {
 };
 
 // Downloads a submitted file with the signed-in user's token and saves it.
+// A file request's error: the server's message arrives as a Blob (the request
+// asked for a file), so it is read before it can be shown.
+async function fileErrorMessage(error, fallback) {
+  const data = error.response?.data;
+  if (data instanceof Blob) {
+    try {
+      const message = JSON.parse(await data.text())?.message;
+      if (message) return message;
+    } catch {
+      // Not JSON: fall back to the general message below.
+    }
+  }
+  return apiErrorMessage(error, fallback);
+}
+
 export async function downloadSubmissionFile(submissionId, fileName) {
   try {
     const response = await API.get(`/student/submissions/${submissionId}/file`, { responseType: "blob", timeout: 5 * 60_000 });
@@ -53,7 +68,7 @@ export async function downloadSubmissionFile(submissionId, fileName) {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
-    throw new Error(apiErrorMessage(error, "The file could not be downloaded."), { cause: error });
+    throw new Error(await fileErrorMessage(error, "The file could not be downloaded."), { cause: error });
   }
 }
 
@@ -89,7 +104,7 @@ async function openModuleFile(path, fileName) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
     viewer?.close();
-    throw new Error(apiErrorMessage(error, "The file could not be opened."), { cause: error });
+    throw new Error(await fileErrorMessage(error, "The file could not be opened."), { cause: error });
   }
 }
 
