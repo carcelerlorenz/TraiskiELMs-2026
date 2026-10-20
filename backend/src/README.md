@@ -1,34 +1,38 @@
 # TraiSki - Backend
 
-Backend API and database services for the TraiSki platform.
+The REST API and database for the TraiSki LMS, built with Node.js, Express 5
+and MySQL 8. The React frontend calls it under `/api`.
 
-## Tech Stack
-* Node.js & Express
-* MySQL
+## Getting started
 
-## Getting Started
+Run these in `backend/` (the main README has the full first-time steps):
 
-1. Install dependencies:
-   npm install
+1. Create an empty MySQL database, e.g. `CREATE DATABASE traiski_db;`
+2. Copy `.env.example` to `.env` and fill in the MySQL login, the database
+   name and a long random `JWT_SECRET`.
+3. `npm install`
+4. `npm run setup`: creates the tables, demo logins, example data, lessons,
+   rubrics and handouts. Safe to run as often as you like.
+5. `npm run dev`: starts the API on port 4000.
 
-2. Configure environment variables:
-   Copy `.env.example` to `.env` and fill in your MySQL credentials and port.
+Demo logins: `admin`, `teacher123`, `student123`, `teacher456`, `student456`
+(password `12345` outside production).
 
-3. Create an empty database in MySQL (the name you set as `DB_NAME`, e.g. `traiski_db`):
-   CREATE DATABASE traiski_db;
+## How the code is organized
 
-4. Create the tables:
-   npm run migrate
+| Folder | Job |
+|---|---|
+| `index.js` | Starts the server after checking the settings and the database |
+| `app.js` | Security headers, request limits, and every route |
+| `routes/` | Which URL goes to which controller function, and who may call it |
+| `middleware/` | Checks before the logic: signed in, right role, request limits, text length |
+| `controllers/` | The logic: check the input, query MySQL, answer in JSON |
+| `utils/` | Shared helpers: notifications, uploads, activity logs, SMS, blocked words |
+| `config/database.js` | The MySQL connection pool |
+| `scripts/` | Setup, migrations, demo data and backups |
+| `../migrations/` | Numbered SQL files that create and change the tables |
+| `../test/` | Automated tests (`npm test`, no database needed) |
 
-5. Add the demo logins (admin, teacher123, student123, and teacher456 and
-   student456 for testing messages between two of the same role — password 12345):
-   npm run seed:demo
-
-6. Optional — add the example school data (teachers, students, classes):
-   npm run seed:examples
-
-7. Run the development server:
-   npm run dev
 ## Database security (live server)
 
 The server refuses to start with `NODE_ENV=production` if `DB_USER` is `root`

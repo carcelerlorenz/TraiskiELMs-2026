@@ -1,16 +1,32 @@
-# React + Vite
+# TraiSki - Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The website for the TraiSki LMS: the student, teacher and admin portals, built
+with React 19, Vite and Tailwind CSS. It talks to the backend API in
+`../backend` (see the main README for first-time setup).
 
-Currently, two official plugins are available:
+## Commands
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Command | What it does |
+|---|---|
+| `npm run dev` | Starts the site at http://localhost:5173 (the backend must be running on port 4000) |
+| `npm run build` | Builds the production site into `dist/` |
+| `npm run preview` | Serves the built `dist/` to check it before deploying |
+| `npm run lint` | Checks the code with ESLint |
 
-## React Compiler
+## Connecting to the backend
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+In development the site calls `http://localhost:4000/api`. For a production
+build, set `VITE_API_URL` (see `.env.example`) when the API is on another site;
+leave it unset when the API is served from the same site under `/api`.
 
-## Expanding the ESLint configuration
+## Folders (in `src/`)
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+| Folder | Contents |
+|---|---|
+| `pages/admin`, `pages/teacher`, `pages/student` | The screens of each portal |
+| `pages/shared` | Screens every role uses: notifications, legal information, not found |
+| `components` | Parts shared by the portals: header, sidebar, sign-in, dialogs |
+| `hooks` | Shared behaviour: data stores, idle sign-out, paging |
+| `contexts` | Data shared across a portal's pages |
+| `utils` | The API calls (`api.js` and one file per portal), the Excel class-record export and date helpers |
+| `data` | The cover image shown for each subject |

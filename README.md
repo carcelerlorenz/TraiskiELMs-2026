@@ -6,6 +6,53 @@ High School (SRTVHS): student, teacher and admin portals.
 - `backend/`: Express API and MySQL (port 4000)
 - `frontend/`: React + Vite site (port 5173)
 
+## Features
+
+**Student portal**
+- Subjects, modules and lessons to read, with handouts and materials
+- Quizzes with timers, attempt limits and instant scores
+- Assignment submissions (files or written answers), with deadlines and late work
+- Progress in each subject, calendar of deadlines, notifications
+- Messages with classmates and teachers; Peer Learning questions and answers
+
+**Teacher portal**
+- Classes with modules, lessons, handouts and materials, by grading period
+- Assignments and quizzes: give, take back, archive, late-work and quiz settings
+- Grading with feedback, gradebook, a to-do of work to grade, mastery levels
+- Class record export (Excel) and printable attendance sheet
+- Class announcements, messages, approval of the best Peer Learning answers
+
+**Admin portal**
+- Accounts: create, edit, deactivate, reset passwords
+- Subjects, classes and enrollment
+- School-wide announcements, content monitoring, Peer Learning moderation and
+  a blocked-words list
+- Profile photo approval, help and support concerns, activity logs and reports
+
+**Security**
+- Passwords hashed with bcrypt; 6-digit sign-in codes by SMS
+- Sign-in kept in an httpOnly cookie; every request checked for the user's role
+- Wrong-password lockout, request limits, one device per student, idle sign-out
+- Uploaded files checked to be the real file type and served only to allowed users
+
+## Tech stack
+
+| Part | Technology |
+|---|---|
+| Frontend | React 19, Vite, Tailwind CSS |
+| Backend | Node.js, Express 5 |
+| Database | MySQL 8 |
+| Security | bcrypt, JSON Web Tokens |
+| Testing | Node.js built-in test runner (`npm test` in `backend/`) |
+
+## Team
+
+| Name | Role |
+|---|---|
+| Lorenz Carceler | _[role]_ |
+| _[member]_ | _[role]_ |
+| _[member]_ | _[role]_ |
+
 ## First time on a computer
 
 You need Node.js 20 or newer and MySQL 8.
