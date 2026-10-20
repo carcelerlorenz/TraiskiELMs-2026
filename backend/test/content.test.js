@@ -1,0 +1,69 @@
+// Checks the blocked-words filter, rubric points and lesson kinds.
+// Run with: npm test (no database needed).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildMatcher, maskWith } from "../src/utils/profanity.js";
+import { rubricTotal, scaleRubric } from "../src/utils/rubric.js";
+import { gradingPeriods, lessonKind } from "../src/utils/lessons.js";
+
+const matcher = buildMatcher([{ word: "stupid", language: "English" }]);
+
+test("a blocked word is masked, keeping the rest of the text", () => {
+    assert.deepEqual(maskWith(matcher, "you are stupid!"), { text: "you are ******!", filtered: true });
+});
+
+test("common tricks to dodge the filter are still caught", () => {
+    assert.equal(maskWith(matcher, "STUPID").filtered, true);
+    assert.equal(maskWith(matcher, "stuuupid").filtered, true);
+    assert.equal(maskWith(matcher, "s.t.u.p.i.d").filtered, true);
+    assert.equal(maskWith(matcher, "5tupid").filtered, true);
+    assert.equal(maskWith(matcher, "stupidest").filtered, false);
+});
+
+test("clean text is left exactly as written", () => {
+    assert.deepEqual(maskWith(matcher, "Great answer, thank you."), { text: "Great answer, thank you.", filtered: false });
+});
+
+test("an empty blocked-words list filters nothing", () => {
+    assert.equal(buildMatcher([]), null);
+    assert.deepEqual(maskWith(null, "anything"), { text: "anything", filtered: false });
+});
+
+const rubricPage = [
+    ["p", "Write a short essay."],
+    ["h", "How your work is checked (10 points)"],
+    ["table", { rows: [["Criterion", "Points"], ["Content", "6"], ["Grammar", "4"]] }],
+];
+
+test("rubricTotal adds up the rubric's points", () => {
+    assert.equal(rubricTotal(rubricPage), 10);
+    assert.equal(rubricTotal([["p", "No rubric here."]]), null);
+});
+
+test("scaleRubric rescales points to the assignment's total, keeping shares", () => {
+    const { body, changed } = scaleRubric(rubricPage, 20);
+    assert.equal(changed, true);
+    assert.equal(rubricTotal(body), 20);
+    assert.deepEqual(body[2][1].rows.slice(1), [["Content", "12"], ["Grammar", "8"]]);
+    assert.equal(body[1][1], "How your work is checked (20 points)");
+});
+
+test("scaleRubric does not modify the original page", () => {
+    scaleRubric(rubricPage, 50);
+    assert.equal(rubricTotal(rubricPage), 10);
+});
+
+test("scaleRubric totals stay exact when points do not divide evenly", () => {
+    assert.equal(rubricTotal(scaleRubric(rubricPage, 7).body), 7);
+});
+
+test("lesson kind comes from the lesson title", () => {
+    assert.equal(lessonKind("Knowledge Check 1"), "quiz");
+    assert.equal(lessonKind("Quiz: Functions"), "quiz");
+    assert.equal(lessonKind("Activity 2: Interview"), "activity");
+    assert.equal(lessonKind("Introduction to Functions"), "reading");
+});
+
+test("grading periods are in school order", () => {
+    assert.deepEqual(gradingPeriods, ["Prelim", "Midterm", "Pre-final", "Final"]);
+});

@@ -77,3 +77,4 @@ only. See `backend/.env.example` for the SMS settings.
 | `npm run setup` | Every database step, in order (safe to repeat) |
 | `npm run migrate` | Only the table changes |
 | `npm run backup` | Saves a `.sql` copy to `backend/backups` (set `MYSQLDUMP_PATH` in `.env` if `mysqldump` is not found) |
+| `npm test` | Runs the automated checks (no database needed) |

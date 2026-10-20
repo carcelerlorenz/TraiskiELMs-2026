@@ -1,8 +1,8 @@
 {
-  "name": "traiski---backend",
+  "name": "traiski-backend",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "TraiSki LMS backend: Express API and MySQL for the SRTVHS student, teacher and admin portals",
+  "main": "src/index.js",
   "type": "module",
   "scripts": {
     "start": "node src/index.js",
@@ -14,7 +14,8 @@
     "seed:lessons": "node src/scripts/seedLessons.js",
     "seed:handout": "node src/scripts/seedHandout.js",
     "sync:rubrics": "node src/scripts/syncRubrics.js",
-    "backup": "node src/scripts/backup.js"
+    "backup": "node src/scripts/backup.js",
+    "test": "node --test"
   },
   "keywords": [],
   "author": "",
