@@ -20,7 +20,8 @@ Backend API and database services for the TraiSki platform.
 4. Create the tables:
    npm run migrate
 
-5. Add the demo logins (admin, teacher123, student123 — password 12345):
+5. Add the demo logins (admin, teacher123, student123, and teacher456 and
+   student456 for testing messages between two of the same role — password 12345):
    npm run seed:demo
 
 6. Optional — add the example school data (teachers, students, classes):

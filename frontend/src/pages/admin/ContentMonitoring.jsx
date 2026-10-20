@@ -3,10 +3,12 @@ import { useMemo, useState } from "react";
 import {
   AdminEmptyState,
   AdminPageHeader,
+  AdminPagination,
   AdminStatCard,
   AdminStatusBadge,
   AdminToolbar,
 } from "../../components/admin/AdminUI";
+import usePaged from "../../hooks/usePaged";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 
 const statusCopy = {
@@ -30,6 +32,7 @@ const statusCopy = {
 function ContentMonitoring({ store }) {
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("All types");
+  const [subjectFilter, setSubjectFilter] = useState("All subjects");
   const [statusFilter, setStatusFilter] = useState("All statuses");
   const [pendingAction, setPendingAction] = useState(null);
   const [notice, setNotice] = useState("");
@@ -41,9 +44,12 @@ function ContentMonitoring({ store }) {
       (item) =>
         (!term || `${item.title} ${item.subject} ${item.className} ${item.author}`.toLowerCase().includes(term)) &&
         (typeFilter === "All types" || item.type === typeFilter) &&
+        (subjectFilter === "All subjects" || item.subject === subjectFilter) &&
         (statusFilter === "All statuses" || item.status === statusFilter),
     );
-  }, [query, statusFilter, store.content, typeFilter]);
+  }, [query, statusFilter, store.content, subjectFilter, typeFilter]);
+  const subjects = [...new Set(store.content.map((item) => item.subject).filter(Boolean))].sort();
+  const pager = usePaged(visible, 10, `${query}|${typeFilter}|${subjectFilter}|${statusFilter}`);
 
   const statusCount = (status) => store.content.filter((item) => item.status === status).length;
 
@@ -76,12 +82,13 @@ function ContentMonitoring({ store }) {
       </section>
       <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
         <AdminToolbar query={query} onQueryChange={setQuery} placeholder="Search content, subject, class, or teacher">
+          <select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} aria-label="Subject" className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700"><option>All subjects</option>{subjects.map((name) => <option key={name}>{name}</option>)}</select>
           <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700"><option>All types</option><option>Module</option><option>Assignment</option></select>
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700"><option>All statuses</option><option>Visible</option><option>Hidden</option><option>Archived</option></select>
         </AdminToolbar>
         <div className="hidden grid-cols-[minmax(220px,1.4fr)_minmax(180px,1fr)_130px_100px_230px] bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400 xl:grid"><span>Content</span><span>Class / Author</span><span>Progress</span><span>Status</span><span className="text-right">Moderation</span></div>
         <div className="divide-y divide-stone-100">
-          {visible.map((item) => (
+          {pager.items.map((item) => (
             <article key={item.id} className="grid grid-cols-1 gap-3 px-4 py-4 sm:px-5 xl:grid-cols-[minmax(220px,1.4fr)_minmax(180px,1fr)_130px_100px_230px] xl:items-center">
               <div className="flex min-w-0 gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-red-50 text-school-red"><FileStack className="h-5 w-5" /></span><span className="min-w-0"><b className="block truncate text-sm font-semibold text-stone-800">{item.title}</b><span className="mt-1 flex flex-wrap items-center gap-2"><AdminStatusBadge value={item.type} /><span className="text-xs text-stone-500">{item.subject}</span></span></span></div>
               <div><p className="text-sm font-semibold text-stone-700">{item.className}</p><p className="text-xs text-stone-500">{item.author} • {item.updated}</p></div>
@@ -95,6 +102,7 @@ function ContentMonitoring({ store }) {
             </article>
           ))}
         </div>
+        <AdminPagination pager={pager} noun="items" />
         {!visible.length && <AdminEmptyState icon={FileStack} title={store.content.length ? "No content matches these filters" : "No learning content yet"} text={store.content.length ? "Clear the search or adjust the content type and status filters." : "Modules and assignments will appear here when teachers create them."} />}
       </section>
       <ConfirmDialog open={Boolean(pendingAction)} title={pendingAction ? `${pendingAction.verb} “${pendingAction.item.title}”?` : ""} message={pendingAction?.detail} confirmLabel={pendingAction ? `${pendingAction.verb} content` : "Confirm"} processingLabel="Updating..." variant={pendingAction?.variant} onCancel={() => setPendingAction(null)} onConfirm={applyStatus} />

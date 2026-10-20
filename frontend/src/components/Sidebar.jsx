@@ -43,15 +43,16 @@ const teacherNavigation = [
   ["Peer Learning", UsersRound],
 ];
 
+// The admin's pages in groups, so it is clear what belongs together.
 const adminNavigation = [
   ["Dashboard", LayoutDashboard],
-  ["User Management", UserCog],
-  ["Classes & Subjects", School],
-  ["Content Monitoring", FileSearch],
-  ["Announcements", Megaphone],
-  ["Peer Moderation", ShieldAlert],
-  ["Help & Support", CircleHelp],
-  ["Reports & Logs", ScrollText],
+  ["User Management", UserCog, "People and classes"],
+  ["Classes & Subjects", School, "People and classes"],
+  ["Content Monitoring", FileSearch, "Learning content"],
+  ["Announcements", Megaphone, "Learning content"],
+  ["Peer Moderation", ShieldAlert, "Learning content"],
+  ["Help & Support", CircleHelp, "Support and records"],
+  ["Reports & Logs", ScrollText, "Support and records"],
 ];
 
 function Sidebar({
@@ -118,14 +119,20 @@ function Sidebar({
               : "overflow-visible"
           }`}
         >
-          {menuItems.map(([label, Icon]) => {
+          {menuItems.map(([label, Icon, group], index) => {
             const hasCourseFlyout = label === "Subjects";
+            const startsGroup = group && group !== menuItems[index - 1]?.[2];
 
             return (
               <div
                 key={label}
                 className={hasCourseFlyout ? "group/subjects relative" : ""}
               >
+                {startsGroup && (
+                  <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                    {group}
+                  </p>
+                )}
                 <button
                   type="button"
                   onClick={

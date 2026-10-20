@@ -2,9 +2,11 @@ import {
   BookOpen,
   ChevronRight,
   CircleHelp,
+  EyeOff,
   FileStack,
   GraduationCap,
   ImageUp,
+  ListChecks,
   Megaphone,
   School,
   ShieldCheck,
@@ -40,7 +42,18 @@ function AdminDashboard({ store, onNavigate }) {
     ["Review reports", "Moderate reported Peer Learning content", ShieldCheck, "Peer Moderation"],
   ];
 
-  const photoRequests = store.photoRequests.length;
+  // Everything waiting for the admin, each with where to deal with it. Items
+  // with nothing waiting are left out.
+  const isActive = (user) => user.status === "Active";
+  const attention = [
+    [store.photoRequests.length, "profile photo waiting for approval", "profile photos waiting for approval", ImageUp, "User Management", "Review"],
+    [pendingConcerns, "support concern to answer", "support concerns to answer", CircleHelp, "Help & Support", "Answer"],
+    [store.peerPosts.filter((post) => post.reports > 0 || post.comments.some((comment) => (comment.reportEntries ?? []).some((report) => report.status !== "Resolved"))).length,
+      "reported Peer Learning discussion", "reported Peer Learning discussions", ShieldCheck, "Peer Moderation", "Check"],
+    [store.content.filter((item) => item.status === "Hidden").length, "hidden module or assignment to review", "hidden modules or assignments to review", EyeOff, "Content Monitoring", "Review"],
+    [students.filter((user) => isActive(user) && user.className === "Not enrolled").length, "student not in any class yet", "students not in any class yet", UsersRound, "Classes & Subjects", "Assign"],
+    [teachers.filter((user) => isActive(user) && /No classes yet/.test(user.className)).length, "teacher with no class yet", "teachers with no class yet", GraduationCap, "Classes & Subjects", "Assign"],
+  ].filter(([count]) => count > 0);
 
   return (
     <div className="space-y-5">
@@ -61,24 +74,40 @@ function AdminDashboard({ store, onNavigate }) {
         }
       />
 
-      {photoRequests > 0 && (
-        <button
-          type="button"
-          onClick={() => onNavigate("User Management")}
-          className="flex w-full items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-left shadow-sm transition hover:border-school-red/40"
-        >
+      <section className="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
+        <header className="flex flex-wrap items-center gap-3 border-b border-amber-200 bg-amber-50 px-5 py-4">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-school-red">
-            <ImageUp className="h-5 w-5" />
+            <ListChecks className="h-5 w-5" />
           </span>
-          <span className="min-w-0 flex-1">
-            <b className="block text-stone-900">
-              {photoRequests} profile {photoRequests === 1 ? "photo is" : "photos are"} waiting for approval
-            </b>
-            <span className="text-sm text-stone-500">Review them in User Management.</span>
-          </span>
-          <ChevronRight className="h-5 w-5 shrink-0 text-stone-400" />
-        </button>
-      )}
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">Start here</p>
+            <h2 className="text-xl font-semibold text-stone-900">Needs your attention</h2>
+          </div>
+        </header>
+        {attention.length === 0 ? (
+          <p className="flex items-center gap-3 px-5 py-5 text-sm text-stone-600">
+            <ShieldCheck className="h-5 w-5 text-emerald-600" />
+            You're all caught up. Nothing is waiting for you right now.
+          </p>
+        ) : (
+          <ul className="divide-y divide-stone-100">
+            {attention.map(([count, one, many, Icon, page, action]) => (
+              <li key={one}>
+                <button type="button" onClick={() => onNavigate(page)} className="group flex w-full items-center gap-3 px-5 py-3.5 text-left hover:bg-amber-50">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-50 text-school-red">
+                    <Icon className="h-4.5 w-4.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <b className="block text-sm text-stone-900">{count} {count === 1 ? one : many}</b>
+                    <span className="block text-xs text-stone-500">{page}</span>
+                  </span>
+                  <span className="shrink-0 rounded-lg bg-school-red px-3 py-1.5 text-xs font-semibold text-white group-hover:bg-school-red-dark">{action}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {stats.map(([label, value, Icon, page]) => (
@@ -104,7 +133,7 @@ function AdminDashboard({ store, onNavigate }) {
             </button>
           </header>
           <div className="divide-y divide-stone-100">
-            {store.logs.slice(0, 6).map((log) => (
+            {store.logs.slice(0, 5).map((log) => (
               <div key={log.id} className="flex items-start gap-3 px-5 py-4">
                 <span className="mt-1 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-red-50 text-school-red">
                   <FileStack className="h-4 w-4" />

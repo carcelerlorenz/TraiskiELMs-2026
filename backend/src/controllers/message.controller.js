@@ -90,7 +90,7 @@ export const listConversations = async (req, res) => {
          CONCAT(ou.first_name, ' ', ou.last_name) AS other_name,
          ou.role AS other_role,
          op.last_seen_at AS other_last_seen_at,
-         last.body AS last_body, last.created_at AS last_at, last.sender_id AS last_sender_id,
+         last.body AS last_body, last.deleted_at AS last_deleted_at, last.created_at AS last_at, last.sender_id AS last_sender_id,
          CONCAT(ls.first_name, ' ', ls.last_name) AS last_sender_name,
          (SELECT COUNT(*) FROM chat_messages m
            WHERE m.conversation_id = cv.conversation_id
@@ -116,6 +116,10 @@ export const listConversations = async (req, res) => {
     // Blocked words are hidden in chats too, including messages sent before
     // a word was added to the list.
     await maskRows(rows, ['last_body']);
+    for (const row of rows) {
+      if (row.last_deleted_at) row.last_body = 'Message deleted';
+      delete row.last_deleted_at;
+    }
     res.json({ success: true, data: rows });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
@@ -132,7 +136,7 @@ export const getConversationMessages = async (req, res) => {
     if (!membership) return res.status(404).json({ success: false, message: 'Conversation not found.' });
 
     const [rows] = await pool.query(
-      `SELECT m.message_id, m.sender_id, m.body, m.created_at, ${fullName} AS sender_name
+      `SELECT m.message_id, m.sender_id, m.body, m.created_at, m.deleted_at IS NOT NULL AS deleted, ${fullName} AS sender_name
        FROM chat_messages m
        LEFT JOIN users u ON u.user_id = m.sender_id
        WHERE m.conversation_id = ? AND m.created_at > COALESCE(?, '1970-01-01')
@@ -147,6 +151,10 @@ export const getConversationMessages = async (req, res) => {
     );
 
     await maskRows(rows, ['body']);
+    for (const row of rows) {
+      row.deleted = Boolean(row.deleted);
+      if (row.deleted) row.body = null;
+    }
     res.json({ success: true, data: rows.reverse() });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
@@ -290,6 +298,39 @@ export const sendMessage = async (req, res) => {
     if (dbErrorResponse(res, error)) return;
     console.error('Send message error:', error);
     res.status(500).json({ success: false, message: 'Error sending the message' });
+  }
+};
+
+// DELETE A MESSAGE: only its sender. The text is erased for everyone and the
+// conversation shows "This message was deleted"; the notifications it caused
+// are removed too, so the text does not stay in anyone's bell.
+export const deleteMessage = async (req, res) => {
+  try {
+    const [[message]] = await pool.query(
+      `SELECT message_id, conversation_id, body, created_at FROM chat_messages
+       WHERE message_id = ? AND sender_id = ? AND deleted_at IS NULL`,
+      [req.params.messageId, req.user.user_id]
+    );
+    if (!message || !(await findMembership(message.conversation_id, req.user.user_id))) {
+      return res.status(404).json({ success: false, message: 'Message not found.' });
+    }
+
+    await pool.query("UPDATE chat_messages SET body = '', deleted_at = NOW() WHERE message_id = ?", [message.message_id]);
+    // The notifications sendMessage made: the members, a message preview, at
+    // about the time it was sent.
+    const [[sender]] = await pool.query('SELECT first_name FROM users WHERE user_id = ?', [req.user.user_id]);
+    await pool.query(
+      `DELETE n FROM notifications n
+       JOIN conversation_members cm ON cm.user_id = n.user_id AND cm.conversation_id = ?
+       WHERE n.category = 'Message' AND n.message IN (?, ?)
+         AND n.created_at BETWEEN ? - INTERVAL 5 SECOND AND ? + INTERVAL 5 MINUTE`,
+      [message.conversation_id, message.body.slice(0, 140), `${sender?.first_name}: ${message.body.slice(0, 120)}`, message.created_at, message.created_at]
+    );
+    res.json({ success: true, message: 'Message deleted.' });
+  } catch (error) {
+    if (dbErrorResponse(res, error)) return;
+    console.error('Delete message error:', error);
+    res.status(500).json({ success: false, message: 'Error deleting the message' });
   }
 };
 

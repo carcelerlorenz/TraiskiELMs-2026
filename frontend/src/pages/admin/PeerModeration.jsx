@@ -16,8 +16,10 @@ import {
   AdminStatCard,
   AdminStatusBadge,
   AdminToolbar,
+  AdminPagination,
   adminFieldClass,
 } from "../../components/admin/AdminUI";
+import usePaged from "../../hooks/usePaged";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 
 function getOpenReports(post) {
@@ -212,6 +214,7 @@ function PeerModeration({ store }) {
         (!reportedOnly || getOpenReports(post).length > 0),
     );
   }, [query, reportedOnly, status, store.peerPosts, subject]);
+  const pager = usePaged(visible, 8, `${query}|${reportedOnly}|${status}|${subject}`);
 
   const requestPostAction = (post, nextStatus) => {
     const labels = {
@@ -355,7 +358,7 @@ function PeerModeration({ store }) {
         </AdminToolbar>
 
         <div className="divide-y divide-stone-100">
-          {visible.map((post) => {
+          {pager.items.map((post) => {
             const openReports = getOpenReports(post);
             return (
               <article key={post.id} className="p-4 sm:p-5">
@@ -427,6 +430,7 @@ function PeerModeration({ store }) {
             );
           })}
         </div>
+        <AdminPagination pager={pager} noun="discussions" />
         {!visible.length && (
           <AdminEmptyState
             icon={reportedOnly ? Flag : MessageCircle}

@@ -2,6 +2,7 @@ import express from 'express';
 import {
   clearConversation,
   createGroupConversation,
+  deleteMessage,
   getConversationMessages,
   listContacts,
   listConversations,
@@ -24,5 +25,6 @@ router.get('/conversations/:id/messages', getConversationMessages);
 router.post('/conversations/:id/messages', sendMessage);
 router.patch('/conversations/:id/settings', updateConversationSettings);
 router.delete('/conversations/:id', clearConversation);
+router.delete('/messages/:messageId', deleteMessage);
 
 export default router;

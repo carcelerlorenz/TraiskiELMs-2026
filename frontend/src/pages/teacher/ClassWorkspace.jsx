@@ -451,7 +451,6 @@ function OverviewPanel({
 function StudentsPanel({ assignments, subject, section }) {
   const { getClassRoster } = useTeacherData();
   const [searchQuery, setSearchQuery] = useState("");
-  const [followUpOnly, setFollowUpOnly] = useState(false);
   // From the class roster, so a class without assignments still lists its students.
   const students = getClassRoster(section).map(({ user_id: id, name }) => {
     const student = { id, name };
@@ -477,12 +476,8 @@ function StudentsPanel({ assignments, subject, section }) {
   });
   const visibleStudents = students.filter(
     (student) =>
-      student.name.toLowerCase().includes(searchQuery.trim().toLowerCase()) &&
-      (!followUpOnly || student.missing > 0),
+      student.name.toLowerCase().includes(searchQuery.trim().toLowerCase()),
   );
-  const followUpCount = students.filter(
-    (student) => student.missing > 0,
-  ).length;
 
   return (
     <div>
@@ -502,18 +497,6 @@ function StudentsPanel({ assignments, subject, section }) {
             className="min-w-0 flex-1 bg-transparent text-sm text-stone-900 outline-none"
           />
         </label>
-        <button
-          type="button"
-          aria-pressed={followUpOnly}
-          onClick={() => setFollowUpOnly((current) => !current)}
-          className={`rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${
-            followUpOnly
-              ? "border-school-red bg-school-red text-white"
-              : "border-stone-200 bg-white text-stone-700 hover:bg-amber-50"
-          }`}
-        >
-          Needs follow-up ({followUpCount})
-        </button>
         <PrintAttendanceButton subject={subject} section={section} />
       </div>
 

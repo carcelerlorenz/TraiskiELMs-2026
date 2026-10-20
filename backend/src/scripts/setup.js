@@ -3,7 +3,7 @@
 // so it is safe on a new empty database and on one that already has data
 // (for example after git pull, or after importing a dump).
 //   1. migrate        create or update the tables
-//   2. seed:demo      the admin, teacher123 and student123 logins
+//   2. seed:demo      the admin, teacher123, student123, teacher456 and student456 logins
 //   3. seed:examples  the example school (people, classes, work, posts)
 //   4. seed:lessons   lesson pages, quizzes and activities for every module
 //   5. sync:rubrics   activity rubrics add up to the assignment points

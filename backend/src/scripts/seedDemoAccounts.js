@@ -4,8 +4,9 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-// Adds the three demo logins (admin, teacher123, student123) to a fresh
-// database, so a new copy of the project can sign in and the example data
+// Adds the demo logins (admin, teacher123, student123, and the second pair
+// teacher456 and student456 for testing teacher-to-teacher and
+// student-to-student messages) to a fresh database, so a new copy of the project can sign in and the example data
 // (npm run seed:examples) has an admin to attach its records to.
 // Accounts whose username or email already exists are left alone.
 //
@@ -23,6 +24,8 @@ const accounts = [
     { first: "System", last: "Admin", username: "admin", email: "admin12345@srtvhs.edu.ph", role: "admin" },
     { first: "Demo", last: "Teacher", username: "teacher123", email: "teacher123@srtvhs.edu.ph", role: "teacher" },
     { first: "Demo", last: "Student", username: "student123", email: "student123@srtvhs.edu.ph", role: "student" },
+    { first: "Test", last: "Teacher", username: "teacher456", email: "teacher456@srtvhs.edu.ph", role: "teacher" },
+    { first: "Test", last: "Student", username: "student456", email: "student456@srtvhs.edu.ph", role: "student" },
 ];
 
 async function seedDemoAccounts() {
@@ -48,7 +51,7 @@ async function seedDemoAccounts() {
             );
             console.log(`${username}: added (${role}).`);
         }
-        console.log(`Sign in with admin, teacher123 or student123, password ${password}.`);
+        console.log(`Sign in with admin, teacher123, student123, teacher456 or student456, password ${password}.`);
     } finally {
         await db.end();
     }

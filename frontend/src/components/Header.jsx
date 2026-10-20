@@ -404,7 +404,8 @@ function Header({
                     />
                   </span>
                 </button>
-                <button
+                {/* Admins only; students and teachers ask the admin for a reset. */}
+                {isAdmin && <button
                   type="button"
                   onClick={() => {
                     setProfileOpen(false);
@@ -416,7 +417,7 @@ function Header({
                     <KeyRound className="h-4.5 w-4.5" />
                   </span>
                   Change password
-                </button>
+                </button>}
                 {[
                   ...(isAdmin ? [] : [["My profile", UserRound, "Profile"]]),
                   ["Help & support", CircleHelp, "Help & Support"],
