@@ -604,6 +604,48 @@ async function addTeacherExamples(db) {
     }
 }
 
+// The second demo pair gets the same classes as the first, so student456 is
+// student123's classmate and teacher456 co-teaches with teacher123. Runs
+// every time and only adds what is missing.
+async function linkSecondDemoLogins(db) {
+    const [[student]] = await db.query("SELECT user_id FROM users WHERE username = 'student456'");
+    const [[teacher]] = await db.query("SELECT user_id FROM users WHERE username = 'teacher456'");
+    if (student) {
+        await db.query(
+            `INSERT IGNORE INTO class_enrollments (class_id, student_id)
+             SELECT e.class_id, ? FROM class_enrollments e JOIN users u ON u.user_id = e.student_id
+             WHERE u.username = 'student123'`,
+            [student.user_id]
+        );
+        await db.query(
+            `INSERT INTO user_profiles (user_id, class_name)
+             SELECT ?, p.class_name FROM user_profiles p JOIN users u ON u.user_id = p.user_id WHERE u.username = 'student123'
+             ON DUPLICATE KEY UPDATE class_name = COALESCE(user_profiles.class_name, VALUES(class_name))`,
+            [student.user_id]
+        );
+    }
+    if (teacher) {
+        await db.query(
+            `INSERT IGNORE INTO class_co_teachers (class_id, teacher_id)
+             SELECT ct.class_id, ? FROM class_co_teachers ct JOIN users u ON u.user_id = ct.teacher_id
+             WHERE u.username = 'teacher123'`,
+            [teacher.user_id]
+        );
+        await db.query(
+            `INSERT INTO user_profiles (user_id, class_name, assignment, office_hours, bio)
+             SELECT ?, p.class_name, p.assignment, p.office_hours, p.bio
+             FROM user_profiles p JOIN users u ON u.user_id = p.user_id WHERE u.username = 'teacher123'
+             ON DUPLICATE KEY UPDATE
+                class_name = COALESCE(user_profiles.class_name, VALUES(class_name)),
+                assignment = COALESCE(user_profiles.assignment, VALUES(assignment)),
+                office_hours = COALESCE(user_profiles.office_hours, VALUES(office_hours)),
+                bio = COALESCE(user_profiles.bio, VALUES(bio))`,
+            [teacher.user_id]
+        );
+    }
+    if (student || teacher) console.log("Second demo logins: student456 shares student123's classes, teacher456 shares teacher123's.");
+}
+
 async function seed() {
     const db = await mysql.createConnection({
         host: process.env.DB_HOST,
@@ -625,6 +667,8 @@ async function seed() {
         );
         if (teacherDone) console.log("Teacher examples are already in the database.");
         else await addTeacherExamples(db);
+
+        await linkSecondDemoLogins(db);
     } finally {
         await db.end();
     }

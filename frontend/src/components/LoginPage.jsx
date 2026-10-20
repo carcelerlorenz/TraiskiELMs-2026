@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import {
+  ArrowLeft,
   Eye,
   EyeOff,
+  KeyRound,
   LockKeyhole,
   Mail,
   ShieldCheck,
@@ -192,6 +194,62 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               />
             ) : (
             <>
+            {forgot.open ? (
+              <form onSubmit={requestReset} className="mt-6 space-y-5">
+                <button
+                  type="button"
+                  onClick={() => setForgot((current) => ({ ...current, open: false, message: "", error: "" }))}
+                  className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
+                >
+                  <ArrowLeft className="h-4 w-4" /> Back to sign in
+                </button>
+                <div className="flex items-start gap-3">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red">
+                    <KeyRound className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <p className="text-lg font-black text-[#292524]">Forgot your password?</p>
+                    <p className="mt-1 text-sm leading-6 text-[#57534e]">
+                      Enter your school email or username. Your school administrator will be notified and will give you a temporary password. You will set your own the next time you sign in.
+                    </p>
+                  </div>
+                </div>
+                {forgot.message ? (
+                  <div className="space-y-4">
+                    <p className="rounded-xl bg-[#f0fdf4] px-4 py-3 text-sm font-bold text-[#166534]">{forgot.message}</p>
+                    <button
+                      type="button"
+                      onClick={() => setForgot((current) => ({ ...current, open: false, message: "" }))}
+                      className="w-full rounded-xl bg-school-red px-5 py-4 text-base font-black text-white shadow-lg shadow-school-red/20 transition hover:bg-school-red-dark"
+                    >
+                      Back to sign in
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <label className="block text-sm font-black text-[#292524]" htmlFor="forgot-identifier">
+                      Email or Username
+                      <input
+                        id="forgot-identifier"
+                        value={forgot.identifier}
+                        onChange={(event) => setForgot((current) => ({ ...current, identifier: event.target.value }))}
+                        placeholder="Enter your school email or username"
+                        className="mt-2 w-full rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3.5 text-base text-[#292524] outline-none focus:border-school-red focus:ring-2 focus:ring-school-red/10"
+                        autoComplete="username"
+                      />
+                    </label>
+                    {forgot.error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{forgot.error}</p>}
+                    <button
+                      type="submit"
+                      disabled={forgot.sending}
+                      className="w-full rounded-xl bg-school-red px-5 py-4 text-base font-black text-white shadow-lg shadow-school-red/20 transition hover:-translate-y-0.5 hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70"
+                    >
+                      {forgot.sending ? "Sending..." : "Send request to the administrator"}
+                    </button>
+                  </>
+                )}
+              </form>
+            ) : (
             <form onSubmit={submitLogin} className="mt-6 space-y-5">
               <label className="block text-sm font-black text-[#292524]">
                 Email or Username
@@ -296,34 +354,8 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                 {submitting ? "Signing in..." : "Log In"}
               </button>
             </form>
-
-            {forgot.open && (
-              <form onSubmit={requestReset} className="mt-4 space-y-3 rounded-xl border border-[#e7e5e4] bg-[#fafaf9] p-4">
-                <p className="text-sm font-bold text-[#292524]">Reset your password</p>
-                <p className="text-xs leading-5 text-[#57534e]">
-                  Your school administrator will be notified and will give you a new temporary password. You will set your own when you next sign in.
-                </p>
-                <label className="block text-xs font-semibold text-[#57534e]" htmlFor="forgot-identifier">
-                  School email or username
-                </label>
-                <input
-                  id="forgot-identifier"
-                  value={forgot.identifier}
-                  onChange={(event) => setForgot((current) => ({ ...current, identifier: event.target.value }))}
-                  className="w-full rounded-lg border border-[#d6d3d1] bg-white px-3 py-2.5 text-sm text-[#292524] outline-none focus:border-school-red"
-                  autoComplete="username"
-                />
-                {forgot.error && <p className="text-sm font-semibold text-[#b91c1c]">{forgot.error}</p>}
-                {forgot.message && <p className="text-sm font-semibold text-[#166534]">{forgot.message}</p>}
-                <button
-                  type="submit"
-                  disabled={forgot.sending}
-                  className="rounded-lg bg-school-red px-4 py-2.5 text-sm font-bold text-white hover:bg-school-red-dark disabled:opacity-60"
-                >
-                  {forgot.sending ? "Sending..." : "Ask for a password reset"}
-                </button>
-              </form>
             )}
+
             </>
             )}
 

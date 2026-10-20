@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import { EmptyState } from "../UIFeedback";
 
@@ -175,6 +175,45 @@ export function AdminModal({ title, eyebrow, onClose, children, footer, wide }) 
         )}
       </section>
     </div>
+  );
+}
+
+// "Showing 11–20 of 113" with previous / page numbers / next.
+export function AdminPagination({ pager, noun = "items" }) {
+  if (pager.total <= 0) return null;
+  const numbers = [...new Set([1, pager.page - 1, pager.page, pager.page + 1, pager.pages])]
+    .filter((value) => value >= 1 && value <= pager.pages)
+    .sort((a, b) => a - b);
+  const buttonClass = "grid h-9 min-w-9 place-items-center rounded-lg border px-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40";
+  return (
+    <nav aria-label="Pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 px-5 py-3">
+      <p className="text-sm text-stone-500">
+        Showing <b className="text-stone-800">{pager.first}–{pager.last}</b> of <b className="text-stone-800">{pager.total}</b> {noun}
+      </p>
+      {pager.pages > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" onClick={() => pager.setPage(pager.page - 1)} disabled={pager.page === 1} aria-label="Previous page" className={`${buttonClass} border-stone-200 bg-white text-stone-600 hover:bg-amber-50`}>
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          {numbers.map((number, index) => (
+            <span key={number} className="flex items-center gap-1.5">
+              {index > 0 && number - numbers[index - 1] > 1 && <span className="px-1 text-stone-400">…</span>}
+              <button
+                type="button"
+                onClick={() => pager.setPage(number)}
+                aria-current={number === pager.page ? "page" : undefined}
+                className={`${buttonClass} ${number === pager.page ? "border-school-red bg-school-red text-white" : "border-stone-200 bg-white text-stone-600 hover:bg-amber-50"}`}
+              >
+                {number}
+              </button>
+            </span>
+          ))}
+          <button type="button" onClick={() => pager.setPage(pager.page + 1)} disabled={pager.page === pager.pages} aria-label="Next page" className={`${buttonClass} border-stone-200 bg-white text-stone-600 hover:bg-amber-50`}>
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+    </nav>
   );
 }
 

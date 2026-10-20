@@ -92,6 +92,7 @@ function MessagesPage({ role = "student", onActivity }) {
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState(null);
   const [messages, setMessages] = useState({});
+  const [deletingMessage, setDeletingMessage] = useState(null);
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
   const [dndEnabled, setDndEnabled] = useState(false);
@@ -136,9 +137,14 @@ function MessagesPage({ role = "student", onActivity }) {
     (row, isGroup) => ({
       id: row.message_id,
       from: row.sender_id === myId ? "me" : "them",
-      text: isGroup && row.sender_id !== myId && row.sender_name
-        ? `${row.sender_name.split(" ")[0]}: ${row.body}`
-        : row.body,
+      deleted: Boolean(row.deleted),
+      text: row.deleted
+        ? isGroup && row.sender_id !== myId && row.sender_name
+          ? `${row.sender_name.split(" ")[0]} deleted a message`
+          : "This message was deleted"
+        : isGroup && row.sender_id !== myId && row.sender_name
+          ? `${row.sender_name.split(" ")[0]}: ${row.body}`
+          : row.body,
       time: shortTime(row.created_at),
       createdAt: new Date(row.created_at).getTime(),
     }),
@@ -283,6 +289,35 @@ function MessagesPage({ role = "student", onActivity }) {
     }
     setChatMenuOpen(false);
     setConfirmDeleteOpen(false);
+  };
+
+  // Deletes the student's or teacher's own message: everyone then sees
+  // "This message was deleted" in its place.
+  const confirmDeleteMessage = async () => {
+    const target = deletingMessage;
+    try {
+      await messageRequests.deleteMessage(target.id);
+      setMessages((current) => ({
+        ...current,
+        [selectedId]: (current[selectedId] ?? []).map((message) =>
+          message.id === target.id ? { ...message, deleted: true, text: "This message was deleted" } : message,
+        ),
+      }));
+      // The list shows the latest message; if that was the deleted one, say so.
+      if ((messages[selectedId] ?? []).at(-1)?.id === target.id) {
+        setConversations((current) =>
+          current.map((conversation) =>
+            conversation.id === selectedId ? { ...conversation, preview: "Message deleted" } : conversation,
+          ),
+        );
+      }
+      setErrorNotice("");
+    } catch (error) {
+      setNotice("");
+      setErrorNotice(apiErrorMessage(error, "The message could not be deleted."));
+    } finally {
+      setDeletingMessage(null);
+    }
   };
 
   const sendMessage = async () => {
@@ -738,14 +773,34 @@ function MessagesPage({ role = "student", onActivity }) {
               {(messages[selectedId] ?? []).map((message) => (
                 <div
                   key={message.id}
-                  className={`flex ${message.from === "me" ? "justify-end" : "justify-start"}`}
+                  className={`group flex items-center gap-1.5 ${message.from === "me" ? "justify-end" : "justify-start"}`}
                 >
+                  {message.from === "me" && !message.deleted && (
+                    <button
+                      type="button"
+                      onClick={() => setDeletingMessage(message)}
+                      aria-label="Delete this message"
+                      title="Delete message"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-stone-400 transition hover:bg-red-50 hover:text-school-red sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                   <div
-                    className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm shadow-sm sm:max-w-[78%] ${message.from === "me" ? "rounded-br-md bg-school-red text-white" : "rounded-bl-md border border-stone-200 bg-white text-stone-700"}`}
+                    className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm sm:max-w-[78%] ${
+                      message.deleted
+                        ? "border border-dashed border-stone-300 bg-transparent text-stone-400"
+                        : message.from === "me"
+                          ? "rounded-br-md bg-school-red text-white shadow-sm"
+                          : "rounded-bl-md border border-stone-200 bg-white text-stone-700 shadow-sm"
+                    }`}
                   >
-                    <p className="leading-5">{message.text}</p>
+                    <p className={`leading-5 ${message.deleted ? "flex items-center gap-1.5 italic" : ""}`}>
+                      {message.deleted && <Trash2 className="h-3.5 w-3.5 shrink-0" />}
+                      {message.text}
+                    </p>
                     <p
-                      className={`mt-1 text-right text-[10px] ${message.from === "me" ? "text-red-100" : "text-stone-400"}`}
+                      className={`mt-1 text-right text-[10px] ${message.from === "me" && !message.deleted ? "text-red-100" : "text-stone-400"}`}
                     >
                       {message.createdAt
                         ? formatRelativeTime(
@@ -855,6 +910,16 @@ function MessagesPage({ role = "student", onActivity }) {
         variant="danger"
         onCancel={() => setConfirmDeleteOpen(false)}
         onConfirm={confirmDeleteConversation}
+      />
+      <ConfirmDialog
+        open={Boolean(deletingMessage)}
+        title="Delete this message?"
+        message="It will be removed for everyone in this conversation and replaced with “This message was deleted”. This cannot be undone."
+        confirmLabel="Delete message"
+        processingLabel="Deleting..."
+        variant="danger"
+        onCancel={() => setDeletingMessage(null)}
+        onConfirm={confirmDeleteMessage}
       />
     </div>
   );

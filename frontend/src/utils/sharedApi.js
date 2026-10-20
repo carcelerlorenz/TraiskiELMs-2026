@@ -24,6 +24,8 @@ export const messageRequests = {
     API.post(`/messages/conversations/${conversationId}/messages`, { body }).then((response) => response.data.data),
   updateSettings: (conversationId, settings) => API.patch(`/messages/conversations/${conversationId}/settings`, settings),
   remove: (conversationId) => API.delete(`/messages/conversations/${conversationId}`),
+  // The sender only: erases the text; everyone sees "This message was deleted".
+  deleteMessage: (messageId) => API.delete(`/messages/messages/${messageId}`),
 };
 
 export const discussionRequests = {

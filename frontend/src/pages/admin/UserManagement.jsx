@@ -14,10 +14,12 @@ import {
   AdminPageHeader,
   AdminStatusBadge,
   AdminToolbar,
+  AdminPagination,
   adminFieldClass,
   adminPrimaryButton,
   adminSecondaryButton,
 } from "../../components/admin/AdminUI";
+import usePaged from "../../hooks/usePaged";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import { splitName } from "../../utils/adminApi";
@@ -86,6 +88,8 @@ function UserManagement({ store }) {
         (statusFilter === "All statuses" || user.status === statusFilter),
     );
   }, [query, roleFilter, statusFilter, store.users]);
+
+  const pager = usePaged(visibleUsers, 10, `${query}|${roleFilter}|${statusFilter}`);
 
   const submitUser = async (user) => {
     setSaving(true);
@@ -247,7 +251,7 @@ function UserManagement({ store }) {
           <span>User</span><span>Role</span><span>Class / Assignment</span><span>Status</span><span className="text-right">Actions</span>
         </div>
         <div className="divide-y divide-stone-100">
-          {visibleUsers.map((user) => (
+          {pager.items.map((user) => (
             <article key={user.id} className="grid grid-cols-1 gap-3 px-4 py-4 sm:px-5 xl:grid-cols-[minmax(210px,1.2fr)_120px_minmax(180px,1fr)_110px_230px] xl:items-center">
               <div className="flex min-w-0 items-center gap-3">
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-semibold text-white">{user.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</span>
@@ -265,6 +269,7 @@ function UserManagement({ store }) {
             </article>
           ))}
         </div>
+        <AdminPagination pager={pager} noun="accounts" />
         {!visibleUsers.length && <AdminEmptyState icon={UsersRound} title={store.users.length ? "No users match these filters" : "No user accounts yet"} text={store.users.length ? "Clear the search or adjust the role and status filters." : "Add the first student or teacher account to get started."} action={!store.users.length ? <button type="button" onClick={() => openEditor(emptyUser)} className={adminPrimaryButton}>Add account</button> : undefined} />}
       </section>
 

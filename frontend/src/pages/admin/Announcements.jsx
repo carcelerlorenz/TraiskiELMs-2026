@@ -2,15 +2,18 @@ import { Megaphone, Send, UsersRound } from "lucide-react";
 import { useState } from "react";
 import {
   AdminEmptyState,
-  AdminPageHeader,
-  AdminStatusBadge,
   adminFieldClass,
+  AdminPageHeader,
+  AdminPagination,
   adminPrimaryButton,
+  AdminStatusBadge,
 } from "../../components/admin/AdminUI";
+import usePaged from "../../hooks/usePaged";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 
 function Announcements({ store }) {
+  const pager = usePaged(store.announcements, 8);
   const [form, setForm] = useState({ title: "", message: "", audienceType: "All users", classId: store.classes[0]?.id ?? "" });
   const [feedback, setFeedback] = useState(null);
   const [publishing, setPublishing] = useState(false);
@@ -62,9 +65,10 @@ function Announcements({ store }) {
         <article className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
           <header className="flex items-center justify-between gap-3 border-b border-stone-100 px-5 py-4"><div><p className="text-xs font-semibold uppercase tracking-wider text-school-red">Published records</p><h2 className="mt-1 text-xl font-semibold text-stone-900">Announcement history</h2></div><span className="rounded-full bg-red-50 px-3 py-1 text-sm font-semibold text-school-red">{store.announcements.length} posts</span></header>
           <div className="divide-y divide-stone-100">
-            {store.announcements.map((item) => <article key={item.id} className="flex gap-4 p-5"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-amber-100 text-school-red"><Megaphone className="h-5 w-5" /></span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-stone-900">{item.title}</h3><AdminStatusBadge value={item.status} /></div><p className="mt-2 text-sm leading-6 text-stone-600">{item.message}</p><div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-stone-500"><span className="flex items-center gap-1"><UsersRound className="h-3.5 w-3.5" />{item.audience}</span><span>{item.author}</span><span>{item.postedAt}</span></div></div></article>)}
+            {pager.items.map((item) => <article key={item.id} className="flex gap-4 p-5"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-amber-100 text-school-red"><Megaphone className="h-5 w-5" /></span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-stone-900">{item.title}</h3><AdminStatusBadge value={item.status} /></div><p className="mt-2 text-sm leading-6 text-stone-600">{item.message}</p><div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-stone-500"><span className="flex items-center gap-1"><UsersRound className="h-3.5 w-3.5" />{item.audience}</span><span>{item.author}</span><span>{item.postedAt}</span></div></div></article>)}
             {!store.announcements.length && <AdminEmptyState icon={Megaphone} title="No announcements yet" text="Published school and class updates will be listed here." />}
           </div>
+          <AdminPagination pager={pager} noun="announcements" />
         </article>
       </section>
       <ConfirmDialog
