@@ -290,7 +290,7 @@ function CalendarPage({ initialSelectedDate, onBack }) {
                 Nothing scheduled this day
               </p>
               <p className="mt-1 text-sm leading-6 text-stone-500">
-                Select a marked date to see its exams, quizzes and deadlines.
+                Select a marked date to see its assignment and quiz deadlines.
               </p>
             </div>
           )}

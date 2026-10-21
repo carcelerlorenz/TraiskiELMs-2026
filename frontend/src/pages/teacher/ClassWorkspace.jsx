@@ -68,6 +68,7 @@ const statusStyles = {
   Late: "bg-amber-100 text-stone-800",
   Graded: "bg-emerald-50 text-stone-800",
   Missing: "bg-red-50 text-school-red",
+  "Not submitted": "bg-stone-100 text-stone-600",
   Excused: "bg-stone-100 text-stone-500",
 };
 
@@ -461,12 +462,18 @@ function StudentsPanel({ assignments, subject, section }) {
     );
     const grades = records
       .map((record) => record?.grade)
-      .filter((grade) => grade !== null);
+      .filter((grade) => grade !== null && grade !== undefined);
+    // Percent of points earned on graded work, like the Gradebook (raw points
+    // cannot be averaged when activities have different totals).
+    const possible = assignments.reduce(
+      (total, assignment, index) => total + (records[index]?.grade == null ? 0 : assignment.maxPoints),
+      0,
+    );
     const missing = records.filter(
       (record) => record?.status === "Missing",
     ).length;
-    const average = grades.length
-      ? grades.reduce((total, grade) => total + grade, 0) / grades.length
+    const average = possible
+      ? Math.round((grades.reduce((total, grade) => total + grade, 0) / possible) * 100)
       : null;
     return {
       id: student.id,
@@ -535,7 +542,7 @@ function StudentsPanel({ assignments, subject, section }) {
                   {student.missing}
                 </span>
                 <span className="text-sm font-bold text-stone-800">
-                  {student.average === null ? "-" : student.average.toFixed(1)}
+                  {student.average === null ? "-" : `${student.average}%`}
                 </span>
               </div>
             ))}
@@ -1867,7 +1874,8 @@ function SubmissionList({
 }) {
   const [messaging, setMessaging] = useState(null);
   const [notice, setNotice] = useState("");
-  const missingStudents = assignment.submissions.filter((submission) => submission.status === "Missing");
+  // Everyone who has not handed it in yet, before or after the deadline.
+  const missingStudents = assignment.submissions.filter((submission) => submission.status === "Missing" || submission.status === "Not submitted");
   const summary = [
     ["Submitted", assignment.submitted, "bg-stone-100 text-stone-900"],
     ["Missing", assignment.missing, "bg-red-50 text-school-red"],
@@ -1940,7 +1948,7 @@ function SubmissionList({
       </div>
       <div className="divide-y divide-stone-100">
         {visibleSubmissions.map((submission) => {
-          const canReview = submission.status !== "Missing" && submission.status !== "Excused";
+          const canReview = !["Missing", "Excused", "Not submitted"].includes(submission.status);
           return (
             <div key={submission.id} className="flex items-stretch">
             <button
@@ -1993,7 +2001,7 @@ function SubmissionList({
             </button>
             <button
               type="button"
-              onClick={() => setMessaging({ recipients: [submission], reminder: submission.status === "Missing" })}
+              onClick={() => setMessaging({ recipients: [submission], reminder: submission.status === "Missing" || submission.status === "Not submitted" })}
               aria-label={`Message ${submission.name}`}
               title={`Message ${submission.name}`}
               className="grid w-14 shrink-0 place-items-center text-stone-400 hover:bg-amber-50 hover:text-school-red"
@@ -2073,10 +2081,10 @@ function MessageStudentsDialog({ recipients, reminder, assignment, subject, sect
   );
 }
 
-// "Excused" (joined the class after the deadline) is neither submitted nor
-// missing.
+// "Excused" (joined the class after the deadline) and "Not submitted"
+// (deadline not reached) are neither submitted nor missing.
 function submissionMatchesFilter(submission, filterBy) {
-  const turnedIn = submission.status !== "Missing" && submission.status !== "Excused";
+  const turnedIn = !["Missing", "Excused", "Not submitted"].includes(submission.status);
   if (filterBy === "Submitted") return turnedIn;
   if (filterBy === "Missing") return submission.status === "Missing";
   if (filterBy === "Late") return submission.isLate;
@@ -2410,11 +2418,13 @@ function GradesTable({ assignments, subject, section }) {
                     (submission) => submission.id === student.id,
                   )?.grade ?? null,
               );
-              const gradedScores = grades.filter((grade) => grade !== null);
-              const average = gradedScores.length
-                ? gradedScores.reduce((total, grade) => total + grade, 0) /
-                  gradedScores.length
-                : null;
+              // Percent of points earned on graded work, like the Gradebook.
+              const earned = grades.reduce((total, grade) => total + (grade ?? 0), 0);
+              const possible = grades.reduce(
+                (total, grade, index) => total + (grade === null ? 0 : assignments[index].maxPoints),
+                0,
+              );
+              const average = possible ? Math.round((earned / possible) * 100) : null;
 
               return (
                 <tr key={student.id} className="hover:bg-amber-50">
@@ -2435,11 +2445,7 @@ function GradesTable({ assignments, subject, section }) {
                     </td>
                   ))}
                   <td className="bg-stone-50 px-4 py-3 text-center text-sm font-bold text-school-red">
-                    {average === null
-                      ? "-"
-                      : Number.isInteger(average)
-                        ? average
-                        : average.toFixed(1)}
+                    {average === null ? "-" : `${average}%`}
                   </td>
                 </tr>
               );

@@ -75,10 +75,11 @@ function toSubmission(student, record, assignment) {
     // Joined the class after the deadline: not expected to submit.
     const excused = Boolean(student.enrolledAt && assignment.due_date)
       && new Date(student.enrolledAt) > new Date(assignment.due_date);
+    const beforeDeadline = Boolean(assignment.due_date) && new Date(assignment.due_date) > new Date();
     return {
       id: student.user_id,
       name: student.name,
-      status: excused ? "Excused" : "Missing",
+      status: excused ? "Excused" : beforeDeadline ? "Not submitted" : "Missing",
       isLate: false,
       submittedAt: "-",
       fileName: null,
@@ -114,7 +115,7 @@ function toSubmission(student, record, assignment) {
 }
 
 function summarizeAssignment(assignment, submissions) {
-  const submitted = submissions.filter((item) => item.status !== "Missing" && item.status !== "Excused").length;
+  const submitted = submissions.filter((item) => !["Missing", "Excused", "Not submitted"].includes(item.status)).length;
   const graded = submissions.filter((item) => item.status === "Graded").length;
   return {
     ...assignment,

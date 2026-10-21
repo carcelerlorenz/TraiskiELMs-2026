@@ -76,14 +76,22 @@ async function validateClass(body) {
     return "";
 }
 
+// Makes the class list exactly `studentIds`. Students already in the class
+// keep their row, so their join date stays (work due before a student
+// joined does not count as missing for them).
 async function replaceEnrollment(connection, classId, studentIds) {
-    await connection.query("DELETE FROM class_enrollments WHERE class_id = ?", [classId]);
     const uniqueIds = [...new Set(studentIds.map(Number))];
     if (uniqueIds.length) {
         await connection.query(
-            "INSERT INTO class_enrollments (class_id, student_id) VALUES ?",
+            "DELETE FROM class_enrollments WHERE class_id = ? AND student_id NOT IN (?)",
+            [classId, uniqueIds]
+        );
+        await connection.query(
+            "INSERT IGNORE INTO class_enrollments (class_id, student_id) VALUES ?",
             [uniqueIds.map((studentId) => [classId, studentId])]
         );
+    } else {
+        await connection.query("DELETE FROM class_enrollments WHERE class_id = ?", [classId]);
     }
 }
 

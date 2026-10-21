@@ -393,6 +393,15 @@ function Dashboard({
             role="tabpanel"
             className={`grid flex-1 items-stretch gap-4 p-3 sm:p-5 ${stackedCourses ? "grid-cols-1" : coursesPerPage === 3 ? "grid-cols-3" : "grid-cols-2"}`}
           >
+            {!displayedSubjects.length && (
+              <p className="col-span-full rounded-xl bg-stone-50 px-4 py-10 text-center text-sm leading-6 text-stone-500">
+                {courseSearch
+                  ? "No subjects match your search."
+                  : courseTab === "enrolled"
+                    ? "You are not in any class yet. Your school's TraiSki administrator will add you to your section's classes."
+                    : "No completed subjects yet."}
+              </p>
+            )}
             {displayedSubjects.map((subject) => (
               <div key={subject.name} className="relative">
               <button
