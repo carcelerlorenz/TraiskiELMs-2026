@@ -30,11 +30,20 @@ export function apiErrorMessage(error, fallback = "Something went wrong. Please 
   return error.response.data?.message || fallback;
 }
 
+// "Juan Dela Cruz" -> Juan / Dela Cruz: a surname may start with a particle.
+const surnameParticles = new Set(["de", "del", "dela", "della", "delos", "las", "los", "san", "santa", "sta", "sto", "santo", "di", "da", "van", "von"]);
 export function splitName(name) {
-  const parts = name.trim().split(/\s+/);
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  let start = parts.length - 1;
+  for (let index = 1; index < parts.length - 1; index += 1) {
+    if (surnameParticles.has(parts[index].toLowerCase().replace(".", ""))) {
+      start = index;
+      break;
+    }
+  }
   return {
-    first_name: parts.slice(0, -1).join(" "),
-    last_name: parts[parts.length - 1] ?? "",
+    first_name: parts.slice(0, start).join(" "),
+    last_name: parts.slice(start).join(" "),
   };
 }
 
@@ -275,7 +284,8 @@ export const adminRequests = {
       reason,
       submitted_at: request.submittedAt,
     }),
-  createUser: (user) => API.post("/users", { ...userPayload(user), password: user.password }),
+  // New accounts start with a temporary password the person changes at first sign-in.
+  createUser: (user) => API.post("/users", { ...userPayload(user), password: user.password, must_change_password: true }),
   updateUser: (user) => API.put(`/users/${user.dbId}`, userPayload(user)),
   setUserStatus: (user, status) =>
     API.put(`/users/${user.dbId}`, { ...userPayload({ ...user, status }), profile: false }),
@@ -303,6 +313,8 @@ export const adminRequests = {
       ? API.put(`/subjects/${subject.id}`, payload)
       : API.post("/subjects", payload);
   },
+
+  createSection: (name, classes) => API.post("/classes/sections", { name, classes }),
 
   saveClass: (classRecord) => {
     const payload = {

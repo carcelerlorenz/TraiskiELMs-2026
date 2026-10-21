@@ -228,6 +228,12 @@ export async function createUser(req, res) {
         );
 
         await saveProfile(result.insertId, req.body);
+        if (req.body.must_change_password) {
+            await pool.query(
+                "UPDATE user_profiles SET must_change_password = 1, password_updated_at = NOW() WHERE user_id = ?",
+                [result.insertId]
+            );
+        }
         await logActivity(req, "Account created", `${first_name} ${last_name}`, "User");
 
         const [users] = await pool.query(`${userSelect} WHERE u.user_id = ?`, [result.insertId]);

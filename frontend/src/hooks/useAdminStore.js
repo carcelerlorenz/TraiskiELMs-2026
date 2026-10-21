@@ -104,6 +104,8 @@ export default function useAdminStore() {
       // Accounts show their classes and subjects, so these refresh "users" too.
       saveSubject: (subject) =>
         run(() => adminRequests.saveSubject(subject), ["subjects", "users"], "Could not save the subject."),
+      createSection: (name, classes) =>
+        run(() => adminRequests.createSection(name, classes), ["classes", "content", "users"], "Could not create the section."),
       saveClass: (classRecord) =>
         run(() => adminRequests.saveClass(classRecord), ["classes", "content", "users"], "Could not save the class."),
       setContentStatus: (contentId, status) =>

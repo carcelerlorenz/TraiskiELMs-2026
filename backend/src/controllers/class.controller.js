@@ -301,3 +301,63 @@ export async function removeFromSection(req, res) {
         res.status(500).json({ success: false, message: "Failed to remove the students." });
     }
 }
+
+
+// CREATE A SECTION: all of its classes in one step.
+// body: { name, classes: [{ subject_id, teacher_id, schedule }] }
+// Also adds subjects to a section that already exists; a subject the section
+// already has is refused. All classes are saved together or none are.
+export async function createSection(req, res) {
+    const connection = await pool.getConnection();
+    try {
+        const name = String(req.body.name ?? "").replace(/\s+/g, " ").trim();
+        const rows = Array.isArray(req.body.classes) ? req.body.classes : [];
+        if (!name || name.length > 100) {
+            return res.status(400).json({ success: false, message: "Enter the section name, for example STEM 12-Aristotle." });
+        }
+        if (!rows.length || rows.length > 30) {
+            return res.status(400).json({ success: false, message: "Choose at least one subject." });
+        }
+        const subjectIds = rows.map((row) => Number(row.subject_id));
+        if (new Set(subjectIds).size !== subjectIds.length) {
+            return res.status(400).json({ success: false, message: "Each subject can be added only once." });
+        }
+        const [subjects] = await pool.query("SELECT subject_id, subject_name FROM subjects WHERE subject_id IN (?)", [subjectIds]);
+        if (subjects.length !== subjectIds.length) {
+            return res.status(400).json({ success: false, message: "One of the subjects does not exist." });
+        }
+        const teacherIds = [...new Set(rows.map((row) => Number(row.teacher_id)).filter(Boolean))];
+        if (teacherIds.length) {
+            const [teachers] = await pool.query("SELECT user_id FROM users WHERE user_id IN (?) AND role = 'teacher'", [teacherIds]);
+            if (teachers.length !== teacherIds.length) {
+                return res.status(400).json({ success: false, message: "One of the teachers does not exist." });
+            }
+        }
+        const [existing] = await pool.query(
+            `SELECT s.subject_name FROM classes c JOIN subjects s ON s.subject_id = c.subject_id
+             WHERE c.name = ? AND c.status = 'active' AND c.subject_id IN (?)`,
+            [name, subjectIds]
+        );
+        if (existing.length) {
+            return res.status(409).json({ success: false, message: `${name} already has ${existing.map((row) => row.subject_name).join(", ")}.` });
+        }
+
+        await connection.beginTransaction();
+        for (const row of rows) {
+            await connection.query(
+                "INSERT INTO classes (name, subject_id, teacher_id, schedule, status) VALUES (?, ?, ?, ?, 'active')",
+                [name, Number(row.subject_id), Number(row.teacher_id) || null, String(row.schedule ?? "").trim().slice(0, 150) || null]
+            );
+        }
+        await connection.commit();
+        await logActivity(req, "Section created", `${name} • ${rows.length} ${rows.length === 1 ? "class" : "classes"}`, "Class");
+        res.status(201).json({ success: true, message: `${rows.length} ${name} ${rows.length === 1 ? "class" : "classes"} created.` });
+    } catch (error) {
+        await connection.rollback().catch(() => {});
+        if (dbErrorResponse(res, error)) return;
+        console.error("Create section error:", error);
+        res.status(500).json({ success: false, message: "Failed to create the section." });
+    } finally {
+        connection.release();
+    }
+}

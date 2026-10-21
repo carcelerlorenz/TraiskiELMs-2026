@@ -24,6 +24,8 @@ import usePaged from "../../hooks/usePaged";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import { splitName } from "../../utils/adminApi";
+import { schoolDomain, suggestUsername, temporaryPassword } from "../../utils/accountHelpers";
+import SignInDetails from "../../components/admin/SignInDetails";
 import ImportAccounts from "./ImportAccounts";
 import PhotoRequests from "./PhotoRequests";
 
@@ -70,21 +72,38 @@ function UserManagement({ store }) {
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
+  // Shown once after an account is made: the username and temporary password.
+  const [signInDetails, setSignInDetails] = useState(null);
+  const [resetting, setResetting] = useState(false);
 
   const openEditor = (user) => {
-    const draft = { ...user };
+    const draft = user.dbId ? { ...user } : { ...user, password: temporaryPassword(), autoUsername: true, autoEmail: true };
     setSaveError("");
     setEditingBaseline(JSON.stringify(draft));
     setEditing(draft);
   };
 
-  useUnsavedChanges(
-    Boolean(
-      (editing && JSON.stringify(editing) !== editingBaseline) ||
-        passwordReset?.password ||
-        passwordReset?.confirmPassword,
-    ),
-  );
+  useUnsavedChanges(Boolean(editing && JSON.stringify(editing) !== editingBaseline));
+
+  // Typing a new person's name fills in the username and email (until the
+  // admin changes those fields themselves).
+  const takenUsernames = store.users.map((user) => user.username);
+  const changeName = (name) =>
+    setEditing((current) => {
+      const next = { ...current, name };
+      if (current.dbId) return next;
+      const { first_name, last_name } = splitName(name);
+      if (current.autoUsername) next.username = suggestUsername(first_name, last_name, takenUsernames);
+      if (current.autoEmail) next.email = next.username ? `${next.username}@${schoolDomain}` : "";
+      return next;
+    });
+  const changeUsername = (username) =>
+    setEditing((current) => ({
+      ...current,
+      username,
+      autoUsername: false,
+      email: current.autoEmail && !current.dbId ? (username ? `${username}@${schoolDomain}` : "") : current.email,
+    }));
 
   const visibleUsers = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -106,6 +125,7 @@ function UserManagement({ store }) {
       setErrorNotice("");
       setPasswordNotice(`${user.name}'s account was saved.`);
       setEditing(null);
+      if (!user.dbId) setSignInDetails({ name: user.name, username: user.username, password: user.password });
     } catch (error) {
       setSaveError(error.message);
     } finally {
@@ -138,56 +158,21 @@ function UserManagement({ store }) {
     setViewing(null);
     setPasswordNotice("");
     setPasswordResetError("");
-    setPasswordReset({
-      user,
-      password: "",
-      confirmPassword: "",
-      forceChange: true,
-    });
+    setPasswordReset({ user, password: temporaryPassword(), forceChange: true, done: false });
   };
 
-  const submitPasswordReset = () => {
-    if (!passwordReset.password || !passwordReset.confirmPassword) {
-      setPasswordResetError("Enter and confirm the temporary password.");
-      return;
-    }
-    if (passwordReset.password.length < 8) {
-      setPasswordResetError(
-        "The temporary password must contain at least 8 characters.",
-      );
-      return;
-    }
-    if (passwordReset.password !== passwordReset.confirmPassword) {
-      setPasswordResetError("The temporary passwords do not match.");
-      return;
-    }
-    setPasswordResetError("");
-    setConfirmation({
-      type: "password",
-      user: passwordReset.user,
-      title: `Reset ${passwordReset.user.name}'s password?`,
-      message: passwordReset.forceChange
-        ? "This will replace the current password and require the user to create a new one at the next sign-in."
-        : "This will immediately replace the user's current password with the temporary password.",
-      confirmLabel: "Reset password",
-    });
-  };
-
-  const confirmPasswordReset = async () => {
+  const submitPasswordReset = async () => {
     const { user, password, forceChange } = passwordReset;
+    setResetting(true);
+    setPasswordResetError("");
     try {
       await store.actions.resetUserPassword(user.id, password, forceChange);
+      setPasswordReset((current) => ({ ...current, done: true }));
     } catch (error) {
       setPasswordResetError(error.message);
-      setConfirmation(null);
-      return;
+    } finally {
+      setResetting(false);
     }
-    setErrorNotice("");
-    setPasswordNotice(
-      `Password reset for ${user.name}. Sign-in account: ${user.username || user.email}. Provide the temporary password securely.`,
-    );
-    setPasswordReset(null);
-    setConfirmation(null);
   };
 
   const requestStatusChange = (user) => {
@@ -284,10 +269,10 @@ function UserManagement({ store }) {
       {editing && (
         <AdminModal eyebrow={editing.id ? "Edit account" : "New account"} title={editing.id ? editing.name : "Add student or teacher"} onClose={() => setEditing(null)} footer={<><button type="button" onClick={() => setEditing(null)} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={save} disabled={saving || !editing.name.trim() || !editing.email.trim()} className={adminPrimaryButton}>{saving ? "Saving..." : "Save account"}</button></>}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Full name<input value={editing.name} onChange={(event) => setEditing((current) => ({ ...current, name: event.target.value }))} className={adminFieldClass} /></label>
-            <label className="text-sm font-semibold text-stone-700 sm:col-span-2">School email<input type="email" value={editing.email} onChange={(event) => setEditing((current) => ({ ...current, email: event.target.value }))} className={adminFieldClass} /></label>
-            <label className="text-sm font-semibold text-stone-700">Username<input value={editing.username ?? ""} onChange={(event) => setEditing((current) => ({ ...current, username: event.target.value }))} className={adminFieldClass} placeholder="Used to sign in" autoComplete="off" /></label>
-            {!editing.dbId && <label className="text-sm font-semibold text-stone-700">Initial password<input type="password" value={editing.password ?? ""} onChange={(event) => setEditing((current) => ({ ...current, password: event.target.value }))} className={adminFieldClass} placeholder="At least 8 characters" autoComplete="new-password" /></label>}
+            <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Full name<input value={editing.name} onChange={(event) => changeName(event.target.value)} className={adminFieldClass} placeholder="e.g. Juan Dela Cruz" /></label>
+            <label className="text-sm font-semibold text-stone-700 sm:col-span-2">School email<input type="email" value={editing.email} onChange={(event) => setEditing((current) => ({ ...current, email: event.target.value, autoEmail: false }))} className={adminFieldClass} /></label>
+            <label className="text-sm font-semibold text-stone-700">Username<input value={editing.username ?? ""} onChange={(event) => changeUsername(event.target.value)} className={adminFieldClass} placeholder="Used to sign in" autoComplete="off" /></label>
+            {!editing.dbId && <div className="text-sm font-semibold text-stone-700">Temporary password<p className="mt-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 font-mono text-stone-800">{editing.password}</p><span className="mt-1 block text-xs font-normal text-stone-500">Made by TraiSki. You can copy it after saving.</span></div>}
             <label className="text-sm font-semibold text-stone-700">Role<select value={editing.role} onChange={(event) => setEditing((current) => ({ ...current, role: event.target.value }))} className={adminFieldClass}><option>Student</option><option>Teacher</option></select></label>
             <label className="text-sm font-semibold text-stone-700">Account status<select value={editing.status} onChange={(event) => setEditing((current) => ({ ...current, status: event.target.value }))} className={adminFieldClass}><option>Active</option><option>Inactive</option></select></label>
             {editing.role === "Student" && <label className="text-sm font-semibold text-stone-700 sm:col-span-2">LRN <span className="font-normal text-stone-500">(Learner Reference Number, 12 digits)</span><input value={editing.lrn ?? ""} onChange={(event) => setEditing((current) => ({ ...current, lrn: event.target.value }))} inputMode="numeric" maxLength={14} className={adminFieldClass} placeholder="e.g. 136512090001" /></label>}
@@ -295,7 +280,7 @@ function UserManagement({ store }) {
             <p className="rounded-xl bg-stone-50 px-3 py-2.5 text-sm text-stone-600 sm:col-span-2">
               {editing.role === "Teacher" ? "Classes and subjects come from the classes this teacher is assigned to" : "Section and subjects come from the classes this student is enrolled in"} under <b className="text-stone-800">Classes &amp; Subjects</b>.
             </p>
-            {editing.role === "Student" && <><label className="text-sm font-semibold text-stone-700">Contact number<input value={editing.contactNumber ?? ""} onChange={(event) => setEditing((current) => ({ ...current, contactNumber: event.target.value }))} className={adminFieldClass} placeholder="e.g. +63 917 000 0000" /></label><label className="text-sm font-semibold text-stone-700">Guardian name<input value={editing.guardianName ?? ""} onChange={(event) => setEditing((current) => ({ ...current, guardianName: event.target.value }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700">Guardian contact<input value={editing.guardianContact ?? ""} onChange={(event) => setEditing((current) => ({ ...current, guardianContact: event.target.value }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Home address<textarea rows="3" value={editing.address ?? ""} onChange={(event) => setEditing((current) => ({ ...current, address: event.target.value }))} className={`${adminFieldClass} resize-none`} /></label></>}
+            {editing.role === "Student" && <details className="group sm:col-span-2" open={Boolean(editing.contactNumber || editing.guardianName || editing.guardianContact || editing.address)}><summary className="cursor-pointer select-none rounded-xl bg-stone-50 px-3 py-2.5 text-sm font-semibold text-stone-700 hover:bg-amber-50">More details (optional): contact, guardian, address</summary><div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2"><label className="text-sm font-semibold text-stone-700">Contact number<input value={editing.contactNumber ?? ""} onChange={(event) => setEditing((current) => ({ ...current, contactNumber: event.target.value }))} className={adminFieldClass} placeholder="e.g. +63 917 000 0000" /></label><label className="text-sm font-semibold text-stone-700">Guardian name<input value={editing.guardianName ?? ""} onChange={(event) => setEditing((current) => ({ ...current, guardianName: event.target.value }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700">Guardian contact<input value={editing.guardianContact ?? ""} onChange={(event) => setEditing((current) => ({ ...current, guardianContact: event.target.value }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Home address<textarea rows="3" value={editing.address ?? ""} onChange={(event) => setEditing((current) => ({ ...current, address: event.target.value }))} className={`${adminFieldClass} resize-none`} /></label></div></details>}
           </div>
           {saveError && <p className="mt-4 rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{saveError}</p>}
         </AdminModal>
@@ -311,9 +296,38 @@ function UserManagement({ store }) {
       )}
 
       {passwordReset && (
-        <AdminModal eyebrow="Admin security control" title={`Reset ${passwordReset.user.name}'s password`} onClose={() => setPasswordReset(null)} footer={<><button type="button" onClick={() => setPasswordReset(null)} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submitPasswordReset} className={adminPrimaryButton}>Reset and issue temporary password</button></>}>
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-stone-600"><KeyRound className="mr-2 inline h-4 w-4 text-school-red" />Only an administrator can reset this password. Share the temporary password privately; it will not be shown in activity logs.</div>
-          <div className="mt-4 space-y-4"><label className="block text-sm font-semibold text-stone-700">New temporary password<input type="password" value={passwordReset.password} onChange={(event) => { setPasswordResetError(""); setPasswordReset((current) => ({ ...current, password: event.target.value })); }} className={adminFieldClass} placeholder="At least 8 characters" autoComplete="new-password" /></label><label className="block text-sm font-semibold text-stone-700">Confirm password<input type="password" value={passwordReset.confirmPassword} onChange={(event) => { setPasswordResetError(""); setPasswordReset((current) => ({ ...current, confirmPassword: event.target.value })); }} className={adminFieldClass} autoComplete="new-password" /></label>{passwordResetError && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{passwordResetError}</p>}<label className="flex items-start gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-600"><input type="checkbox" checked={passwordReset.forceChange} onChange={(event) => setPasswordReset((current) => ({ ...current, forceChange: event.target.checked }))} className="mt-1 h-4 w-4 accent-school-red" /><span><b className="block text-stone-800">Require a new password on next sign-in</b>The user must replace the temporary password after logging in.</span></label></div>
+        <AdminModal
+          eyebrow="Reset password"
+          title={passwordReset.done ? `${passwordReset.user.name}'s new sign-in` : `Reset ${passwordReset.user.name}'s password`}
+          onClose={() => setPasswordReset(null)}
+          footer={passwordReset.done
+            ? <button type="button" onClick={() => setPasswordReset(null)} className={adminPrimaryButton}>Done</button>
+            : <><button type="button" onClick={() => setPasswordReset(null)} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submitPasswordReset} disabled={resetting} className={adminPrimaryButton}>{resetting ? "Resetting..." : "Reset password"}</button></>}
+        >
+          {passwordReset.done ? (
+            <SignInDetails name={passwordReset.user.name} username={passwordReset.user.username || passwordReset.user.email} password={passwordReset.password} mustChange={passwordReset.forceChange} />
+          ) : (
+            <div className="space-y-4">
+              <p className="text-sm leading-6 text-stone-600">
+                TraiSki makes a temporary password. Their old password stops working, and devices signed in with it are signed out.
+              </p>
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Temporary password</p>
+                  <p className="mt-0.5 font-mono text-base font-semibold text-stone-900">{passwordReset.password}</p>
+                </div>
+                <button type="button" onClick={() => setPasswordReset((current) => ({ ...current, password: temporaryPassword() }))} className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red">Make another</button>
+              </div>
+              <label className="flex items-start gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-600"><input type="checkbox" checked={passwordReset.forceChange} onChange={(event) => setPasswordReset((current) => ({ ...current, forceChange: event.target.checked }))} className="mt-1 h-4 w-4 accent-school-red" /><span><b className="block text-stone-800">They choose a new password at next sign-in</b>Recommended, so only they know their password.</span></label>
+              {passwordResetError && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{passwordResetError}</p>}
+            </div>
+          )}
+        </AdminModal>
+      )}
+
+      {signInDetails && (
+        <AdminModal eyebrow="Account created" title={`${signInDetails.name}'s sign-in`} onClose={() => setSignInDetails(null)} footer={<button type="button" onClick={() => setSignInDetails(null)} className={adminPrimaryButton}>Done</button>}>
+          <SignInDetails name={signInDetails.name} username={signInDetails.username} password={signInDetails.password} />
         </AdminModal>
       )}
 
@@ -322,10 +336,10 @@ function UserManagement({ store }) {
         title={confirmation?.title}
         message={confirmation?.message}
         confirmLabel={confirmation?.confirmLabel}
-        processingLabel={confirmation?.type === "password" ? "Resetting..." : "Updating..."}
+        processingLabel="Updating..."
         variant={confirmation?.variant}
         onCancel={() => setConfirmation(null)}
-        onConfirm={confirmation?.type === "password" ? confirmPasswordReset : confirmation?.type === "saveUser" ? confirmUserSave : confirmStatusChange}
+        onConfirm={confirmation?.type === "saveUser" ? confirmUserSave : confirmStatusChange}
       />
     </div>
   );
