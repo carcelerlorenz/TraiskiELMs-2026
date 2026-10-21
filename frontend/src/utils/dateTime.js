@@ -86,9 +86,13 @@ export function parsePortalDate(value, fallbackYear = new Date().getFullYear()) 
   return new Date(Number(match[3] ?? fallbackYear), monthIndex, Number(match[2]));
 }
 
-export function formatRelativeTime(timestamp, now = Date.now()) {
-  if (!timestamp) return "";
-  const difference = Math.max(0, now - Number(timestamp));
+// `timestamp` may be milliseconds or a date string from the server; a value
+// that is not a date gives "" instead of crashing the page.
+export function formatRelativeTime(value, now = Date.now()) {
+  if (!value) return "";
+  const timestamp = typeof value === "number" ? value : new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return "";
+  const difference = Math.max(0, now - timestamp);
   const minutes = Math.floor(difference / 60_000);
   if (minutes < 1) return "Just now";
   if (minutes < 60) return `${minutes} min ago`;
