@@ -4,11 +4,12 @@ import { AdminModal, adminPrimaryButton, adminSecondaryButton } from "../../comp
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { buildXlsx, readSpreadsheet, saveBlob } from "../../utils/xlsx";
 
-const templateHeaders = ["First name", "Last name", "Role", "Section", "Email (optional)", "Username (optional)"];
+const templateHeaders = ["LRN (students)", "First name", "Last name", "Role", "Section", "Email (optional)", "Username (optional)"];
 
 // Which column holds what, recognised from the header text. A school list
 // (like the SF1) often has a single "Name" column as "DELA CRUZ, JUAN".
 const columnTests = [
+  ["lrn", /^lrn|learnerreference/],
   ["name", /(?=.*last)(?=.*first)/],
   ["first_name", /first|given/],
   ["last_name", /last|surname|family/],
@@ -77,6 +78,7 @@ function rowsFromSheet(sheet) {
       section: cell(row, "section"),
       email: cell(row, "email"),
       username: cell(row, "username"),
+      lrn: cell(row, "lrn"),
     }];
   });
 }
@@ -106,7 +108,7 @@ export default function ImportAccounts({ store, onClose, onDone }) {
   const created = checked.filter((row) => row.status === "ready" && row.password);
 
   const downloadTemplate = () =>
-    saveBlob(buildXlsx("Accounts", [templateHeaders], { boldRows: [0], widths: [18, 18, 12, 14, 30, 22], freezeRows: 1 }), "TraiSki account list template.xlsx");
+    saveBlob(buildXlsx("Accounts", [templateHeaders], { boldRows: [0], widths: [16, 18, 18, 12, 14, 30, 22], freezeRows: 1 }), "TraiSki account list template.xlsx");
 
   const chooseFile = async (file) => {
     if (!file) return;
@@ -148,10 +150,10 @@ export default function ImportAccounts({ store, onClose, onDone }) {
     const sheet = [
       ["TraiSki accounts. Give each person their username and temporary password; they choose their own password at first sign-in."],
       [],
-      ["Last name", "First name", "Role", "Section", "Username", "Email", "Temporary password"],
-      ...sorted.map((row) => [row.last_name, row.first_name, row.role === "teacher" ? "Teacher" : "Student", row.section, row.username, row.email, row.password]),
+      ["Last name", "First name", "LRN", "Role", "Section", "Username", "Email", "Temporary password"],
+      ...sorted.map((row) => [row.last_name, row.first_name, row.lrn ?? "", row.role === "teacher" ? "Teacher" : "Student", row.section, row.username, row.email, row.password]),
     ];
-    saveBlob(buildXlsx("Accounts", sheet, { boldRows: [0, 2], widths: [18, 18, 10, 14, 24, 32, 20], freezeRows: 3 }), `TraiSki new accounts ${new Date().toISOString().slice(0, 10)}.xlsx`);
+    saveBlob(buildXlsx("Accounts", sheet, { boldRows: [0, 2], widths: [18, 18, 15, 10, 14, 24, 32, 20], freezeRows: 3 }), `TraiSki new accounts ${new Date().toISOString().slice(0, 10)}.xlsx`);
     setDownloaded(true);
   };
 
@@ -197,14 +199,14 @@ export default function ImportAccounts({ store, onClose, onDone }) {
                     <tr>{templateHeaders.map((header) => <th key={header} className="px-3 py-2 font-semibold">{header}</th>)}</tr>
                   </thead>
                   <tbody className="text-stone-700">
-                    <tr className="border-t border-stone-100"><td className="px-3 py-2">Juan</td><td className="px-3 py-2">Dela Cruz</td><td className="px-3 py-2">Student</td><td className="px-3 py-2">STEM 11-A</td><td className="px-3 py-2 text-stone-400">leave empty</td><td className="px-3 py-2 text-stone-400">leave empty</td></tr>
-                    <tr className="border-t border-stone-100"><td className="px-3 py-2">Maria</td><td className="px-3 py-2">Reyes</td><td className="px-3 py-2">Teacher</td><td className="px-3 py-2 text-stone-400">advisory</td><td className="px-3 py-2 text-stone-400">leave empty</td><td className="px-3 py-2 text-stone-400">leave empty</td></tr>
+                    <tr className="border-t border-stone-100"><td className="px-3 py-2">136512090001</td><td className="px-3 py-2">Juan</td><td className="px-3 py-2">Dela Cruz</td><td className="px-3 py-2">Student</td><td className="px-3 py-2">STEM 11-A</td><td className="px-3 py-2 text-stone-400">leave empty</td><td className="px-3 py-2 text-stone-400">leave empty</td></tr>
+                    <tr className="border-t border-stone-100"><td className="px-3 py-2 text-stone-400">leave empty</td><td className="px-3 py-2">Maria</td><td className="px-3 py-2">Reyes</td><td className="px-3 py-2">Teacher</td><td className="px-3 py-2 text-stone-400">advisory</td><td className="px-3 py-2 text-stone-400">leave empty</td><td className="px-3 py-2 text-stone-400">leave empty</td></tr>
                   </tbody>
                 </table>
               </div>
               <p className="text-xs leading-5 text-stone-500">
-                Role can be left empty for students. A single Name column such as "DELA CRUZ, JUAN" also works. People who
-                already have an account are skipped, so importing the same list twice is safe.
+                Role can be left empty for students. The SF1's LRN column and its single Name column ("DELA CRUZ, JUAN") both
+                work. People who already have an account are skipped, so importing the same list twice is safe.
               </p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => fileInput.current?.click()} disabled={busy} className={adminPrimaryButton}>

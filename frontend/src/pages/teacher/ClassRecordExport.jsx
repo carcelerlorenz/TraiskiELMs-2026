@@ -43,16 +43,17 @@ export default function ClassRecordExport({ subject, section, period, assessment
   }, [printing]);
 
   const exportExcel = () => {
-    const header = ["No.", "Learner (Last name, First name)", ...assessments.map((item) => item.name), "Total", "Average (%)"];
+    const header = ["No.", "LRN", "Learner (Last name, First name)", ...assessments.map((item) => item.name), "Total", "Average (%)"];
     const rows = [
       ["San Rafael Technological and Vocational High School"],
       [`Class Record: ${subject.name} - ${section.name} - ${period}`],
       [`Teacher: ${teacherName}`, "", `School year: ${schoolYear}`, "", `Exported: ${formatSchoolDate(new Date(), { month: "long", day: "numeric", year: "numeric" })}`],
       [],
       header,
-      ["", "Highest possible score", ...assessments.map((item) => item.maxScore), possible, 100],
+      ["", "", "Highest possible score", ...assessments.map((item) => item.maxScore), possible, 100],
       ...learners.map((learner, index) => [
         index + 1,
+        learner.lrn ?? "",
         learner.display,
         ...learner.scores.map((score) => (score === null ? "" : score)),
         learner.total,
@@ -98,12 +99,14 @@ export default function ClassRecordExport({ subject, section, period, assessment
               <thead>
                 <tr>
                   <th className="attendance-no">No.</th>
+                  <th className="attendance-lrn">LRN</th>
                   <th className="attendance-name">Learner&apos;s name (Last name, First name)</th>
                   {assessments.map((item) => <th key={item.id}>{item.name}</th>)}
                   <th className="attendance-mark">Total</th>
                   <th className="attendance-mark">Average</th>
                 </tr>
                 <tr>
+                  <th />
                   <th />
                   <th className="attendance-name">Highest possible score</th>
                   {assessments.map((item) => <th key={item.id}>{item.maxScore}</th>)}
@@ -115,6 +118,7 @@ export default function ClassRecordExport({ subject, section, period, assessment
                 {learners.map((learner, index) => (
                   <tr key={learner.id}>
                     <td className="attendance-no">{index + 1}</td>
+                    <td className="attendance-lrn">{learner.lrn ?? ""}</td>
                     <td className="attendance-name">{learner.display}</td>
                     {learner.scores.map((score, column) => <td key={assessments[column].id}>{score ?? ""}</td>)}
                     <td>{learner.total}</td>

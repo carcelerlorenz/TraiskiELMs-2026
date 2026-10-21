@@ -119,6 +119,11 @@ export const listConversations = async (req, res) => {
     for (const row of rows) {
       if (row.last_deleted_at) row.last_body = 'Message deleted';
       delete row.last_deleted_at;
+      // Teachers' privacy: students do not see when a teacher is online.
+      if (req.user.role === 'student' && row.other_role === 'teacher') {
+        row.other_last_seen_at = null;
+        row.presence_hidden = true;
+      }
     }
     res.json({ success: true, data: rows });
   } catch (error) {

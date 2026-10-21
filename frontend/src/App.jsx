@@ -18,6 +18,7 @@ import TeacherClassWorkspace from "./pages/teacher/ClassWorkspace";
 import TeacherCalendar from "./pages/teacher/Calendar";
 import TeacherModules from "./pages/teacher/Modules";
 import TeacherStudents from "./pages/teacher/Students";
+import TeacherAssignments from "./pages/teacher/Assignments";
 import TeacherHelpSupport from "./pages/teacher/HelpSupport";
 import TeacherProfile from "./pages/teacher/TeacherProfile";
 import TeacherGradebook from "./pages/teacher/Gradebook";
@@ -580,29 +581,6 @@ function App() {
   };
 
   const goToPage = (page, subject, courseTab = "Modules") => requestNavigation(() => {
-    const firstSubject = teacherSubjects[0];
-    const classContext =
-      selectedTeacherClass ??
-      (firstSubject && { subject: firstSubject, section: firstSubject.sections[0] });
-    if (userRole === "teacher" && page === "Assignments" && !classContext) {
-      page = "Classes";
-    }
-    if (userRole === "teacher" && page === "Assignments") {
-      showPortalLoading(`Getting ${classContext.section.name} ready`);
-      setSelectedTeacherClass(classContext);
-      setSelectedTeacherClassTab("Assignments");
-      setSelectedTeacherAssignmentId(null);
-      setActivePage("Class Workspace");
-      setSidebarOpen(false);
-      pushPortalHistory("Class Workspace", {
-        teacherSubjectId: classContext.subject.id,
-        teacherSectionId: classContext.section.id,
-        teacherClassTab: "Assignments",
-        teacherAssignmentId: null,
-      });
-      return;
-    }
-
     showPortalLoading(`Getting ${page} ready`);
     if (page === "Calendar") setSelectedDate(null);
     if (page === "Modules" && subject) {
@@ -893,6 +871,8 @@ function App() {
               onOpenClass={openTeacherClass}
               initialSelectedDate={selectedDate}
             />
+          ) : userRole === "teacher" && activePage === "Assignments" ? (
+            <TeacherAssignments onOpenClass={openTeacherClass} />
           ) : userRole === "teacher" && activePage === "Students" ? (
             <TeacherStudents onOpenClass={openTeacherClass} />
           ) : userRole === "teacher" && activePage === "Gradebook" ? (

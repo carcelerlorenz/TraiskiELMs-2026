@@ -7,9 +7,7 @@ import {
   ChevronRight,
   Clock3,
   GraduationCap,
-  Hash,
   Mail,
-  MapPin,
   Pencil,
   Phone,
   Save,
@@ -30,13 +28,11 @@ const emptyProfile = { id: "", name: "", email: "", username: "", advisoryClass:
 
 function getFacultyDetails(profile, teacherSubjects) {
   return [
-    ["Faculty ID", profile.id ? `USR-${profile.id}` : "—", Hash],
     ["Username", profile.username || "—", BadgeCheck],
     ["School email", profile.email || "—", Mail],
     ["Handled subjects", teacherSubjects.map((subject) => subject.name).join(", ") || "None yet", GraduationCap],
-    ["Class sections", teacherSubjects.flatMap((subject) => subject.sections.map((section) => section.name)).join(", ") || "None yet", School],
+    ["Class sections", [...new Set(teacherSubjects.flatMap((subject) => subject.sections.map((section) => section.name)))].sort().join(", ") || "None yet", School],
     ["Advisory class", profile.advisoryClass || "Not assigned", UsersRound],
-    ["Campus", "San Rafael, Caloocan City", MapPin],
     ["Role", "Faculty", BriefcaseBusiness],
   ];
 }
@@ -146,7 +142,7 @@ function TeacherProfile({ onOpenClass }) {
             )}
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start"><span className="rounded-full bg-white/15 px-3 py-1 text-xs font-black uppercase tracking-wider text-amber-100">Teacher Profile</span><span className="flex items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-bold text-emerald-100"><BadgeCheck className="h-3.5 w-3.5" />Active faculty</span></div>
+            <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start"><span className="rounded-full bg-white/15 px-3 py-1 text-xs font-black uppercase tracking-wider text-amber-100">Teacher Profile</span></div>
             <h1 className="mt-3 text-3xl font-black sm:text-4xl">{profile.name}</h1>
             <p className="mt-1 text-base font-semibold text-red-100">Senior High School Faculty{subjectNames ? ` • ${subjectNames}` : ""}</p>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-red-100/90">{contact.bio || "Add a short bio from Edit profile."}</p>

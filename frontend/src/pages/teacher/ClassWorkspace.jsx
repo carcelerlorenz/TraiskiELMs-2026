@@ -33,6 +33,7 @@ import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHand
 import { lessonIcons } from "../student/lessonIcons";
 import TeacherLessonView from "./TeacherLessonView";
 import PrintAttendanceButton from "./AttendanceSheet";
+import MeetingLinkCard from "./MeetingLinkCard";
 import {
   AdminModal,
   adminFieldClass,
@@ -337,6 +338,7 @@ function OverviewPanel({
         title="Class Overview"
         description="A quick view of your class activity and learning materials."
       />
+      <MeetingLinkCard key={section.id} section={section} />
       <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
         {overviewCards.map(([value, label, Icon, tab, background]) => (
           <button
@@ -452,8 +454,8 @@ function StudentsPanel({ assignments, subject, section }) {
   const { getClassRoster } = useTeacherData();
   const [searchQuery, setSearchQuery] = useState("");
   // From the class roster, so a class without assignments still lists its students.
-  const students = getClassRoster(section).map(({ user_id: id, name }) => {
-    const student = { id, name };
+  const students = getClassRoster(section).map(({ user_id: id, name, lrn }) => {
+    const student = { id, name, lrn };
     const records = assignments.map((assignment) =>
       assignment.submissions.find((submission) => submission.id === student.id),
     );
@@ -469,6 +471,7 @@ function StudentsPanel({ assignments, subject, section }) {
     return {
       id: student.id,
       name: student.name,
+      lrn: student.lrn,
       graded: grades.length,
       missing,
       average,
@@ -476,7 +479,7 @@ function StudentsPanel({ assignments, subject, section }) {
   });
   const visibleStudents = students.filter(
     (student) =>
-      student.name.toLowerCase().includes(searchQuery.trim().toLowerCase()),
+      `${student.name} ${student.lrn}`.toLowerCase().includes(searchQuery.trim().toLowerCase()),
   );
 
   return (
@@ -518,7 +521,10 @@ function StudentsPanel({ assignments, subject, section }) {
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
                     {getInitials(student.name)}
                   </span>
-                  <b className="text-sm text-stone-800">{student.name}</b>
+                  <span className="min-w-0">
+                    <b className="block text-sm text-stone-800">{student.name}</b>
+                    {student.lrn && <span className="block text-xs text-stone-500">LRN {student.lrn}</span>}
+                  </span>
                 </span>
                 <span className="text-sm font-bold text-stone-600">
                   {student.graded}/{assignments.length}

@@ -30,17 +30,18 @@ const navigation = [
   ["Peer Learning", UsersRound],
 ];
 
+// The teacher's pages in groups, like the admin's.
 const teacherNavigation = [
   ["Dashboard", LayoutDashboard],
-  ["Classes", Presentation],
-  ["Modules", BookOpen],
-  ["Calendar", CalendarDays],
-  ["Assignments", ClipboardList],
-  ["Gradebook", TableProperties],
-  ["Mastery", Target],
-  ["Students", Users],
-  ["Messages", Mail],
-  ["Peer Learning", UsersRound],
+  ["Classes", Presentation, "Teaching"],
+  ["Modules", BookOpen, "Teaching"],
+  ["Assignments", ClipboardList, "Teaching"],
+  ["Gradebook", TableProperties, "Teaching"],
+  ["Students", Users, "Learners"],
+  ["Mastery", Target, "Learners"],
+  ["Calendar", CalendarDays, "Schedule and messages"],
+  ["Messages", Mail, "Schedule and messages"],
+  ["Peer Learning", UsersRound, "Schedule and messages"],
 ];
 
 // The admin's pages in groups, so it is clear what belongs together.
@@ -115,7 +116,7 @@ function Sidebar({
         <nav
           className={`portal-sidebar-nav min-h-0 flex-1 space-y-1.5 px-3 pb-4 pt-2 ${
             role !== "student"
-              ? "overflow-x-hidden overflow-y-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              ? "portal-sidebar-scroll overflow-x-hidden overflow-y-auto"
               : "overflow-visible"
           }`}
         >

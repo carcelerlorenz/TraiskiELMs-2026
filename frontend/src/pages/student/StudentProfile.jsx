@@ -25,7 +25,7 @@ import SubjectProgress from "./SubjectProgress";
 
 function getStudentDetails(identity, enrolledSubjects) {
   return [
-    ["Student ID", identity.id || "—", Hash],
+    ["LRN", identity.lrn || "Not set yet (the admin adds it)", Hash],
     ["Academic level", "Senior High School", GraduationCap],
     ["Year level", identity.gradeLevel, BookOpen],
     ["Strand and section", identity.section, School],
@@ -122,9 +122,6 @@ function StudentProfile({ onNavigate }) {
             <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
               <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-100">
                 Student Profile
-              </span>
-              <span className="flex items-center gap-1 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-100">
-                <BadgeCheck className="h-3.5 w-3.5" /> Verified student
               </span>
             </div>
             <h1 className="mt-3 text-3xl font-bold">{studentIdentity.name}</h1>

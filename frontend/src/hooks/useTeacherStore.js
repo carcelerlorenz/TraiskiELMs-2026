@@ -105,6 +105,8 @@ export default function useTeacherStore(sessionKey) {
         run(() => teacherRequests.giveAssignment(assignmentId, details), "Could not give the assignment."),
       takeBackAssignment: (assignmentId) =>
         run(() => teacherRequests.takeBackAssignment(assignmentId), "Could not take back the assignment."),
+      saveMeetingLink: (classId, link) =>
+        run(() => teacherRequests.saveMeetingLink(classId, link), "Could not save the online class link."),
       saveQuizSettings: (lessonId, settings) =>
         run(() => teacherRequests.saveQuizSettings(lessonId, settings), "Could not save the quiz settings."),
       // Sends the grade time this teacher last saw. If another teacher graded

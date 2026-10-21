@@ -31,6 +31,8 @@ const presenceClasses = {
   online: "bg-emerald-500",
   away: "bg-amber-400",
   offline: "bg-stone-300",
+  // A teacher's online status is not shown to students.
+  hidden: "hidden",
 };
 
 const initialsOf = (name = "") =>
@@ -69,7 +71,7 @@ function toConversation(row, contactsById) {
       ? `${row.member_count} members`
       : contactsById.get(row.other_user_id)?.detail ?? (row.other_role === "teacher" ? "Teacher" : "Student"),
     initials: isGroup ? initialsOf(name) : initialsOf(name),
-    status: isGroup ? "offline" : presenceFor(row.other_last_seen_at),
+    status: isGroup ? "offline" : row.presence_hidden ? "hidden" : presenceFor(row.other_last_seen_at),
     unread: Number(row.unread),
     preview,
     time: shortTime(lastAt),
@@ -693,7 +695,9 @@ function MessagesPage({ role = "student", onActivity }) {
               <p className="text-xs capitalize text-stone-500">
                 {selectedSettings.blocked
                   ? "Blocked"
-                  : `${selectedConversation.status} • ${selectedConversation.role}`}
+                  : selectedConversation.status === "hidden"
+                    ? selectedConversation.role
+                    : `${selectedConversation.status} • ${selectedConversation.role}`}
               </p>
             </div>
             <div className="relative">
@@ -754,7 +758,7 @@ function MessagesPage({ role = "student", onActivity }) {
             </div>
           </div>
 
-          <div className="relative flex-1 overflow-y-auto bg-gradient-to-br from-amber-50/80 via-[#faf8f4] to-red-50/80 p-3 sm:p-5">
+          <div className="portal-chat-surface relative flex-1 overflow-y-auto bg-gradient-to-br from-amber-50/80 via-[#faf8f4] to-red-50/80 p-3 sm:p-5">
             <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-60">
               <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-school-gold/10 blur-3xl" />
               <div className="absolute -bottom-32 -left-20 h-80 w-80 rounded-full bg-school-red/10 blur-3xl" />
@@ -781,7 +785,7 @@ function MessagesPage({ role = "student", onActivity }) {
                       onClick={() => setDeletingMessage(message)}
                       aria-label="Delete this message"
                       title="Delete message"
-                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-stone-400 transition hover:bg-red-50 hover:text-school-red sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-stone-400 transition hover:bg-red-50 hover:text-school-red"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

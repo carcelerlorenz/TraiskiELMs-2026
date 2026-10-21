@@ -6,6 +6,7 @@ import { taughtBy } from "../utils/classAccess.js";
 import { gradingPeriods, syncLessonRows } from "../utils/lessons.js";
 import { removeUpload, saveUpload, UploadError } from "../utils/files.js";
 import { syncActivityPoints } from "../utils/rubric.js";
+import { readMeetingLink } from "../utils/meetingLink.js";
 import { maskBlockedWords } from "../utils/profanity.js";
 
 // Returns the class if it is active and taught (or co-taught) by this teacher, otherwise null.
@@ -95,7 +96,7 @@ export async function getOverview(req, res) {
         const teacherId = req.user.user_id;
 
         const [classes] = await pool.query(
-            `SELECT c.class_id, c.name, c.schedule, c.subject_id, s.subject_code, s.subject_name
+            `SELECT c.class_id, c.name, c.schedule, c.meeting_link, c.subject_id, s.subject_code, s.subject_name
              FROM classes c
              JOIN subjects s ON s.subject_id = c.subject_id
              WHERE ${taughtBy} AND c.status = 'active'
@@ -112,9 +113,10 @@ export async function getOverview(req, res) {
         }
 
         const [roster] = await pool.query(
-            `SELECT e.class_id, e.enrolled_at, u.user_id, u.first_name, u.last_name
+            `SELECT e.class_id, e.enrolled_at, u.user_id, u.first_name, u.last_name, p.lrn
              FROM class_enrollments e
              JOIN users u ON u.user_id = e.student_id
+             LEFT JOIN user_profiles p ON p.user_id = u.user_id
              WHERE e.class_id IN (?) AND u.status = 'active'
              ORDER BY u.last_name, u.first_name`,
             [classIds]
@@ -1051,6 +1053,43 @@ export async function messageStudents(req, res) {
 // HIDE OR SHOW A TERM: hides every module of one grading period from the
 // class's students (for example during a quiz), without changing which
 // modules are published. body: { hidden: true | false }
+// ONLINE CLASS LINK for one of the teacher's classes; body: { link } (empty clears it).
+// Students of the class are notified when a link is added or changed.
+export async function saveMeetingLink(req, res) {
+    try {
+        const teacherId = req.user.user_id;
+        const { link, problem } = readMeetingLink(req.body.link);
+        if (problem) return res.status(400).json({ success: false, message: problem });
+
+        const [[classRow]] = await pool.query(
+            `SELECT c.class_id, c.name, c.meeting_link, s.subject_code, s.subject_name
+             FROM classes c JOIN subjects s ON s.subject_id = c.subject_id
+             WHERE c.class_id = ? AND ${taughtBy} AND c.status = 'active'`,
+            [req.params.classId, teacherId, teacherId]
+        );
+        if (!classRow) return res.status(404).json({ success: false, message: "Class not found." });
+
+        await pool.query("UPDATE classes SET meeting_link = ? WHERE class_id = ?", [link, classRow.class_id]);
+        if (link && link !== classRow.meeting_link) {
+            await notifyUsers(await getClassStudentIds(classRow.class_id), {
+                title: `${classRow.subject_name}: online class link`,
+                message: classRow.meeting_link ? "The online class link was changed. Open the subject to join." : "Your teacher added an online class link. Open the subject to join.",
+                category: "Announcement",
+                page: "Modules",
+                courseCode: classRow.subject_code,
+                courseTab: "Modules",
+                classId: classRow.class_id
+            });
+        }
+        await logActivity(req, link ? "Online class link saved" : "Online class link removed", `${classRow.subject_name} • ${classRow.name}`, "Class");
+        res.status(200).json({ success: true, message: link ? "Online class link saved." : "Online class link removed." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Save meeting link error:", error);
+        res.status(500).json({ success: false, message: "Failed to save the online class link." });
+    }
+}
+
 export async function setTermHidden(req, res) {
     try {
         const classRecord = await findOwnClass(req.user.user_id, req.params.classId);

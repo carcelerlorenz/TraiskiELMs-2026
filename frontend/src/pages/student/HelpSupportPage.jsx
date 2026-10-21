@@ -5,7 +5,6 @@ import {
   BookOpen,
   ChevronDown,
   CircleHelp,
-  Mail,
   MessageCircle,
   Search,
   Send,
@@ -13,6 +12,7 @@ import {
   Upload,
 } from "lucide-react";
 import LegalLinks from "../../components/LegalLinks";
+import MyRequests from "../../components/MyRequests";
 import {
   ConfirmDialog,
   EmptyState,
@@ -105,6 +105,8 @@ function HelpSupportPage({ onNavigate }) {
     [search],
   );
 
+  const [requestsVersion, setRequestsVersion] = useState(0);
+
   const submitRequest = () => {
     if (!form.subject.trim() || !form.message.trim()) return;
     setConfirmingRequest(true);
@@ -119,6 +121,7 @@ function HelpSupportPage({ onNavigate }) {
         priority: "normal",
       });
       setSubmitted(true);
+      setRequestsVersion((version) => version + 1);
       setSubmitError("");
       setForm({ category: "Technical issue", subject: "", message: "" });
       setConfirmingRequest(false);
@@ -336,15 +339,7 @@ function HelpSupportPage({ onNavigate }) {
             >
               <Send className="h-4 w-4" /> Submit request
             </button>
-            <div className="border-t border-stone-100 pt-4">
-              <p className="flex items-center gap-2 text-sm font-bold text-stone-700">
-                <Mail className="h-4 w-4 text-school-red" />{" "}
-                support@srtvhs.edu.ph
-              </p>
-              <p className="mt-2 text-xs text-stone-500">
-                Support hours: Monday–Friday, 8:00 AM–5:00 PM
-              </p>
-            </div>
+            <MyRequests refreshKey={requestsVersion} />
           </div>
         </aside>
       </section>

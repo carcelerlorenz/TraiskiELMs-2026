@@ -4,7 +4,7 @@ import bcrypt from "bcrypt";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { recordFailedLogin } from "../utils/usageMonitor.js";
-import { clearSessionCookie, setSessionCookie } from "../utils/session.js";
+import { clearSessionCookie, deviceCookieName, readCookie, setDeviceCookie, setSessionCookie } from "../utils/session.js";
 import { logActivity } from "../utils/activityLog.js";
 import { notifyUsers } from "../utils/notify.js";
 import { normalizePhone, phoneHint, sendSms, smsDemoMode } from "../utils/sms.js";
@@ -44,6 +44,39 @@ async function startSession(res, user, remember) {
 // SIGN_IN_CODES in .env: "sms" (the default) texts a code after the password;
 // "off" signs in with the password alone.
 const signInCodesOn = (process.env.SIGN_IN_CODES ?? "sms").toLowerCase() !== "off";
+// SIGN_IN_TRUST_DAYS in .env: after a correct code, skip the code on that
+// device for this many days (0, the default, asks on every sign-in). Fewer
+// codes means fewer paid SMS.
+const trustDays = Math.max(0, Math.min(90, Number.parseInt(process.env.SIGN_IN_TRUST_DAYS ?? "0", 10) || 0));
+const hashDeviceSecret = (secret) => crypto.createHash("sha256").update(String(secret)).digest("hex");
+
+// This browser was trusted by this user after a correct code, and not since a password change.
+async function isTrustedDevice(req, userId) {
+    if (!trustDays) return false;
+    const secret = readCookie(req, deviceCookieName);
+    if (!secret || secret.length > 200) return false;
+    const [[row]] = await pool.query(
+        "SELECT 1 AS ok FROM trusted_devices WHERE token_hash = ? AND user_id = ? AND expires_at > NOW()",
+        [hashDeviceSecret(secret), userId]
+    );
+    return Boolean(row);
+}
+
+async function trustThisDevice(res, userId) {
+    if (!trustDays) return;
+    const secret = crypto.randomBytes(32).toString("base64url");
+    await pool.query("DELETE FROM trusted_devices WHERE expires_at < NOW()");
+    await pool.query(
+        "INSERT INTO trusted_devices (token_hash, user_id, expires_at) VALUES (?, ?, NOW() + INTERVAL ? DAY)",
+        [hashDeviceSecret(secret), userId, trustDays]
+    );
+    setDeviceCookie(res, secret, trustDays);
+}
+
+// A new or reset password forgets every trusted device of that user.
+export async function forgetTrustedDevices(userId) {
+    await pool.query("DELETE FROM trusted_devices WHERE user_id = ?", [userId]);
+}
 // Demo mode (no SMS service) shows the code on the sign-in page, but never on
 // a real server.
 const showDemoCode = smsDemoMode && process.env.NODE_ENV !== "production";
@@ -219,6 +252,7 @@ export async function verifySignInCode(req, res) {
             "SELECT user_id, first_name, last_name, email, username, role FROM users WHERE user_id = ?",
             [challenge.user_id]
         );
+        await trustThisDevice(res, user.user_id);
         return await finishSignIn(res, user, Boolean(challenge.remember));
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
@@ -334,7 +368,9 @@ export async function login(req, res) {
         // Right password: the second step is a code texted to the user's
         // mobile number (finished in verifySignInCode), unless sign-in codes
         // are turned off in .env (SIGN_IN_CODES=off).
-        if (!signInCodesOn) return await finishSignIn(res, user, req.body.remember === true);
+        if (!signInCodesOn || await isTrustedDevice(req, user.user_id)) {
+            return await finishSignIn(res, user, req.body.remember === true);
+        }
         return await startSignInChallenge(res, user, req.body.remember === true);
 
     } catch (error) {
@@ -399,6 +435,7 @@ export async function changePassword(req, res) {
              ON DUPLICATE KEY UPDATE must_change_password = 0, password_updated_at = NOW(), tokens_valid_after = NOW()`,
             [userId]
         );
+        await forgetTrustedDevices(userId);
         // Keep "remember me" as it was: a cookie with an expiry was remembered.
         await startSession(res, req.user, req.body.remember === true);
 
@@ -429,6 +466,7 @@ const meSelect = `
         u.username,
         u.role,
         p.class_name,
+        IF(u.role = 'student', p.lrn, NULL) AS lrn,
         p.assignment,
         p.contact_number,
         p.office_hours,

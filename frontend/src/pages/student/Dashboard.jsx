@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
 import { gradeAndStrand } from "../../utils/studentApi";
+import JoinClassButton from "../../components/JoinClassButton";
 import { savedUserFirstName } from "../../utils/savedUser";
 import {
   BookOpenIcon,
@@ -127,9 +128,10 @@ function Dashboard({
     [calendarEvents],
   );
   const allAssignments = Object.values(courseAssignments).flat();
+  // Work still to hand in, missing work included: the same count as To-do.
   const pendingTasks = allAssignments.filter(
     (assignment) => {
-      if (assignment.status !== "To submit") return false;
+      if (assignment.status !== "To submit" && assignment.status !== "Missing") return false;
       const subject = enrolledSubjects.find((item) =>
         (courseAssignments[item.code] ?? []).includes(assignment),
       );
@@ -392,11 +394,11 @@ function Dashboard({
             className={`grid flex-1 items-stretch gap-4 p-3 sm:p-5 ${stackedCourses ? "grid-cols-1" : coursesPerPage === 3 ? "grid-cols-3" : "grid-cols-2"}`}
           >
             {displayedSubjects.map((subject) => (
+              <div key={subject.name} className="relative">
               <button
-                key={subject.name}
                 type="button"
                 onClick={() => onNavigate("Modules", subject)}
-                className="group flex h-full min-h-[325px] flex-col overflow-hidden rounded-xl border border-stone-200 bg-white text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:border-school-red/30 hover:shadow-xl"
+                className="group flex h-full min-h-[325px] w-full flex-col overflow-hidden rounded-xl border border-stone-200 bg-white text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:border-school-red/30 hover:shadow-xl"
               >
                 {/* Course Image */}
                 <div className="relative min-h-44 flex-1 overflow-hidden">
@@ -472,6 +474,9 @@ function Dashboard({
                   </div>
                 </div>
               </button>
+              {/* Beside the card's button, not inside it: a link cannot sit in a button. */}
+              <JoinClassButton compact link={subject.meetingLink} className="absolute right-3 top-3 bg-white text-school-red shadow-md hover:bg-amber-50" />
+              </div>
             ))}
           </div>
         </section>

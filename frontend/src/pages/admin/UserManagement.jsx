@@ -34,6 +34,7 @@ const emptyUser = {
   password: "",
   role: "Student",
   advisory: "",
+  lrn: "",
   status: "Active",
   contactNumber: "",
   address: "",
@@ -45,6 +46,9 @@ function validateUser(user) {
   if (!splitName(user.name).first_name) return "Enter the user's first and last name.";
   if (!user.email.trim()) return "Enter the user's school email.";
   if (!user.username?.trim()) return "Enter a username for signing in.";
+  if (user.role === "Student" && user.lrn?.trim() && !/^\d{12}$/.test(user.lrn.replace(/\s+/g, ""))) {
+    return "The LRN must be exactly 12 digits.";
+  }
   if (!user.dbId && (user.password ?? "").length < 8) {
     return "The initial password must contain at least 8 characters.";
   }
@@ -86,7 +90,7 @@ function UserManagement({ store }) {
     const term = query.trim().toLowerCase();
     return store.users.filter(
       (user) =>
-        (!term || `${user.name} ${user.email} ${user.username} ${user.id} ${user.className} ${user.assignment}`.toLowerCase().includes(term)) &&
+        (!term || `${user.name} ${user.email} ${user.username} ${user.lrn} ${user.className} ${user.assignment}`.toLowerCase().includes(term)) &&
         (roleFilter === "All roles" || user.role === roleFilter) &&
         (statusFilter === "All statuses" || user.status === statusFilter),
     );
@@ -286,6 +290,7 @@ function UserManagement({ store }) {
             {!editing.dbId && <label className="text-sm font-semibold text-stone-700">Initial password<input type="password" value={editing.password ?? ""} onChange={(event) => setEditing((current) => ({ ...current, password: event.target.value }))} className={adminFieldClass} placeholder="At least 8 characters" autoComplete="new-password" /></label>}
             <label className="text-sm font-semibold text-stone-700">Role<select value={editing.role} onChange={(event) => setEditing((current) => ({ ...current, role: event.target.value }))} className={adminFieldClass}><option>Student</option><option>Teacher</option></select></label>
             <label className="text-sm font-semibold text-stone-700">Account status<select value={editing.status} onChange={(event) => setEditing((current) => ({ ...current, status: event.target.value }))} className={adminFieldClass}><option>Active</option><option>Inactive</option></select></label>
+            {editing.role === "Student" && <label className="text-sm font-semibold text-stone-700 sm:col-span-2">LRN <span className="font-normal text-stone-500">(Learner Reference Number, 12 digits)</span><input value={editing.lrn ?? ""} onChange={(event) => setEditing((current) => ({ ...current, lrn: event.target.value }))} inputMode="numeric" maxLength={14} className={adminFieldClass} placeholder="e.g. 136512090001" /></label>}
             {editing.role === "Teacher" && <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Advisory section <span className="font-normal text-stone-500">(optional)</span><input value={editing.advisory ?? ""} onChange={(event) => setEditing((current) => ({ ...current, advisory: event.target.value }))} className={adminFieldClass} placeholder="e.g. STEM 11-A Adviser" /></label>}
             <p className="rounded-xl bg-stone-50 px-3 py-2.5 text-sm text-stone-600 sm:col-span-2">
               {editing.role === "Teacher" ? "Classes and subjects come from the classes this teacher is assigned to" : "Section and subjects come from the classes this student is enrolled in"} under <b className="text-stone-800">Classes &amp; Subjects</b>.
@@ -299,7 +304,7 @@ function UserManagement({ store }) {
       {viewing && (
         <AdminModal eyebrow="Account profile" title={viewing.name} onClose={() => setViewing(null)} footer={<><button type="button" onClick={() => openPasswordReset(viewing)} className={adminSecondaryButton}><span className="flex items-center gap-2"><KeyRound className="h-4 w-4" />Reset password</span></button><button type="button" onClick={() => { openEditor(viewing); setViewing(null); }} className={adminPrimaryButton}>Edit account</button></>}>
           <div className="flex items-center gap-4 rounded-2xl bg-stone-50 p-4"><span className="grid h-16 w-16 place-items-center rounded-full bg-school-red text-lg font-semibold text-white">{viewing.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</span><div><p className="text-lg font-semibold text-stone-900">{viewing.name}</p><p className="text-sm text-stone-500">{viewing.email}</p><div className="mt-2 flex gap-2"><AdminStatusBadge value={viewing.role} /><AdminStatusBadge value={viewing.status} /></div></div></div>
-          <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">{[["User ID", viewing.id], ["Username", viewing.username || "Not set"], ...(viewing.role === "Teacher"
+          <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">{[...(viewing.role === "Student" ? [["LRN", viewing.lrn || "Not set"]] : []), ["Username", viewing.username || "Not set"], ...(viewing.role === "Teacher"
             ? [["Classes", viewing.className], ["Subjects", viewing.assignment]]
             : [["Section", viewing.className], ["Subjects", viewing.assignment]]),["Last active", viewing.lastActive], ["Password last reset", viewing.passwordUpdatedAt || "Never"], ["Password status", viewing.mustChangePassword ? "Change required on next sign-in" : "Current"], ...(viewing.role === "Student" ? [["Contact number", viewing.contactNumber || "Not provided"], ["Guardian", viewing.guardianName || "Not provided"], ["Guardian contact", viewing.guardianContact || "Not provided"], ["Home address", viewing.address || "Not provided"]] : [])].map(([label, value]) => <div key={label} className={`rounded-xl border border-stone-200 p-4 ${label === "Home address" ? "sm:col-span-2" : ""}`}><dt className="text-xs font-semibold uppercase tracking-wide text-stone-400">{label}</dt><dd className="mt-1 text-sm font-semibold text-stone-800">{value}</dd></div>)}</dl>
         </AdminModal>

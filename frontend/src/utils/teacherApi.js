@@ -156,6 +156,7 @@ export function buildTeacherData(overview) {
       name: `${row.first_name} ${row.last_name}`.trim(),
       firstName: row.first_name ?? "",
       lastName: row.last_name ?? "",
+      lrn: row.lrn ?? "",
       enrolledAt: row.enrolled_at ?? null,
     });
   }
@@ -281,6 +282,7 @@ export function buildTeacherData(overview) {
       students: (rosterByClass[row.class_id] ?? []).length,
       pending: assignments.reduce((total, item) => total + item.ungraded, 0),
       schedule: row.schedule || "Schedule to be announced",
+      meetingLink: row.meeting_link ?? "",
     });
   }
 
@@ -420,6 +422,7 @@ export function buildTeacherData(overview) {
     const students = getClassRoster(section).map((student) => ({
       id: student.user_id,
       name: student.name,
+      lrn: student.lrn,
       scores: assignments.map(
         (assignment) =>
           assignment.submissions.find((submission) => submission.id === student.user_id)?.grade ?? null,
@@ -514,6 +517,7 @@ export const emptyOverview = {
 
 export const teacherRequests = {
   overview: () => API.get("/teacher/overview").then((response) => response.data.data),
+  saveMeetingLink: (classId, link) => API.put(`/teacher/classes/${classId}/meeting-link`, { link }),
   profile: () => API.get("/auth/me").then((response) => response.data.data),
   saveProfile: (profile) =>
     API.put("/auth/me", {

@@ -66,6 +66,7 @@ export function toUser(row) {
   return {
     ...placement(row, role),
     advisory: role === "Teacher" ? row.class_name ?? "" : "",
+    lrn: role === "Student" ? row.lrn ?? "" : "",
     id: userKey(row.user_id),
     dbId: row.user_id,
     name: `${row.first_name} ${row.last_name}`.trim(),
@@ -91,6 +92,7 @@ function userPayload(user) {
     role: user.role.toLowerCase(),
     status: user.status.toLowerCase(),
     class_name: user.role === "Teacher" ? user.advisory?.trim() ?? "" : "",
+    lrn: user.role === "Student" ? (user.lrn ?? "").replace(/\s+/g, "") : "",
     contact_number: user.contactNumber,
     address: user.address,
     guardian_name: user.guardianName,
@@ -117,6 +119,7 @@ export function toClass(row) {
     teacherId: userKey(row.teacher_id),
     coTeachers: row.co_teacher_names ?? "",
     schedule: row.schedule ?? "",
+    meetingLink: row.meeting_link ?? "",
     studentIds: (row.student_ids ?? []).map(userKey),
     status: capitalize(row.status ?? "active"),
   };
@@ -307,6 +310,7 @@ export const adminRequests = {
       subject_id: Number(classRecord.subjectId),
       teacher_id: userIdFromKey(classRecord.teacherId),
       schedule: classRecord.schedule,
+      meeting_link: classRecord.meetingLink ?? "",
       status: classRecord.status.toLowerCase(),
       student_ids: classRecord.studentIds.map(userIdFromKey),
     };

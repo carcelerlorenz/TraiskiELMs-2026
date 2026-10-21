@@ -2,6 +2,7 @@ import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { taughtBy } from "../utils/classAccess.js";
+import { readMeetingLink } from "../utils/meetingLink.js";
 
 const allowedStatus = ["active", "inactive"];
 
@@ -18,6 +19,7 @@ const classSelect = `
          FROM class_co_teachers ct JOIN users ctu ON ctu.user_id = ct.teacher_id
          WHERE ct.class_id = c.class_id) AS co_teacher_names,
         c.schedule,
+        c.meeting_link,
         c.status,
         c.created_at,
         c.updated_at,
@@ -49,6 +51,8 @@ async function validateClass(body) {
 
     if (!name || !subject_id) return "Class name and subject are required.";
     if (!allowedStatus.includes(status)) return "Status must be active or inactive.";
+    const meeting = readMeetingLink(body.meeting_link);
+    if (meeting.problem) return meeting.problem;
 
     const [subjects] = await pool.query("SELECT subject_id FROM subjects WHERE subject_id = ?", [subject_id]);
     if (subjects.length === 0) return "The selected subject does not exist.";
@@ -137,9 +141,9 @@ export async function createClass(req, res) {
         await connection.beginTransaction();
 
         const [result] = await connection.query(
-            `INSERT INTO classes (name, subject_id, teacher_id, schedule, status)
-             VALUES (?, ?, ?, ?, ?)`,
-            [name, subject_id, teacher_id || null, schedule || null, req.body.status || "active"]
+            `INSERT INTO classes (name, subject_id, teacher_id, schedule, meeting_link, status)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [name, subject_id, teacher_id || null, schedule || null, readMeetingLink(req.body.meeting_link).link, req.body.status || "active"]
         );
 
         await replaceEnrollment(connection, result.insertId, req.body.student_ids ?? []);
@@ -198,9 +202,9 @@ export async function updateClass(req, res) {
 
         await connection.query(
             `UPDATE classes
-             SET name = ?, subject_id = ?, teacher_id = ?, schedule = ?, status = ?
+             SET name = ?, subject_id = ?, teacher_id = ?, schedule = ?, meeting_link = ?, status = ?
              WHERE class_id = ?`,
-            [name, subject_id, teacher_id || null, schedule || null, req.body.status || "active", id]
+            [name, subject_id, teacher_id || null, schedule || null, readMeetingLink(req.body.meeting_link).link, req.body.status || "active", id]
         );
 
         if (Array.isArray(req.body.student_ids)) {

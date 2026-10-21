@@ -3,6 +3,7 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import { logActivity } from "../utils/activityLog.js";
+import { forgetTrustedDevices } from "./auth.controller.js";
 
 // Teaches (or co-teaches) active class `c`; for the subqueries below.
 const teachesClass = `c.status = 'active' AND (c.teacher_id = u.user_id
@@ -22,6 +23,7 @@ const userSelect = `
         u.status,
         u.created_at,
         IF(u.role = 'teacher', p.class_name, NULL) AS class_name,
+        IF(u.role = 'student', p.lrn, NULL) AS lrn,
         (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
          FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
          WHERE e.student_id = u.user_id AND c.status = 'active') AS enrolled_sections,
@@ -59,6 +61,20 @@ function accountProblem({ first_name, last_name, email, username }) {
     return "";
 }
 
+// A student's LRN: empty, or 12 digits that no other account uses. Returns a message or "".
+const cleanLrn = (value) => String(value ?? "").replace(/\s+/g, "");
+async function lrnProblem(body, userId = null) {
+    const lrn = cleanLrn(body.lrn);
+    if (body.role !== "student" || !lrn) return "";
+    if (!/^\d{12}$/.test(lrn)) return "The LRN must be exactly 12 digits.";
+    const [[taken]] = await pool.query(
+        `SELECT u.first_name, u.last_name FROM user_profiles p JOIN users u ON u.user_id = p.user_id
+         WHERE p.lrn = ? AND p.user_id <> ?`,
+        [lrn, userId ?? 0]
+    );
+    return taken ? `That LRN already belongs to ${taken.first_name} ${taken.last_name}.` : "";
+}
+
 // An admin cannot lock themselves out, and the school always keeps at least
 // one active administrator. Returns a message or "".
 async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
@@ -84,10 +100,11 @@ async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
 async function saveProfile(userId, body) {
     await pool.query(
         `INSERT INTO user_profiles
-            (user_id, class_name, assignment, contact_number, address, guardian_name, guardian_contact)
-         VALUES (?, ?, NULL, ?, ?, ?, ?)
+            (user_id, class_name, lrn, assignment, contact_number, address, guardian_name, guardian_contact)
+         VALUES (?, ?, ?, NULL, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
             class_name = VALUES(class_name),
+            lrn = VALUES(lrn),
             assignment = NULL,
             contact_number = VALUES(contact_number),
             address = VALUES(address),
@@ -96,6 +113,7 @@ async function saveProfile(userId, body) {
         [
             userId,
             body.role === "teacher" ? String(body.class_name ?? "").trim().slice(0, 100) || null : null,
+            body.role === "student" ? cleanLrn(body.lrn) || null : null,
             body.contact_number || null,
             body.address || null,
             body.guardian_name || null,
@@ -170,7 +188,7 @@ export async function createUser(req, res) {
             });
         }
 
-        const problem = accountProblem(req.body);
+        const problem = accountProblem(req.body) || await lrnProblem(req.body);
         if (problem) {
             return res.status(400).json({ success: false, message: problem });
         }
@@ -259,7 +277,11 @@ function roleFrom(value) {
 }
 
 async function checkImportRows(input) {
-    const [existing] = await pool.query("SELECT first_name, last_name, email, username, role FROM users");
+    const [existing] = await pool.query(
+        "SELECT u.first_name, u.last_name, u.email, u.username, u.role, p.lrn FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id"
+    );
+    const byLrn = new Map(existing.filter((user) => user.lrn).map((user) => [user.lrn, user]));
+    const lrnsInFile = new Set();
     const usedUsernames = new Set(existing.map((user) => user.username.toLowerCase()));
     const usedEmails = new Set(existing.map((user) => user.email.toLowerCase()));
     const people = new Map(existing.map((user) => [personKey(user.role, user.first_name, user.last_name), user]));
@@ -275,13 +297,19 @@ async function checkImportRows(input) {
             role: roleFrom(raw.role),
             section: cleanText(raw.section),
             email: cleanText(raw.email).toLowerCase(),
-            username: cleanText(raw.username)
+            username: cleanText(raw.username),
+            lrn: cleanLrn(raw.lrn)
         };
         const fail = (message) => ({ ...row, status: "problem", message });
         const skip = (message) => ({ ...row, status: "skipped", message });
 
         if (!row.first_name || !row.last_name) return fail("First and last name are required.");
         if (!row.role) return fail(`Role "${cleanText(raw.role)}" should be Student or Teacher.`);
+        if (row.role !== "student") row.lrn = "";
+        if (row.lrn && !/^\d{12}$/.test(row.lrn)) return fail(`The LRN ${row.lrn} should be exactly 12 digits.`);
+        if (row.lrn && byLrn.has(row.lrn)) return skip(`Already has an account (${byLrn.get(row.lrn).username}).`);
+        if (row.lrn && lrnsInFile.has(row.lrn)) return skip("This LRN is listed more than once in this file.");
+        if (row.lrn) lrnsInFile.add(row.lrn);
         const key = personKey(row.role, row.first_name, row.last_name);
         if (inFile.has(key)) return skip("Listed more than once in this file.");
         inFile.add(key);
@@ -352,9 +380,9 @@ export async function importUsers(req, res) {
             );
             row.user_id = result.insertId;
             await connection.query(
-                `INSERT INTO user_profiles (user_id, class_name, must_change_password, password_updated_at)
-                 VALUES (?, ?, 1, NOW())`,
-                [row.user_id, row.role === "teacher" ? row.section.slice(0, 100) || null : null]
+                `INSERT INTO user_profiles (user_id, class_name, lrn, must_change_password, password_updated_at)
+                 VALUES (?, ?, ?, 1, NOW())`,
+                [row.user_id, row.role === "teacher" ? row.section.slice(0, 100) || null : null, row.lrn || null]
             );
             const classIds = row.role === "student" && row.section
                 ? classRows.filter((item) => item.name === row.section).map((item) => item.class_id)
@@ -476,6 +504,7 @@ export async function resetPassword(req, res) {
                 tokens_valid_after = VALUES(tokens_valid_after)`,
             [id, mustChangePassword]
         );
+        await forgetTrustedDevices(id);
 
         const name = `${users[0].first_name} ${users[0].last_name}`;
         await logActivity(
@@ -558,7 +587,9 @@ export async function updateUser(req, res) {
             });
         }
 
-        const problem = accountProblem(req.body) || await adminLockoutProblem(req, id, role, status);
+        const problem = accountProblem(req.body)
+            || await adminLockoutProblem(req, id, role, status)
+            || (req.body.profile !== false ? await lrnProblem(req.body, id) : "");
         if (problem) {
             return res.status(400).json({ success: false, message: problem });
         }

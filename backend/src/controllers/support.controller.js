@@ -1,6 +1,7 @@
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
+import { notifyUsers } from "../utils/notify.js";
 
 const allowedStatus = ["open", "in_progress", "resolved"];
 const allowedPriority = ["normal", "high"];
@@ -123,6 +124,14 @@ export async function updateConcernStatus(req, res) {
         await logActivity(req, "Support concern updated", `SUP-${id} • ${label}`, "Support");
 
         const [rows] = await pool.query(`${concernSelect} WHERE c.concern_id = ?`, [id]);
+        if (rows[0]) {
+            await notifyUsers([rows[0].requester_id], {
+                title: `Support request SUP-${id}`,
+                message: `Your request "${rows[0].subject}" is now ${label.toLowerCase()}.`,
+                category: "Account",
+                page: "Help & Support"
+            });
+        }
 
         res.status(200).json({
             success: true,

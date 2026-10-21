@@ -151,6 +151,11 @@
     color: #f3c97a !important;
   }
 
+  /* The chat's light gradient, dark in dark mode. */
+  .dark .portal-chat-surface {
+    background-image: linear-gradient(to bottom right, #2a2321, #211c1b, #2c2023) !important;
+  }
+
   .dark .bg-violet-50 {
     background-color: #2b2340 !important;
   }
@@ -360,18 +365,19 @@
 /* At roughly 110% zoom and above, keep the sidebar navigation inside its own
    available space. The scrollbar stays hidden while wheel/touch scrolling
    remains available. */
+/* Teacher and admin menus can be taller than the screen: a thin scrollbar
+   shows there is more below. */
+.portal-sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(134 31 45 / 0.35) transparent;
+}
+
 @media (max-width: 1800px) {
   .portal-sidebar-nav {
     overflow-x: hidden !important;
     overflow-y: auto !important;
     overscroll-behavior: contain;
     scroll-padding-block: 0.5rem;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .portal-sidebar-nav::-webkit-scrollbar {
-    display: none;
   }
 }
 
@@ -900,6 +906,11 @@
 
 .attendance-sheet .attendance-no {
   width: 30px;
+}
+
+.attendance-sheet .attendance-lrn {
+  width: 100px;
+  white-space: nowrap;
 }
 
 .attendance-sheet .attendance-name {
