@@ -80,7 +80,10 @@ You need Node.js 20 or newer and MySQL 8.
 5. Open http://localhost:5173. Demo logins: `admin`, `teacher123`,
    `student123` (password `12345` outside production). A second pair,
    `teacher456` and `student456`, shares their classes, for testing
-   teacher-to-teacher and student-to-student messages.
+   teacher-to-teacher and student-to-student messages. Grade 12 STEM
+   (section Aristotle, from the school's schedule): adviser
+   `r.silva@srtvhs.edu.ph` and students such as
+   `carlos.dimaculangan@srtvhs.edu.ph`, same password.
 
 ## After every `git pull`
 

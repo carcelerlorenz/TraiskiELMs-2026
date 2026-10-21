@@ -1,6 +1,8 @@
 import express from "express";
 import {
     createClass,
+    enrollSection,
+    removeFromSection,
     getClasses,
     updateClass
 } from "../controllers/class.controller.js";
@@ -12,5 +14,7 @@ const router = express.Router();
 router.get("/", authenticateToken, getClasses);
 router.post("/", authenticateToken, requireRole("admin"), createClass);
 router.put("/:id", authenticateToken, requireRole("admin"), updateClass);
+router.post("/sections/enroll", authenticateToken, requireRole("admin"), enrollSection);
+router.post("/sections/remove", authenticateToken, requireRole("admin"), removeFromSection);
 
 export default router;

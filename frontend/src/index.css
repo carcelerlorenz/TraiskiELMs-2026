@@ -13,6 +13,11 @@
   --font-sans: "Source Sans 3", "Segoe UI", Arial, sans-serif;
   --font-weight-extrabold: 700;
   --font-weight-black: 700;
+  /* Readability: the smallest common text is 13px (Tailwind's is 12px), and
+     light grey text is dark enough to read on white. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: calc(1.125 / 0.8125);
+  --color-stone-400: #857c76;
 }
 
 @layer base {
@@ -121,6 +126,10 @@
     background-color: #48242a !important;
   }
 
+  .dark .bg-red-100 {
+    background-color: #5c2a32 !important;
+  }
+
   .dark .bg-amber-50,
   .dark .bg-amber-100 {
     background-color: #45351d !important;
@@ -143,7 +152,14 @@
   }
 
   .dark .bg-violet-50 {
-    background-color: #251d35 !important;
+    background-color: #2b2340 !important;
+  }
+
+  /* Soft lavender: the light theme's purple is too dark to read here. */
+  .dark .text-violet-600,
+  .dark .text-violet-700,
+  .dark .text-violet-800 {
+    color: #cbbcf6 !important;
   }
 
   .dark .from-red-50 {

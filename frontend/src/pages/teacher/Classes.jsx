@@ -140,7 +140,7 @@ function Classes({
                         <b className="block text-sm text-school-red">
                           {item.students}
                         </b>
-                        <span className="text-[10px] text-stone-500">
+                        <span className="text-xs text-stone-500">
                           students
                         </span>
                       </span>

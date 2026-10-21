@@ -8,31 +8,21 @@ import {
   Clock3,
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
+import { eventKindOrder, eventKindStyles } from "../../utils/calendarEvents";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import {
   getMonthMeta,
   getSchoolDateParts,
-  parsePortalDate,
   shiftMonth,
 } from "../../utils/dateTime";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-function getCalendarEvents(enrolledSubjects, courseAssignments) {
-  return enrolledSubjects.flatMap((subject) =>
-    (courseAssignments[subject.code] ?? []).map((assignment) => ({
-      id: `${subject.code}-${assignment.id}`,
-      date: parsePortalDate(assignment.due),
-      time: new Date(assignment.dueDate).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }),
-      title: assignment.title,
-      type: assignment.status === "To submit" ? "Upcoming" : "Assignment",
-      course: subject.name,
-    })),
-  );
-}
+// Exams first, then quizzes and the rest.
+const byImportance = (a, b) => eventKindOrder.indexOf(a.kind) - eventKindOrder.indexOf(b.kind);
 
 function CalendarPage({ initialSelectedDate, onBack }) {
-  const { enrolledSubjects, courseAssignments } = useStudentData();
-  const calendarEvents = getCalendarEvents(enrolledSubjects, courseAssignments);
+  const { calendarEvents: allEvents } = useStudentData();
+  const calendarEvents = [...allEvents].sort(byImportance);
   const currentTime = useCurrentTime();
   const today = getSchoolDateParts(currentTime);
   const initialMonthOffset = initialSelectedDate
@@ -155,14 +145,14 @@ function CalendarPage({ initialSelectedDate, onBack }) {
                 <ChevronRight className="h-4 w-4" />
               </button>
               <span className="hidden rounded-full bg-school-gold/15 px-3 py-1.5 text-xs font-bold text-school-red sm:inline-flex">
-                {taskDateCount} {taskDateCount === 1 ? "date" : "dates"} with tasks
+                {taskDateCount} {taskDateCount === 1 ? "date" : "dates"} with something scheduled
               </span>
             </div>
           </div>
 
           <div className="p-2 sm:p-5">
             <div>
-              <div className="grid grid-cols-7 border-b border-stone-200 text-center text-[11px] font-bold uppercase tracking-wider text-stone-400">
+              <div className="grid grid-cols-7 border-b border-stone-200 text-center text-xs font-bold uppercase tracking-wider text-stone-400">
                 {weekdays.map((weekday) => (
                   <div key={weekday} className="py-2 sm:py-3">
                     {weekday}
@@ -204,10 +194,10 @@ function CalendarPage({ initialSelectedDate, onBack }) {
 
                       {dayEvents.length > 0 && (
                         <span className="mt-1 flex gap-0.5 sm:hidden" aria-hidden="true">
-                          {dayEvents.slice(0, 2).map((event) => (
+                          {dayEvents.slice(0, 3).map((event) => (
                             <span
-                              key={`${event.time}-${event.title}-marker`}
-                              className={`h-1.5 w-1.5 rounded-full ${isSelected ? "bg-white" : "bg-school-red"}`}
+                              key={`${event.id}-marker`}
+                              className={`h-1.5 w-1.5 rounded-full ${isSelected ? "bg-white" : event.kind === "exam" ? "bg-school-red" : event.kind === "assignment" ? "bg-school-gold" : "bg-violet-500"}`}
                             />
                           ))}
                         </span>
@@ -217,16 +207,21 @@ function CalendarPage({ initialSelectedDate, onBack }) {
                         <span className="mt-3 hidden space-y-1.5 sm:block">
                           {dayEvents.slice(0, 2).map((event) => (
                             <span
-                              key={`${event.time}-${event.title}`}
-                              className={`block truncate rounded-md px-2 py-1 text-[10px] font-bold ${
+                              key={event.id}
+                              className={`block truncate rounded-md px-2 py-1 text-xs font-bold ${
                                 isSelected
                                   ? "bg-white/15 text-white"
-                                  : "bg-school-gold/20 text-school-red"
+                                  : eventKindStyles[event.kind]
                               }`}
                             >
                               {event.title}
                             </span>
                           ))}
+                          {dayEvents.length > 2 && (
+                            <span className={`block text-xs font-bold ${isSelected ? "text-white/80" : "text-stone-400"}`}>
+                              +{dayEvents.length - 2} more
+                            </span>
+                          )}
                         </span>
                       )}
                     </button>
@@ -245,7 +240,7 @@ function CalendarPage({ initialSelectedDate, onBack }) {
             <h2 className="mt-1 text-xl font-bold">{selectedDateLabel}</h2>
             <p className="mt-1 text-sm text-red-100">
               {selectedEvents.length === 0
-                ? "No scheduled work"
+                ? "Nothing scheduled"
                 : `${selectedEvents.length} ${selectedEvents.length === 1 ? "item" : "items"} scheduled`}
             </p>
           </div>
@@ -253,9 +248,9 @@ function CalendarPage({ initialSelectedDate, onBack }) {
           {selectedEvents.length > 0 ? (
             <div className="divide-y divide-stone-100">
               {selectedEvents.map((event) => (
-                <div key={`${event.time}-${event.title}`} className="p-5">
+                <div key={event.id} className="p-5">
                   <div className="flex gap-3">
-                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-50 text-school-red">
+                    <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${eventKindStyles[event.kind]}`}>
                       <CheckCircle2 className="h-5 w-5" />
                     </div>
                     <div className="min-w-0">
@@ -265,12 +260,19 @@ function CalendarPage({ initialSelectedDate, onBack }) {
                       <p className="mt-1 text-xs leading-5 text-stone-500">
                         {event.course}
                       </p>
+                      {event.notes && (
+                        <p className="mt-2 whitespace-pre-line text-xs leading-5 text-stone-600">
+                          {event.notes}
+                        </p>
+                      )}
                       <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-600">
-                          <Clock3 className="h-3.5 w-3.5" />
-                          {event.time}
-                        </span>
-                        <span className="rounded-full bg-school-gold/15 px-2.5 py-1 text-[11px] font-bold text-school-red">
+                        {event.time && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 text-xs font-semibold text-stone-600">
+                            <Clock3 className="h-3.5 w-3.5" />
+                            {event.time}
+                          </span>
+                        )}
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${eventKindStyles[event.kind]}`}>
                           {event.type}
                         </span>
                       </div>
@@ -285,10 +287,10 @@ function CalendarPage({ initialSelectedDate, onBack }) {
                 <CalendarDays className="h-5 w-5" />
               </div>
               <p className="mt-4 font-bold text-stone-800">
-                Nothing due this day
+                Nothing scheduled this day
               </p>
               <p className="mt-1 text-sm leading-6 text-stone-500">
-                Select a marked date to view its activities and deadlines.
+                Select a marked date to see its exams, quizzes and deadlines.
               </p>
             </div>
           )}

@@ -430,7 +430,7 @@ function Comment({ comment, discussion, isTeacher, reported, onApprove, onHelpfu
   if (comment.removed) {
     return (
       <div className="mb-3 flex gap-3">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-stone-300 text-[10px] font-black text-white">{initials}</span>
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-stone-300 text-xs font-black text-white">{initials}</span>
         <div className="min-w-0 rounded-xl border border-dashed border-stone-200 px-3 py-2">
           <p className="text-xs font-black text-stone-500">{comment.author}</p>
           <p className="mt-1 flex items-center gap-1.5 text-sm italic text-stone-400">
@@ -443,32 +443,32 @@ function Comment({ comment, discussion, isTeacher, reported, onApprove, onHelpfu
   const reportKey = `comment-${discussion.id}-${comment.id}`;
   return (
     <div className="mb-3 flex gap-3">
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-stone-700 text-[10px] font-black text-white">{initials}</span>
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-stone-700 text-xs font-black text-white">{initials}</span>
       <div className={`min-w-0 rounded-xl px-3 py-2 shadow-sm ${comment.approvedBy ? "border border-emerald-200 bg-emerald-50/60" : "bg-white"}`}>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <p className="flex flex-wrap items-center gap-1.5 text-xs font-black text-stone-800">
             {comment.author}
-            {comment.byTeacher && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Teacher</span>}
-            {isTeacher && comment.openReports > 0 && <span className="flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-school-red"><Flag className="h-3 w-3" />Reported</span>}
+            {comment.byTeacher && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">Teacher</span>}
+            {isTeacher && comment.openReports > 0 && <span className="flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-school-red"><Flag className="h-3 w-3" />Reported</span>}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {isTeacher && (
-              <button type="button" onClick={() => onApprove(comment)} className={`flex items-center gap-1 text-[10px] font-bold ${comment.approvedBy ? "text-emerald-700 hover:text-school-red" : "text-stone-400 hover:text-emerald-700"}`}>
+              <button type="button" onClick={() => onApprove(comment)} className={`flex items-center gap-1 text-xs font-bold ${comment.approvedBy ? "text-emerald-700 hover:text-school-red" : "text-stone-400 hover:text-emerald-700"}`}>
                 <CheckCircle2 className="h-3 w-3" />{comment.approvedBy ? "Remove approval" : "Approve answer"}
               </button>
             )}
             {!isTeacher && discussion.mine && !comment.mine && (
-              <button type="button" onClick={() => onHelpful(comment)} className="flex items-center gap-1 text-[10px] font-bold text-stone-400 hover:text-emerald-700">
+              <button type="button" onClick={() => onHelpful(comment)} className="flex items-center gap-1 text-xs font-bold text-stone-400 hover:text-emerald-700">
                 <CheckCircle2 className="h-3 w-3" />{comment.helpful ? "Unmark" : "Mark helpful"}
               </button>
             )}
             {(isTeacher || comment.mine) && (
-              <button type="button" onClick={() => onDelete(discussion.id, comment)} className="flex items-center gap-1 text-[10px] font-bold text-stone-400 hover:text-school-red">
+              <button type="button" onClick={() => onDelete(discussion.id, comment)} className="flex items-center gap-1 text-xs font-bold text-stone-400 hover:text-school-red">
                 <Trash2 className="h-3 w-3" />{isTeacher && !comment.mine ? "Remove" : "Delete"}
               </button>
             )}
             {!isTeacher && (
-              <button type="button" disabled={reported} onClick={() => onReport({ key: reportKey, kind: "comment", label: `Comment by ${comment.author}`, discussionId: discussion.id, replyId: comment.id })} className="flex items-center gap-1 text-[10px] font-bold text-stone-400 hover:text-school-red disabled:text-emerald-600">
+              <button type="button" disabled={reported} onClick={() => onReport({ key: reportKey, kind: "comment", label: `Comment by ${comment.author}`, discussionId: discussion.id, replyId: comment.id })} className="flex items-center gap-1 text-xs font-bold text-stone-400 hover:text-school-red disabled:text-emerald-600">
                 <Flag className="h-3 w-3" />{reported ? "Reported" : "Report"}
               </button>
             )}
@@ -476,11 +476,11 @@ function Comment({ comment, discussion, isTeacher, reported, onApprove, onHelpfu
         </div>
         <p className="mt-1 text-sm text-stone-600">{comment.text}</p>
         {comment.approvedBy && (
-          <p className="mt-1.5 flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+          <p className="mt-1.5 flex items-center gap-1 text-xs font-bold text-emerald-700">
             <CheckCircle2 className="h-3.5 w-3.5" /> Approved by Teacher {comment.approvedBy}
           </p>
         )}
-        {comment.helpful && <p className="mt-1 text-[10px] font-bold text-stone-500">Marked helpful by the student who asked</p>}
+        {comment.helpful && <p className="mt-1 text-xs font-bold text-stone-500">Marked helpful by the student who asked</p>}
       </div>
     </div>
   );

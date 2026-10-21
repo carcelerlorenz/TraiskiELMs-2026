@@ -540,7 +540,7 @@ function MessagesPage({ role = "student", onActivity }) {
                         onChange={() => toggleMember(member.id)}
                         className="h-4 w-4 accent-school-red"
                       />
-                      <span className="grid h-9 w-9 place-items-center rounded-full bg-school-red text-[10px] font-black text-white">
+                      <span className="grid h-9 w-9 place-items-center rounded-full bg-school-red text-xs font-black text-white">
                         {member.name
                           .split(" ")
                           .map((word) => word[0])
@@ -628,7 +628,7 @@ function MessagesPage({ role = "student", onActivity }) {
                         <VolumeX className="h-3.5 w-3.5 shrink-0 text-stone-400" />
                       )}
                     </span>
-                    <span className="shrink-0 text-[10px] text-stone-400">
+                    <span className="shrink-0 text-xs text-stone-400">
                       {conversation.createdAt
                         ? formatRelativeTime(
                             conversation.createdAt,
@@ -644,7 +644,7 @@ function MessagesPage({ role = "student", onActivity }) {
                         : conversation.preview}
                     </span>
                     {conversation.unread > 0 && (
-                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-school-red px-1 text-[10px] font-black text-white">
+                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-school-red px-1 text-xs font-black text-white">
                         {conversation.unread}
                       </span>
                     )}
@@ -682,7 +682,7 @@ function MessagesPage({ role = "student", onActivity }) {
                   {selectedConversation.name}
                 </h2>
                 {selectedSettings.priority && (
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-700">
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-700">
                     PRIORITY
                   </span>
                 )}
@@ -800,7 +800,7 @@ function MessagesPage({ role = "student", onActivity }) {
                       {message.text}
                     </p>
                     <p
-                      className={`mt-1 text-right text-[10px] ${message.from === "me" && !message.deleted ? "text-red-100" : "text-stone-400"}`}
+                      className={`mt-1 text-right text-xs ${message.from === "me" && !message.deleted ? "text-red-100" : "text-stone-400"}`}
                     >
                       {message.createdAt
                         ? formatRelativeTime(
@@ -875,7 +875,7 @@ function MessagesPage({ role = "student", onActivity }) {
                 onClick={() => openConversation(person.id)}
                 className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white"
               >
-                <span className="relative grid h-9 w-9 place-items-center rounded-full bg-school-red text-[10px] font-black text-white">
+                <span className="relative grid h-9 w-9 place-items-center rounded-full bg-school-red text-xs font-black text-white">
                   {person.initials}
                   <Circle className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 fill-emerald-500 text-white" />
                 </span>

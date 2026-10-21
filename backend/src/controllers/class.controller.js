@@ -231,3 +231,61 @@ export async function updateClass(req, res) {
         connection.release();
     }
 }
+
+
+// A section (e.g. STEM 11-A) is every active class with that name, one per
+// subject. These add or remove students in all of them at once.
+// body: { section, student_ids }
+async function sectionRequest(req, res) {
+    const section = String(req.body.section ?? "").trim();
+    const studentIds = [...new Set((Array.isArray(req.body.student_ids) ? req.body.student_ids : []).map(Number).filter(Boolean))];
+    if (!section || !studentIds.length) {
+        res.status(400).json({ success: false, message: "Choose a section and at least one student." });
+        return null;
+    }
+    const [classRows] = await pool.query("SELECT class_id FROM classes WHERE name = ? AND status = 'active'", [section]);
+    if (!classRows.length) {
+        res.status(404).json({ success: false, message: `${section} has no active classes.` });
+        return null;
+    }
+    const [students] = await pool.query("SELECT user_id FROM users WHERE user_id IN (?) AND role = 'student'", [studentIds]);
+    if (students.length !== studentIds.length) {
+        res.status(400).json({ success: false, message: "One or more selected students do not exist." });
+        return null;
+    }
+    return { section, studentIds, classIds: classRows.map((row) => row.class_id) };
+}
+
+export async function enrollSection(req, res) {
+    try {
+        const request = await sectionRequest(req, res);
+        if (!request) return;
+        const { section, studentIds, classIds } = request;
+        await pool.query(
+            "INSERT IGNORE INTO class_enrollments (class_id, student_id) VALUES ?",
+            [classIds.flatMap((classId) => studentIds.map((studentId) => [classId, studentId]))]
+        );
+        await logActivity(req, "Students enrolled in a section", `${studentIds.length} students • ${section} (${classIds.length} classes)`, "Class");
+        res.status(200).json({ success: true, message: `${studentIds.length} students enrolled in ${classIds.length} ${section} classes.` });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Enroll section error:", error);
+        res.status(500).json({ success: false, message: "Failed to enroll the students." });
+    }
+}
+
+// Their work and grades stay saved; they only leave the class lists.
+export async function removeFromSection(req, res) {
+    try {
+        const request = await sectionRequest(req, res);
+        if (!request) return;
+        const { section, studentIds, classIds } = request;
+        await pool.query("DELETE FROM class_enrollments WHERE class_id IN (?) AND student_id IN (?)", [classIds, studentIds]);
+        await logActivity(req, "Students removed from a section", `${studentIds.length} students • ${section}`, "Class");
+        res.status(200).json({ success: true, message: `${studentIds.length} students removed from ${section}.` });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Remove from section error:", error);
+        res.status(500).json({ success: false, message: "Failed to remove the students." });
+    }
+}

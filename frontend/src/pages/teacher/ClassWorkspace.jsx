@@ -2386,7 +2386,7 @@ function GradesTable({ assignments, subject, section }) {
                   <span className="block text-stone-700 normal-case tracking-normal">
                     {assignment.title}
                   </span>
-                  <span className="mt-0.5 block text-[10px] font-bold">
+                  <span className="mt-0.5 block text-xs font-bold">
                     /{assignment.maxPoints}
                   </span>
                 </th>
@@ -2414,7 +2414,7 @@ function GradesTable({ assignments, subject, section }) {
                 <tr key={student.id} className="hover:bg-amber-50">
                   <td className="px-4 py-3">
                     <span className="flex items-center gap-3">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-school-red text-[9px] font-black text-white">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
                         {getInitials(student.name)}
                       </span>
                       <b className="text-sm text-stone-800">{student.name}</b>
@@ -2448,7 +2448,7 @@ function GradesTable({ assignments, subject, section }) {
 function SubmissionDetail({ label, children }) {
   return (
     <div>
-      <dt className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+      <dt className="text-xs font-semibold uppercase tracking-wider text-stone-400">
         {label}
       </dt>
       <dd className="mt-1 text-sm font-bold text-stone-800">{children}</dd>

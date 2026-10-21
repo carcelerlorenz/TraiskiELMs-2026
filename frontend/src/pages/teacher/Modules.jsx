@@ -194,7 +194,7 @@ function TeacherModules({ onOpenClass }) {
                         {module.termHidden && " • Term hidden from students"}
                       </span>
                     </span>
-                    <span className="text-[10px] font-black uppercase text-stone-400">
+                    <span className="text-xs font-black uppercase text-stone-400">
                       {module.published ? "Published" : "Draft"}
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-stone-300" />

@@ -9,6 +9,7 @@ import {
   Search,
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
+import { gradeAndStrand } from "../../utils/studentApi";
 import { savedUserFirstName } from "../../utils/savedUser";
 import {
   BookOpenIcon,
@@ -25,7 +26,6 @@ import {
   getGreeting,
   getMonthMeta,
   getSchoolDateParts,
-  parsePortalDate,
   shiftMonth,
 } from "../../utils/dateTime";
 
@@ -82,6 +82,7 @@ function Dashboard({
     completedSubjects,
     courseAssignments,
     studentSubmissions,
+    calendarEvents,
   } = useStudentData();
   const taskGroups = [
     { key: "assignments", label: (count) => `${count} ${count === 1 ? "assignment" : "assignments"}`, icon: ClipboardList, color: "text-school-red" },
@@ -115,19 +116,15 @@ function Dashboard({
     ...Array(calendar.firstWeekday).fill(null),
     ...Array.from({ length: calendar.days }, (_, index) => index + 1),
   ];
+  // Days with a deadline, exam, quiz or other event from a teacher.
   const taskDates = useMemo(
     () =>
       new Set(
-        Object.values(courseAssignments)
-          .flat()
-          .map((assignment) => parsePortalDate(assignment.due))
-          .filter(Boolean)
-          .map(
-            (date) =>
-              `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
-          ),
+        calendarEvents.map(
+          ({ date }) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
+        ),
       ),
-    [courseAssignments],
+    [calendarEvents],
   );
   const allAssignments = Object.values(courseAssignments).flat();
   const pendingTasks = allAssignments.filter(
@@ -350,7 +347,7 @@ function Dashboard({
                   >
                     {label}
                     <span
-                      className={`ml-2 rounded-full px-2 py-0.5 text-[10px] ${
+                      className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
                         isActive
                           ? "bg-white/20 text-white"
                           : "bg-white text-stone-500"
@@ -466,7 +463,7 @@ function Dashboard({
                     <span className="text-sm font-medium text-stone-500">
                       {courseTab === "completed"
                         ? "Subject completed"
-                        : "Grade 11 STEM"}
+                        : gradeAndStrand(subject.section)}
                     </span>
 
                     <span className="text-sm font-semibold text-school-red">
@@ -526,7 +523,7 @@ function Dashboard({
               </button>
             </div>
 
-            <div className="mt-3 grid grid-cols-7 gap-0.5 text-center text-[10px] font-semibold text-stone-400">
+            <div className="mt-3 grid grid-cols-7 gap-0.5 text-center text-xs font-semibold text-stone-400">
               {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
                 <span key={`${day}-${index}`} className="py-2">
                   {day}
@@ -546,7 +543,7 @@ function Dashboard({
                       })
                     }
                     aria-label={`Open calendar for ${calendar.name} ${day}, ${calendar.year}`}
-                    className={`relative grid h-7 place-items-center rounded-md text-[11px] transition-colors duration-200 ${
+                    className={`relative grid h-7 place-items-center rounded-md text-xs transition-colors duration-200 ${
                       schoolDate.day === day &&
                       schoolDate.monthIndex === calendar.monthIndex &&
                       schoolDate.year === calendar.year

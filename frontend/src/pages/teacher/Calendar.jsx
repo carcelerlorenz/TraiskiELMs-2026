@@ -9,6 +9,7 @@ import {
   parsePortalDate,
   shiftMonth,
 } from "../../utils/dateTime";
+import { eventKindStyles } from "../../utils/calendarEvents";
 
 const weekdayIndexes = {
   Sun: 0,
@@ -21,7 +22,7 @@ const weekdayIndexes = {
 };
 
 function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
-  const { teacherSubjects, getClassAssignments } = useTeacherData();
+  const { teacherSubjects, getClassAssignments, getClassModules } = useTeacherData();
   const currentTime = useCurrentTime();
   const today = getSchoolDateParts(currentTime);
   // Opened from a day on the dashboard calendar: start on that month and day.
@@ -103,9 +104,38 @@ function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
       ),
     [month.days, month.monthIndex, month.year, teacherSubjects],
   );
-  const events = [...classEvents, ...assignmentEvents].filter(
+  // Online quiz deadlines (knowledge checks with a deadline) in the teacher's modules.
+  const quizEvents = useMemo(
+    () =>
+      teacherSubjects.flatMap((subject) =>
+        subject.sections.flatMap((section) =>
+          getClassModules(subject, section).flatMap((module) =>
+            module.sections
+              .filter((lesson) => lesson.kind === "quiz" && lesson.questionCount > 0 && lesson.dueAt)
+              .map((lesson) => {
+                const due = new Date(lesson.dueAt);
+                return {
+                  ...getSchoolDateParts(due),
+                  id: `quiz-${lesson.id}`,
+                  type: "quiz",
+                  title: lesson.title,
+                  time: due.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }),
+                  subject,
+                  section,
+                };
+              }),
+          ),
+        ),
+      ),
+    [getClassModules, teacherSubjects],
+  );
+  const events = [...quizEvents, ...classEvents, ...assignmentEvents].filter(
     (event) => event.subject && event.section,
   );
+  const chipStyle = (event) =>
+    event.type === "class" ? "bg-school-red text-white" : event.type === "quiz" ? eventKindStyles.online_quiz : "bg-amber-100 text-stone-800";
+  const chipLabel = (event) =>
+    event.type === "class" ? event.subject.code : event.type === "quiz" ? event.title : event.assignment.title;
   const selectedEvents = events.filter(
     (event) =>
       event.year === month.year &&
@@ -129,7 +159,7 @@ function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
       <TeacherPageHeader
         eyebrow="Academic schedule"
         title="Calendar"
-        description="View teaching sessions and assignment deadlines, then jump directly to the selected class workspace."
+        description="View teaching sessions, assignment deadlines and online quiz deadlines, then jump directly to the selected class workspace."
       />
       <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
         <article className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-6">
@@ -159,7 +189,7 @@ function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
               <ChevronRight className="h-5 w-5" />
             </button>
           </div>
-          <div className="mt-4 grid grid-cols-7 text-center text-[10px] font-black uppercase text-stone-400 sm:mt-6 sm:text-xs">
+          <div className="mt-4 grid grid-cols-7 text-center text-xs font-black uppercase text-stone-400 sm:mt-6 sm:text-xs">
             {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
               <span key={day} className="py-2">
                 {day}
@@ -193,7 +223,7 @@ function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
                       {dayEvents.slice(0, 3).map((event) => (
                         <span
                           key={`${event.type}-${event.id}-marker`}
-                          className={`h-1.5 w-1.5 rounded-full ${event.type === "class" ? "bg-school-red" : "bg-school-gold"}`}
+                          className={`h-1.5 w-1.5 rounded-full ${event.type === "class" ? "bg-school-red" : event.type === "quiz" ? "bg-violet-500" : "bg-school-gold"}`}
                         />
                       ))}
                     </span>
@@ -201,15 +231,13 @@ function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
                   {dayEvents.slice(0, 3).map((event) => (
                     <span
                       key={`${event.type}-${event.id}`}
-                      className={`mt-1 hidden truncate rounded px-1.5 py-1 text-[10px] font-bold sm:block ${event.type === "class" ? "bg-school-red text-white" : "bg-amber-100 text-stone-800"}`}
+                      className={`mt-1 hidden truncate rounded px-1.5 py-1 text-xs font-bold sm:block ${chipStyle(event)}`}
                     >
-                      {event.type === "class"
-                        ? event.subject.code
-                        : event.assignment.title}
+                      {chipLabel(event)}
                     </span>
                   ))}
                   {dayEvents.length > 3 && (
-                    <span className="mt-1 hidden text-[10px] font-bold text-stone-400 sm:block">
+                    <span className="mt-1 hidden text-xs font-bold text-stone-400 sm:block">
                       +{dayEvents.length - 3} more
                     </span>
                   )}
@@ -236,14 +264,14 @@ function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
                   onOpenClass(
                     event.subject,
                     event.section,
-                    event.type === "class" ? "Overview" : "Assignments",
+                    event.type === "class" ? "Overview" : event.type === "quiz" ? "Modules" : "Assignments",
                     event.assignment?.id,
                   )
                 }
                 className="group flex w-full gap-3 rounded-xl border border-stone-200 p-4 text-left hover:border-school-red/40 hover:bg-amber-50"
               >
                 <span
-                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${event.type === "class" ? "bg-red-50 text-school-red" : "bg-amber-100 text-stone-800"}`}
+                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${event.type === "class" ? "bg-red-50 text-school-red" : event.type === "quiz" ? eventKindStyles.online_quiz : "bg-amber-100 text-stone-800"}`}
                 >
                   {event.type === "class" ? (
                     <CalendarDays className="h-5 w-5" />
@@ -252,15 +280,19 @@ function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
                   )}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="text-[10px] font-black uppercase text-school-red">
+                  <span className="text-xs font-black uppercase text-school-red">
                     {event.type === "class"
                       ? "Class schedule"
-                      : "Assignment deadline"}
+                      : event.type === "quiz"
+                        ? "Online quiz deadline"
+                        : "Assignment deadline"}
                   </span>
                   <b className="mt-1 block text-sm text-stone-900">
                     {event.type === "class"
                       ? event.subject.name
-                      : event.assignment.title}
+                      : event.type === "quiz"
+                        ? event.title
+                        : event.assignment.title}
                   </b>
                   <span className="mt-1 block text-xs text-stone-500">
                     {event.section.name}

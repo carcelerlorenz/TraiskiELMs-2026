@@ -129,7 +129,7 @@ function Sidebar({
                 className={hasCourseFlyout ? "group/subjects relative" : ""}
               >
                 {startsGroup && (
-                  <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                  <p className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wider text-stone-400">
                     {group}
                   </p>
                 )}
@@ -211,7 +211,7 @@ function Sidebar({
                 {hasCourseFlyout && subjectsOpen && (
                   <div className="mt-1 space-y-1 rounded-xl border border-stone-200 bg-[#fffaf2] p-2 shadow-sm min-[1801px]:hidden">
                     <div className="px-2 pb-1 pt-0.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-school-red">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
                         Enrolled subjects
                       </p>
                     </div>

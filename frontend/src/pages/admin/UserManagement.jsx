@@ -1,5 +1,6 @@
 import {
   Eye,
+  FileSpreadsheet,
   KeyRound,
   Pencil,
   Power,
@@ -23,6 +24,7 @@ import usePaged from "../../hooks/usePaged";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import { splitName } from "../../utils/adminApi";
+import ImportAccounts from "./ImportAccounts";
 import PhotoRequests from "./PhotoRequests";
 
 const emptyUser = {
@@ -63,6 +65,7 @@ function UserManagement({ store }) {
   const [editingBaseline, setEditingBaseline] = useState("");
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const openEditor = (user) => {
     const draft = { ...user };
@@ -222,12 +225,13 @@ function UserManagement({ store }) {
         eyebrow="Accounts and access"
         title="User Management"
         description="Search, review, create, and maintain student and teacher accounts without permanently deleting records."
-        action={<button type="button" onClick={() => openEditor(emptyUser)} className="flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-school-red shadow-sm hover:bg-amber-50"><UserPlus className="h-4 w-4" />Add account</button>}
+        action={<div className="flex flex-wrap gap-2"><button type="button" onClick={() => setImporting(true)} className="flex items-center gap-2 rounded-xl border border-white/40 px-4 py-3 text-sm font-semibold text-white hover:bg-white/10"><FileSpreadsheet className="h-4 w-4" />Import from Excel</button><button type="button" onClick={() => openEditor(emptyUser)} className="flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-school-red shadow-sm hover:bg-amber-50"><UserPlus className="h-4 w-4" />Add account</button></div>}
       />
 
       {errorNotice && (
         <FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner>
       )}
+      {importing && <ImportAccounts store={store} onClose={() => setImporting(false)} onDone={() => setPasswordNotice("")} />}
 
       {passwordNotice && (
         <FeedbackBanner onDismiss={() => setPasswordNotice("")}>

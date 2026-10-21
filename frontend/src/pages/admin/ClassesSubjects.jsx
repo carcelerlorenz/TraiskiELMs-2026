@@ -1,4 +1,4 @@
-import { BookOpen, Eye, Pencil, Plus, School, UsersRound } from "lucide-react";
+import { BookOpen, Eye, Layers, Pencil, Plus, School, UsersRound } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   AdminEmptyState,
@@ -12,6 +12,7 @@ import {
 } from "../../components/admin/AdminUI";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
+import SectionEnrollment from "./SectionEnrollment";
 
 // New subjects and classes start blank so the admin chooses each value.
 const newSubject = { code: "", name: "", gradeLevel: "", status: "Active" };
@@ -23,6 +24,7 @@ function ClassesSubjects({ store }) {
   const [subjectForm, setSubjectForm] = useState(null);
   const [classForm, setClassForm] = useState(null);
   const [roster, setRoster] = useState(null);
+  const [openSection, setOpenSection] = useState("");
   const [pendingSubjectSave, setPendingSubjectSave] = useState(null);
   const [pendingClassSave, setPendingClassSave] = useState(null);
   const [notice, setNotice] = useState("");
@@ -43,6 +45,29 @@ function ClassesSubjects({ store }) {
     }),
     [store.classes, store.subjects, store.users, term],
   );
+
+  // A section is every active class with the same name, one per subject.
+  // Each student maps to how many of its classes they are in.
+  const sections = useMemo(() => {
+    const byName = new Map();
+    for (const item of store.classes.filter((entry) => entry.status === "Active")) {
+      const section = byName.get(item.name) ?? { name: item.name, classes: [], students: new Map() };
+      section.classes.push(item);
+      for (const id of item.studentIds) section.students.set(id, (section.students.get(id) ?? 0) + 1);
+      byName.set(item.name, section);
+    }
+    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [store.classes]);
+  const subjectName = (id) => store.subjects.find((subject) => subject.id === id)?.name;
+  const visibleSections = sections.filter((section) =>
+    !term || `${section.name} ${section.classes.map((item) => subjectName(item.subjectId)).join(" ")}`.toLowerCase().includes(term));
+  const managedSection = sections.find((section) => section.name === openSection);
+  // Students already in the other classes of the section being edited.
+  const sectionmates = classForm
+    ? [...new Set(store.classes
+      .filter((item) => item.status === "Active" && item.id !== classForm.id && item.name.trim().toLowerCase() === classForm.name.trim().toLowerCase())
+      .flatMap((item) => item.studentIds))].filter((id) => !classForm.studentIds.includes(id))
+    : [];
 
   const openSubjectEditor = (subject) => {
     const draft = { ...subject };
@@ -128,15 +153,15 @@ function ClassesSubjects({ store }) {
 
   return (
     <div className="space-y-5">
-      <AdminPageHeader eyebrow="Academic structure" title="Class and Subject Management" description="Maintain subjects and sections, assign faculty, and manage class enrollment while keeping academic records organized." action={<button type="button" onClick={tab === "Classes" ? openNewClass : openNewSubject} className="flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-school-red shadow-sm hover:bg-amber-50"><Plus className="h-4 w-4" />Create {tab === "Classes" ? "class" : "subject"}</button>} />
+      <AdminPageHeader eyebrow="Academic structure" title="Class and Subject Management" description="Maintain subjects and sections, assign faculty, and manage class enrollment while keeping academic records organized." action={<button type="button" onClick={tab === "Subjects" ? openNewSubject : openNewClass} className="flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-school-red shadow-sm hover:bg-amber-50"><Plus className="h-4 w-4" />Create {tab === "Subjects" ? "subject" : "class"}</button>} />
       {notice && <FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner>}
       {errorNotice && <FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner>}
 
       <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
         <div className="flex gap-1 border-b border-stone-100 p-2">
-          {["Classes", "Subjects"].map((item) => <button key={item} type="button" onClick={() => { setTab(item); setQuery(""); }} className={`rounded-xl px-4 py-2.5 text-sm font-semibold ${tab === item ? "bg-school-red text-white" : "text-stone-600 hover:bg-amber-50"}`}>{item}</button>)}
+          {["Classes", "Sections", "Subjects"].map((item) => <button key={item} type="button" onClick={() => { setTab(item); setQuery(""); }} className={`rounded-xl px-4 py-2.5 text-sm font-semibold ${tab === item ? "bg-school-red text-white" : "text-stone-600 hover:bg-amber-50"}`}>{item}</button>)}
         </div>
-        <AdminToolbar query={query} onQueryChange={setQuery} placeholder={`Search ${tab.toLowerCase()}, teachers, or schedules`} />
+        <AdminToolbar query={query} onQueryChange={setQuery} placeholder={tab === "Sections" ? "Search sections or subjects" : `Search ${tab.toLowerCase()}, teachers, or schedules`} />
 
         {tab === "Classes" ? (
           <>
@@ -149,6 +174,25 @@ function ClassesSubjects({ store }) {
               })}
             </div>
             {!visibleClasses.length && <AdminEmptyState icon={School} title={store.classes.length ? "No classes match your search" : "No classes yet"} text={store.classes.length ? "Clear the search to view all classes." : "Create the first class and assign its subject, teacher, and students."} action={!store.classes.length ? <button type="button" onClick={openNewClass} className={adminPrimaryButton}>Create class</button> : undefined} />}
+          </>
+        ) : tab === "Sections" ? (
+          <>
+            <p className="border-b border-stone-100 px-5 py-3 text-sm text-stone-500">A section is every class with the same name, one per subject. Enroll students here to add them to all of its classes at once.</p>
+            <div className="hidden grid-cols-[minmax(150px,0.8fr)_minmax(240px,1.6fr)_minmax(150px,0.8fr)_170px] bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400 xl:grid"><span>Section</span><span>Subjects</span><span>Students</span><span className="text-right">Action</span></div>
+            <div className="divide-y divide-stone-100">
+              {visibleSections.map((section) => {
+                const partial = [...section.students.values()].filter((count) => count < section.classes.length).length;
+                return (
+                  <article key={section.name} className="grid grid-cols-1 gap-3 px-4 py-4 sm:px-5 xl:grid-cols-[minmax(150px,0.8fr)_minmax(240px,1.6fr)_minmax(150px,0.8fr)_170px] xl:items-center">
+                    <div><b className="block text-sm font-semibold text-stone-800">{section.name}</b><span className="text-xs text-stone-500">{section.classes.length} {section.classes.length === 1 ? "class" : "classes"}</span></div>
+                    <p className="text-sm text-stone-600">{section.classes.map((item) => subjectName(item.subjectId)).filter(Boolean).sort().join(", ")}</p>
+                    <div><b className="block text-sm font-semibold text-stone-800">{section.students.size} students</b>{partial > 0 && <span className="text-xs font-semibold text-amber-700">{partial} in only some classes</span>}</div>
+                    <div className="flex xl:justify-end"><button type="button" onClick={() => setOpenSection(section.name)} className="flex items-center gap-1.5 rounded-lg border border-stone-200 px-3 py-2 text-xs font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red"><UsersRound className="h-4 w-4" />Manage students</button></div>
+                  </article>
+                );
+              })}
+            </div>
+            {!visibleSections.length && <AdminEmptyState icon={Layers} title={sections.length ? "No sections match your search" : "No sections yet"} text={sections.length ? "Clear the search to view all sections." : "Create classes with a section name, such as STEM 11-A, and they appear here."} />}
           </>
         ) : (
           <>
@@ -163,8 +207,9 @@ function ClassesSubjects({ store }) {
 
       {subjectForm && <AdminModal eyebrow={subjectForm.id ? "Edit subject" : "New subject"} title={subjectForm.id ? subjectForm.name : "Create subject"} onClose={() => setSubjectForm(null)} footer={<><button type="button" onClick={() => setSubjectForm(null)} className={adminSecondaryButton}>Cancel</button><button type="button" disabled={!subjectForm.code.trim() || !subjectForm.name.trim()} onClick={requestSubjectSave} className={adminPrimaryButton}>Save subject</button></>}><div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><label className="text-sm font-semibold text-stone-700">Subject code<input value={subjectForm.code} onChange={(event) => setSubjectForm((current) => ({ ...current, code: event.target.value.toUpperCase() }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700">Status<select value={subjectForm.status} onChange={(event) => setSubjectForm((current) => ({ ...current, status: event.target.value }))} className={adminFieldClass}><option>Active</option><option>Inactive</option></select></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Subject name<input value={subjectForm.name} onChange={(event) => setSubjectForm((current) => ({ ...current, name: event.target.value }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Grade level<input value={subjectForm.gradeLevel} onChange={(event) => setSubjectForm((current) => ({ ...current, gradeLevel: event.target.value }))} className={adminFieldClass} placeholder="e.g. Grade 11 STEM" /></label></div></AdminModal>}
 
-      {classForm && <AdminModal wide eyebrow={classForm.id ? "Edit class" : "New class"} title={classForm.id ? `${classForm.name} settings` : "Create class"} onClose={() => setClassForm(null)} footer={<><button type="button" onClick={() => setClassForm(null)} className={adminSecondaryButton}>Cancel</button><button type="button" disabled={!classForm.name.trim() || !classForm.subjectId} onClick={requestClassSave} className={adminPrimaryButton}>Save class</button></>}><div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><label className="text-sm font-semibold text-stone-700">Section name<input value={classForm.name} onChange={(event) => setClassForm((current) => ({ ...current, name: event.target.value }))} className={adminFieldClass} placeholder="e.g. STEM 11-A" /></label><label className="text-sm font-semibold text-stone-700">Status<select value={classForm.status} onChange={(event) => setClassForm((current) => ({ ...current, status: event.target.value }))} className={adminFieldClass}><option>Active</option><option>Inactive</option></select></label><label className="text-sm font-semibold text-stone-700">Subject<select value={classForm.subjectId} onChange={(event) => setClassForm((current) => ({ ...current, subjectId: event.target.value }))} className={adminFieldClass}><option value="">Choose a subject</option>{store.subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.code} — {subject.name}</option>)}</select></label><label className="text-sm font-semibold text-stone-700">Assigned teacher<select value={classForm.teacherId} onChange={(event) => setClassForm((current) => ({ ...current, teacherId: event.target.value }))} className={adminFieldClass}><option value="">No teacher assigned</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}</select></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Schedule<input value={classForm.schedule} onChange={(event) => setClassForm((current) => ({ ...current, schedule: event.target.value }))} className={adminFieldClass} placeholder="e.g. Mon & Wed • 9:30 AM" /></label></div><div className="mt-5"><div className="flex items-center justify-between"><div><p className="text-sm font-semibold text-stone-800">Class enrollment</p><p className="text-xs text-stone-500">Select students to enroll; clear a selection to remove them.</p></div><AdminStatusBadge value={`${classForm.studentIds.length} selected`} /></div><div className="mt-3 grid grid-cols-1 max-h-72 gap-2 overflow-y-auto rounded-xl border border-stone-200 p-3 sm:grid-cols-2">{students.map((student) => <label key={student.id} className={`flex cursor-pointer items-center gap-3 rounded-xl p-3 ${classForm.studentIds.includes(student.id) ? "bg-red-50" : "bg-stone-50 hover:bg-amber-50"}`}><input type="checkbox" checked={classForm.studentIds.includes(student.id)} onChange={() => toggleStudent(student.id)} className="h-4 w-4 accent-school-red" /><span><b className="block text-sm font-semibold text-stone-800">{student.name}</b><span className="text-xs text-stone-500">{student.id} • {student.className}</span></span></label>)}</div></div></AdminModal>}
+      {classForm && <AdminModal wide eyebrow={classForm.id ? "Edit class" : "New class"} title={classForm.id ? `${classForm.name} settings` : "Create class"} onClose={() => setClassForm(null)} footer={<><button type="button" onClick={() => setClassForm(null)} className={adminSecondaryButton}>Cancel</button><button type="button" disabled={!classForm.name.trim() || !classForm.subjectId} onClick={requestClassSave} className={adminPrimaryButton}>Save class</button></>}><div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><label className="text-sm font-semibold text-stone-700">Section name<input value={classForm.name} onChange={(event) => setClassForm((current) => ({ ...current, name: event.target.value }))} className={adminFieldClass} placeholder="e.g. STEM 11-A" /></label><label className="text-sm font-semibold text-stone-700">Status<select value={classForm.status} onChange={(event) => setClassForm((current) => ({ ...current, status: event.target.value }))} className={adminFieldClass}><option>Active</option><option>Inactive</option></select></label><label className="text-sm font-semibold text-stone-700">Subject<select value={classForm.subjectId} onChange={(event) => setClassForm((current) => ({ ...current, subjectId: event.target.value }))} className={adminFieldClass}><option value="">Choose a subject</option>{store.subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.code} — {subject.name}</option>)}</select></label><label className="text-sm font-semibold text-stone-700">Assigned teacher<select value={classForm.teacherId} onChange={(event) => setClassForm((current) => ({ ...current, teacherId: event.target.value }))} className={adminFieldClass}><option value="">No teacher assigned</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}</select></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Schedule<input value={classForm.schedule} onChange={(event) => setClassForm((current) => ({ ...current, schedule: event.target.value }))} className={adminFieldClass} placeholder="e.g. Mon & Wed • 9:30 AM" /></label></div><div className="mt-5"><div className="flex items-center justify-between"><div><p className="text-sm font-semibold text-stone-800">Class enrollment</p><p className="text-xs text-stone-500">Select students to enroll; clear a selection to remove them.</p>{sectionmates.length > 0 && <button type="button" onClick={() => setClassForm((current) => ({ ...current, studentIds: [...current.studentIds, ...sectionmates] }))} className="mt-1.5 text-xs font-semibold text-school-red hover:underline">Add all {sectionmates.length} {classForm.name.trim()} students from its other classes</button>}</div><AdminStatusBadge value={`${classForm.studentIds.length} selected`} /></div><div className="mt-3 grid grid-cols-1 max-h-72 gap-2 overflow-y-auto rounded-xl border border-stone-200 p-3 sm:grid-cols-2">{students.map((student) => <label key={student.id} className={`flex cursor-pointer items-center gap-3 rounded-xl p-3 ${classForm.studentIds.includes(student.id) ? "bg-red-50" : "bg-stone-50 hover:bg-amber-50"}`}><input type="checkbox" checked={classForm.studentIds.includes(student.id)} onChange={() => toggleStudent(student.id)} className="h-4 w-4 accent-school-red" /><span><b className="block text-sm font-semibold text-stone-800">{student.name}</b><span className="text-xs text-stone-500">{student.id} • {student.className}</span></span></label>)}</div></div></AdminModal>}
 
+      {managedSection && <SectionEnrollment store={store} section={managedSection} onClose={() => setOpenSection("")} />}
       {roster && <AdminModal wide eyebrow="Enrolled students" title={`${roster.name} roster`} onClose={() => setRoster(null)} footer={<button type="button" onClick={() => { setClassForm({ ...roster, studentIds: [...roster.studentIds] }); setRoster(null); }} className={adminPrimaryButton}>Manage enrollment</button>}><div className="space-y-2">{roster.studentIds.map((id) => store.users.find((user) => user.id === id)).filter(Boolean).map((student) => <div key={student.id} className="flex items-center gap-3 rounded-xl bg-stone-50 p-3"><span className="grid h-10 w-10 place-items-center rounded-full bg-school-red text-xs font-semibold text-white">{student.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</span><div><p className="text-sm font-semibold text-stone-800">{student.name}</p><p className="text-xs text-stone-500">{student.id} • {student.email}</p></div></div>)}{!roster.studentIds.length && <AdminEmptyState icon={UsersRound} title="No students enrolled" />}</div></AdminModal>}
       <ConfirmDialog open={Boolean(pendingSubjectSave)} title={pendingSubjectSave ? `Deactivate ${pendingSubjectSave.name}?` : ""} message="This subject will no longer be active for new class assignments. Existing class and academic records will be retained." confirmLabel="Deactivate subject" processingLabel="Saving..." variant="danger" onCancel={() => setPendingSubjectSave(null)} onConfirm={() => commitSubjectSave(pendingSubjectSave)} />
       <ConfirmDialog open={Boolean(pendingClassSave)} title={pendingClassSave ? `Save changes to ${pendingClassSave.draft.name}?` : ""} message={pendingClassSave ? `This will ${pendingClassSave.changes.join(", ")}. Existing academic records will be kept.` : ""} confirmLabel="Save class changes" processingLabel="Saving..." variant="warning" onCancel={() => setPendingClassSave(null)} onConfirm={() => commitClassSave(pendingClassSave.draft)} />

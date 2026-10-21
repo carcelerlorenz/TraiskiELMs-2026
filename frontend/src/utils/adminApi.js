@@ -276,6 +276,12 @@ export const adminRequests = {
   updateUser: (user) => API.put(`/users/${user.dbId}`, userPayload(user)),
   setUserStatus: (user, status) =>
     API.put(`/users/${user.dbId}`, { ...userPayload({ ...user, status }), profile: false }),
+  // preview: check every row without saving anything.
+  importUsers: (rows, preview) => API.post("/users/import", { rows, preview }),
+  enrollSection: (section, studentIds) =>
+    API.post("/classes/sections/enroll", { section, student_ids: studentIds.map(userIdFromKey) }),
+  removeFromSection: (section, studentIds) =>
+    API.post("/classes/sections/remove", { section, student_ids: studentIds.map(userIdFromKey) }),
   resetPassword: (user, password, forceChange) =>
     API.post(`/users/${user.dbId}/reset-password`, {
       new_password: password,

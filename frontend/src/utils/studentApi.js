@@ -1,5 +1,6 @@
 import API from "./api";
-import { formatSchoolDate } from "./dateTime";
+import { formatSchoolDate, getSchoolDateParts, parsePortalDate } from "./dateTime";
+import { eventKindLabels } from "./calendarEvents";
 import { enrolledSubjects as sampleSubjects } from "../data/courseData";
 
 // Student portal <-> backend. `buildStudentData` turns /student/overview into
@@ -25,6 +26,13 @@ const fullName = (first, last) => `${first ?? ""} ${last ?? ""}`.trim();
 function gradeFromSection(section) {
   const match = /\b(11|12)\b/.exec(section ?? "");
   return match ? `Grade ${match[1]}` : "Senior High School";
+}
+
+// "STEM 12-Aristotle" -> "Grade 12 STEM"
+export function gradeAndStrand(section) {
+  const grade = gradeFromSection(section);
+  const strand = /^([A-Za-z]+)\s*\d/.exec(section ?? "")?.[1];
+  return strand && grade !== "Senior High School" ? `${grade} ${strand.toUpperCase()}` : grade;
 }
 
 // What a student reads for an assignment's status. "Missing" (past the
@@ -248,6 +256,45 @@ export function buildStudentData(overview) {
     }
   }
 
+  // Everything on the student's calendar: their assignment deadlines and
+  // online quiz deadlines.
+  const subjectByClass = Object.fromEntries(enrolledSubjects.map((subject) => [subject.classId, subject]));
+  const atSchoolTime = (value) => new Date(value).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
+  const calendarEvents = [
+    ...(overview.lessons ?? [])
+      .filter((row) => row.kind === "quiz" && row.question_count > 0 && row.due_at)
+      .flatMap((row) => {
+        const module = (overview.modules ?? []).find((item) => item.module_id === row.module_id);
+        const subject = module && subjectByClass[module.class_id];
+        if (!subject) return [];
+        const parts = getSchoolDateParts(new Date(row.due_at));
+        return [{
+          id: `quiz-${row.lesson_id}`,
+          date: new Date(parts.year, parts.monthIndex, parts.day),
+          time: atSchoolTime(row.due_at),
+          title: row.title,
+          kind: "online_quiz",
+          type: (progressByLesson[row.lesson_id]?.attempts ?? 0) > 0 ? "Online quiz (done)" : eventKindLabels.online_quiz,
+          notes: `Answer it in ${module.title} before the deadline.`,
+          course: subject.name,
+          code: subject.code,
+        }];
+      }),
+    ...enrolledSubjects.flatMap((subject) =>
+      subject.assignments.map((assignment) => ({
+        id: `assignment-${subject.code}-${assignment.id}`,
+        date: parsePortalDate(assignment.due),
+        time: assignment.dueDate ? atSchoolTime(assignment.dueDate) : "",
+        title: assignment.title,
+        kind: "assignment",
+        type: assignment.status === "To submit" ? "Assignment due" : `Assignment (${assignment.status.toLowerCase()})`,
+        notes: "",
+        course: subject.name,
+        code: subject.code,
+      })),
+    ),
+  ].filter((event) => event.date && !Number.isNaN(event.date.getTime()));
+
   // Upcoming due dates that still need work, e.g. ["Oct 5", "Oct 9"].
   const deadlineDates = [
     ...new Set(
@@ -309,6 +356,7 @@ export function buildStudentData(overview) {
     courseAssignments,
     studentSubmissions,
     deadlineDates,
+    calendarEvents,
     schoolAnnouncements,
     findSubject,
     getCourseModules,

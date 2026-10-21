@@ -168,7 +168,7 @@ function Photo({ src, initials, label, highlight = false, large = false }) {
       <span className={`grid ${size} place-items-center overflow-hidden rounded-full border-2 ${highlight ? "border-school-gold" : "border-stone-200"} bg-stone-100 font-bold text-stone-500`}>
         {src ? <img src={src} alt={`${label} photo`} className="h-full w-full object-cover" /> : initials}
       </span>
-      <figcaption className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">{label}</figcaption>
+      <figcaption className="text-xs font-semibold uppercase tracking-wide text-stone-400">{label}</figcaption>
     </figure>
   );
 }

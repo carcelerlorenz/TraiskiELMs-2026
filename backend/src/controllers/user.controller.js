@@ -1,6 +1,7 @@
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
+import crypto from "crypto";
 import { logActivity } from "../utils/activityLog.js";
 
 // Teaches (or co-teaches) active class `c`; for the subqueries below.
@@ -227,6 +228,165 @@ export async function createUser(req, res) {
             success: false,
             message: "Failed to create user."
         });
+    }
+}
+
+
+// IMPORT ACCOUNTS (from the admin's Excel or CSV class list)
+// body: { rows: [{ line, first_name, last_name, role, section, email, username }], preview }
+// Every row is checked first: rows with a problem, and people who already
+// have an account, are skipped. With preview nothing is saved; otherwise the
+// ready rows are created together, each with its own temporary password
+// (changed at first sign-in), and students are enrolled in every active class
+// of their section. The passwords are returned once, for the admin's list.
+const importLimit = 1000;
+const schoolDomain = "srtvhs.edu.ph";
+const passwordLetters = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+
+const cleanText = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+// "Ma. Niña Dela Cruz" -> "maninadelacruz", for usernames.
+const usernamePart = (text) =>
+    cleanText(text).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const personKey = (role, first, last) => `${role}|${cleanText(first).toLowerCase()}|${cleanText(last).toLowerCase()}`;
+const temporaryPassword = () =>
+    Array.from({ length: 10 }, () => passwordLetters[crypto.randomInt(passwordLetters.length)]).join("");
+
+function roleFrom(value) {
+    const text = cleanText(value).toLowerCase();
+    if (!text || text.startsWith("stud")) return "student";
+    if (text.startsWith("teach") || text === "faculty") return "teacher";
+    return null;
+}
+
+async function checkImportRows(input) {
+    const [existing] = await pool.query("SELECT first_name, last_name, email, username, role FROM users");
+    const usedUsernames = new Set(existing.map((user) => user.username.toLowerCase()));
+    const usedEmails = new Set(existing.map((user) => user.email.toLowerCase()));
+    const people = new Map(existing.map((user) => [personKey(user.role, user.first_name, user.last_name), user]));
+    const [sectionRows] = await pool.query("SELECT DISTINCT name FROM classes WHERE status = 'active'");
+    const sections = new Map(sectionRows.map((row) => [row.name.trim().toLowerCase(), row.name]));
+    const inFile = new Set();
+
+    return input.map((raw, index) => {
+        const row = {
+            line: Number(raw.line) || index + 2,
+            first_name: cleanText(raw.first_name),
+            last_name: cleanText(raw.last_name),
+            role: roleFrom(raw.role),
+            section: cleanText(raw.section),
+            email: cleanText(raw.email).toLowerCase(),
+            username: cleanText(raw.username)
+        };
+        const fail = (message) => ({ ...row, status: "problem", message });
+        const skip = (message) => ({ ...row, status: "skipped", message });
+
+        if (!row.first_name || !row.last_name) return fail("First and last name are required.");
+        if (!row.role) return fail(`Role "${cleanText(raw.role)}" should be Student or Teacher.`);
+        const key = personKey(row.role, row.first_name, row.last_name);
+        if (inFile.has(key)) return skip("Listed more than once in this file.");
+        inFile.add(key);
+        const match = people.get(key);
+        if (match) return skip(`Already has an account (${match.username}).`);
+
+        if (row.username) {
+            if (usedUsernames.has(row.username.toLowerCase())) return fail(`The username ${row.username} is already used.`);
+        } else {
+            const base = `${usernamePart(row.first_name)}.${usernamePart(row.last_name)}`;
+            if (base.length < 3) return fail("Add a username: the name has no letters to make one from.");
+            row.username = base;
+            for (let n = 2; usedUsernames.has(row.username) || usedEmails.has(`${row.username}@${schoolDomain}`); n += 1) {
+                row.username = `${base}${n}`;
+            }
+        }
+        if (!row.email) row.email = `${row.username.toLowerCase()}@${schoolDomain}`;
+        else if (usedEmails.has(row.email)) return fail(`The email ${row.email} is already used.`);
+
+        const problem = accountProblem(row);
+        if (problem) return fail(problem);
+        usedUsernames.add(row.username.toLowerCase());
+        usedEmails.add(row.email);
+
+        // Students join their section's classes; a teacher's section is their advisory class.
+        if (row.role === "student" && row.section) {
+            const section = sections.get(row.section.toLowerCase());
+            if (!section) {
+                return { ...row, status: "ready", message: `No classes for ${row.section} yet, so the account is created without classes.`, section: "" };
+            }
+            row.section = section;
+        }
+        return { ...row, status: "ready", message: "" };
+    });
+}
+
+export async function importUsers(req, res) {
+    const input = Array.isArray(req.body.rows) ? req.body.rows : [];
+    if (!input.length) {
+        return res.status(400).json({ success: false, message: "The file has no accounts in it." });
+    }
+    if (input.length > importLimit) {
+        return res.status(400).json({ success: false, message: `Import at most ${importLimit} accounts at a time.` });
+    }
+
+    const connection = await pool.getConnection();
+    try {
+        const checked = await checkImportRows(input);
+        if (req.body.preview) {
+            return res.status(200).json({ success: true, data: checked });
+        }
+
+        const ready = checked.filter((row) => row.status === "ready");
+        if (!ready.length) {
+            return res.status(400).json({ success: false, message: "Nothing to import: every row is skipped or has a problem." });
+        }
+
+        for (const row of ready) row.password = temporaryPassword();
+        const hashes = await Promise.all(ready.map((row) => bcrypt.hash(row.password, 10)));
+        const [classRows] = await connection.query("SELECT class_id, name FROM classes WHERE status = 'active'");
+
+        await connection.beginTransaction();
+        for (const [index, row] of ready.entries()) {
+            const [result] = await connection.query(
+                `INSERT INTO users (first_name, last_name, email, username, password, role, status)
+                 VALUES (?, ?, ?, ?, ?, ?, 'active')`,
+                [row.first_name, row.last_name, row.email, row.username, hashes[index], row.role]
+            );
+            row.user_id = result.insertId;
+            await connection.query(
+                `INSERT INTO user_profiles (user_id, class_name, must_change_password, password_updated_at)
+                 VALUES (?, ?, 1, NOW())`,
+                [row.user_id, row.role === "teacher" ? row.section.slice(0, 100) || null : null]
+            );
+            const classIds = row.role === "student" && row.section
+                ? classRows.filter((item) => item.name === row.section).map((item) => item.class_id)
+                : [];
+            if (classIds.length) {
+                await connection.query(
+                    "INSERT IGNORE INTO class_enrollments (class_id, student_id) VALUES ?",
+                    [classIds.map((classId) => [classId, row.user_id])]
+                );
+            }
+        }
+        await connection.commit();
+
+        const students = ready.filter((row) => row.role === "student").length;
+        await logActivity(
+            req,
+            "Accounts imported",
+            `${ready.length} accounts (${students} students, ${ready.length - students} teachers)`,
+            "User"
+        );
+        res.status(201).json({
+            success: true,
+            message: `${ready.length} accounts created.`,
+            data: checked.map(({ user_id, ...row }) => (row.status === "ready" ? { ...row, created: Boolean(user_id) } : row))
+        });
+    } catch (error) {
+        await connection.rollback().catch(() => {});
+        if (dbErrorResponse(res, error)) return;
+        console.error("Import accounts error:", error);
+        res.status(500).json({ success: false, message: "The accounts could not be imported. Nothing was saved." });
+    } finally {
+        connection.release();
     }
 }
 

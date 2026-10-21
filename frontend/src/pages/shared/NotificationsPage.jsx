@@ -137,7 +137,7 @@ function NotificationsPage({
                         <b className="text-sm text-stone-900">
                           {notification.title}
                         </b>
-                        <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-bold text-stone-500">
+                        <span className="rounded-full bg-stone-100 px-2 py-0.5 text-xs font-bold text-stone-500">
                           {notification.category}
                         </span>
                       </span>

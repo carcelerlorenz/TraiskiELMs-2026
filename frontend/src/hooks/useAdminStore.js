@@ -82,6 +82,25 @@ export default function useAdminStore() {
           ["users"],
           "Could not reset the password.",
         ),
+      // Checks an imported list without saving: each row comes back ready,
+      // skipped or with a problem.
+      previewImport: (rows) =>
+        adminRequests.importUsers(rows, true).then(
+          (response) => response.data.data,
+          (error) => { throw new Error(apiErrorMessage(error, "Could not check the file."), { cause: error }); },
+        ),
+      // Creates the ready rows; the result includes each new temporary password.
+      importAccounts: async (rows) => {
+        let result = [];
+        await run(async () => {
+          result = (await adminRequests.importUsers(rows, false)).data.data;
+        }, ["users", "classes"], "Could not import the accounts. Nothing was saved.");
+        return result;
+      },
+      enrollSection: (section, studentIds) =>
+        run(() => adminRequests.enrollSection(section, studentIds), ["classes", "users", "content"], "Could not enroll the students."),
+      removeFromSection: (section, studentIds) =>
+        run(() => adminRequests.removeFromSection(section, studentIds), ["classes", "users", "content"], "Could not remove the students."),
       // Accounts show their classes and subjects, so these refresh "users" too.
       saveSubject: (subject) =>
         run(() => adminRequests.saveSubject(subject), ["subjects", "users"], "Could not save the subject."),

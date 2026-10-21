@@ -2,6 +2,7 @@ import express from "express";
 import {
     getUsers,
     createUser,
+    importUsers,
     getUserById,
     updateUser,
     resetPassword,
@@ -31,6 +32,14 @@ router.post(
     createUser
 );
 
+
+// IMPORT ACCOUNTS FROM A CLASS LIST
+router.post(
+    "/import",
+    authenticateToken,
+    requireRole("admin"),
+    importUsers
+);
 
 // GET USER BY ID
 router.get(

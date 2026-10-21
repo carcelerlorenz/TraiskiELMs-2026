@@ -114,3 +114,103 @@ export function saveBlob(blob, fileName) {
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+// Reading: the first sheet of an .xlsx file, or a .csv file, as an array of
+// rows of text. Enough for importing a class list; formulas give their saved
+// value and formatting is ignored.
+
+const readU16 = (view, at) => view.getUint16(at, true);
+const readU32 = (view, at) => view.getUint32(at, true);
+
+async function inflateRaw(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+// The files inside a ZIP, by name, as text.
+async function unzipText(buffer) {
+  const view = new DataView(buffer);
+  let end = buffer.byteLength - 22;
+  while (end >= 0 && readU32(view, end) !== 0x06054b50) end -= 1;
+  if (end < 0) throw new Error("This file is not a valid Excel file.");
+  const count = readU16(view, end + 10);
+  let at = readU32(view, end + 16);
+  const files = {};
+  const decoder = new TextDecoder();
+  for (let index = 0; index < count; index += 1) {
+    const method = readU16(view, at + 10);
+    const size = readU32(view, at + 20);
+    const nameLength = readU16(view, at + 28);
+    const skip = nameLength + readU16(view, at + 30) + readU16(view, at + 32);
+    const name = decoder.decode(new Uint8Array(buffer, at + 46, nameLength));
+    const local = readU32(view, at + 42);
+    const start = local + 30 + readU16(view, local + 26) + readU16(view, local + 28);
+    files[name] = async () => {
+      const data = new Uint8Array(buffer, start, size);
+      return decoder.decode(method === 8 ? await inflateRaw(data) : data);
+    };
+    at += 46 + skip;
+  }
+  return files;
+}
+
+const parseXml = (text) => new DOMParser().parseFromString(text, "application/xml");
+const tags = (node, name) => [...node.getElementsByTagNameNS("*", name)];
+const columnIndex = (reference) =>
+  [...reference.replace(/\d+/g, "")].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0) - 1;
+
+async function readXlsx(buffer) {
+  const files = await unzipText(buffer);
+  const shared = files["xl/sharedStrings.xml"]
+    ? tags(parseXml(await files["xl/sharedStrings.xml"]()), "si").map((item) => tags(item, "t").map((t) => t.textContent).join(""))
+    : [];
+  // The first sheet in the workbook, found through its relationship id.
+  let sheetPath = "xl/worksheets/sheet1.xml";
+  if (files["xl/workbook.xml"] && files["xl/_rels/workbook.xml.rels"]) {
+    const first = tags(parseXml(await files["xl/workbook.xml"]()), "sheet")[0];
+    const id = first?.getAttribute("r:id") ?? first?.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+    const target = tags(parseXml(await files["xl/_rels/workbook.xml.rels"]()), "Relationship")
+      .find((item) => item.getAttribute("Id") === id)?.getAttribute("Target");
+    if (target) sheetPath = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
+  }
+  if (!files[sheetPath]) throw new Error("The Excel file has no sheet to read.");
+  return tags(parseXml(await files[sheetPath]()), "row").map((row) => {
+    const cells = [];
+    for (const cell of tags(row, "c")) {
+      const type = cell.getAttribute("t");
+      const value = type === "inlineStr"
+        ? tags(cell, "t").map((t) => t.textContent).join("")
+        : tags(cell, "v")[0]?.textContent ?? "";
+      cells[columnIndex(cell.getAttribute("r") ?? columnName(cells.length))] = type === "s" ? shared[Number(value)] ?? "" : value;
+    }
+    return Array.from(cells, (value) => value ?? "");
+  });
+}
+
+function readCsv(text) {
+  const rows = [[]];
+  let field = "";
+  let quoted = false;
+  const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text; // Excel's byte-order mark
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (quoted) {
+      if (char === '"' && source[index + 1] === '"') { field += '"'; index += 1; }
+      else if (char === '"') quoted = false;
+      else field += char;
+    } else if (char === '"') quoted = true;
+    else if (char === ",") { rows.at(-1).push(field); field = ""; }
+    else if (char === "\n" || char === "\r") {
+      if (char === "\r" && source[index + 1] === "\n") index += 1;
+      rows.at(-1).push(field); field = ""; rows.push([]);
+    } else field += char;
+  }
+  rows.at(-1).push(field);
+  return rows;
+}
+
+export async function readSpreadsheet(file) {
+  if (/\.csv$/i.test(file.name)) return readCsv(await file.text());
+  if (/\.xlsx$/i.test(file.name)) return readXlsx(await file.arrayBuffer());
+  throw new Error("Choose an Excel (.xlsx) or CSV file. For an old .xls file, open it in Excel and save it as .xlsx first.");
+}
