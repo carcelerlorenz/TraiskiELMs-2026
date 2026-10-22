@@ -96,9 +96,9 @@ export default function DashboardSlides({ welcome }) {
         })}
       </div>
 
-      {/* Controls sit together under the text, so they never cover it. */}
-      <div className="absolute bottom-3.5 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/25 px-1.5 py-1 backdrop-blur-sm">
-        <button type="button" onClick={() => go(current - 1)} aria-label="Previous slide" className="mr-0.5 grid h-5 w-5 place-items-center rounded-full text-white/80 hover:text-white">
+      {/* Controls sit just under the banner, so they never cover a slide's text. */}
+      <div className="mx-auto mt-2 flex w-fit items-center gap-1.5 rounded-full border border-stone-200 bg-white px-1.5 py-1 shadow-sm">
+        <button type="button" onClick={() => go(current - 1)} aria-label="Previous slide" className="mr-0.5 grid h-5 w-5 place-items-center rounded-full text-stone-500 hover:text-school-red">
           <ChevronLeft className="h-3.5 w-3.5" />
         </button>
         {items.map((item, position) => (
@@ -108,12 +108,12 @@ export default function DashboardSlides({ welcome }) {
             onClick={() => go(position)}
             aria-label={`Show slide ${position + 1}: ${item.label}`}
             aria-current={position === current}
-            className={`relative h-1.5 overflow-hidden rounded-full transition-all ${position === current ? "w-8 bg-white/40" : "w-1.5 bg-white/60 hover:bg-white"}`}
+            className={`relative h-1.5 overflow-hidden rounded-full transition-all ${position === current ? "w-8 bg-stone-200" : "w-1.5 bg-stone-300 hover:bg-stone-500"}`}
           >
             {position === current && (
               <span
                 key={`${current}-${paused}`}
-                className="dashboard-slide-progress absolute inset-y-0 left-0 rounded-full bg-white"
+                className="dashboard-slide-progress absolute inset-y-0 left-0 rounded-full bg-school-red"
                 style={{ animationDuration: `${slideSeconds}s`, animationPlayState: paused ? "paused" : "running" }}
               />
             )}
@@ -123,11 +123,11 @@ export default function DashboardSlides({ welcome }) {
           type="button"
           onClick={() => setStopped((value) => !value)}
           aria-label={stopped ? "Play slides" : "Pause slides"}
-          className="ml-1 grid h-5 w-5 place-items-center rounded-full text-white/80 hover:text-white"
+          className="ml-1 grid h-5 w-5 place-items-center rounded-full text-stone-500 hover:text-school-red"
         >
           {stopped ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
         </button>
-        <button type="button" onClick={() => go(current + 1)} aria-label="Next slide" className="grid h-5 w-5 place-items-center rounded-full text-white/80 hover:text-white">
+        <button type="button" onClick={() => go(current + 1)} aria-label="Next slide" className="grid h-5 w-5 place-items-center rounded-full text-stone-500 hover:text-school-red">
           <ChevronRight className="h-3.5 w-3.5" />
         </button>
       </div>

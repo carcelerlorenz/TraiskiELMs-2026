@@ -12,6 +12,7 @@ const badgeStyles = {
   Resolved: "bg-emerald-50 text-emerald-700",
   Inactive: "bg-stone-100 text-stone-600",
   Hidden: "bg-amber-100 text-amber-800",
+  Locked: "bg-amber-100 text-amber-800",
   "In Progress": "bg-amber-100 text-amber-800",
   Open: "bg-red-50 text-school-red",
   Reported: "bg-red-50 text-school-red",

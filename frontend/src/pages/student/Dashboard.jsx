@@ -241,30 +241,6 @@ function Dashboard({
         }
       />
 
-      {/* Announcement */}
-      <section className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-white p-4 shadow-sm sm:p-6">
-        <div className="flex gap-4">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-school-gold text-xl text-white">
-            !
-          </div>
-
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-              Announcement
-            </p>
-
-            <h2 className="mt-1 font-semibold text-stone-900">
-              Welcome to the TraiSki Student Portal
-            </h2>
-
-            <p className="mt-1 text-sm leading-6 text-stone-600">
-              Check your subjects, modules, activities, and messages regularly to
-              stay updated with your training.
-            </p>
-          </div>
-        </div>
-      </section>
-
       {/* Statistics */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((stat) => (

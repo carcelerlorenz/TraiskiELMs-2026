@@ -5,6 +5,8 @@ import {
     importUsers,
     setUserPhoto,
     getUserAvatar,
+    unlockUser,
+    removeUserAuthenticator,
     getUserById,
     updateUser,
     resetPassword,
@@ -75,6 +77,22 @@ router.put(
     authenticateToken,
     requireRole("admin"),
     setUserPhoto
+);
+
+// UNLOCK AFTER WRONG PASSWORDS
+router.post(
+    "/:id/unlock",
+    authenticateToken,
+    requireRole("admin"),
+    unlockUser
+);
+
+// REMOVE A LOST AUTHENTICATOR APP
+router.post(
+    "/:id/authenticator/remove",
+    authenticateToken,
+    requireRole("admin"),
+    removeUserAuthenticator
 );
 
 // RESET PASSWORD

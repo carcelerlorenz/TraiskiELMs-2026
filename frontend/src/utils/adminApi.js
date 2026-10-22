@@ -92,6 +92,8 @@ export function toUser(row) {
     guardianName: row.guardian_name ?? "",
     guardianContact: row.guardian_contact ?? "",
     mustChangePassword: Boolean(row.must_change_password),
+    lockedUntil: row.locked_until ?? null,
+    authenticatorLinked: Boolean(row.totp_enabled_at),
     passwordUpdatedAt: formatTimestamp(row.password_updated_at),
     lastActive: row.last_login_at ? formatTimestamp(row.last_login_at) : "Not signed in yet",
   };
@@ -284,6 +286,8 @@ export const adminRequests = {
     API.post("/classes/sections/enroll", { section, student_ids: studentIds.map(userIdFromKey) }),
   removeFromSection: (section, studentIds) =>
     API.post("/classes/sections/remove", { section, student_ids: studentIds.map(userIdFromKey) }),
+  unlockUser: (user) => API.post(`/users/${user.dbId}/unlock`),
+  removeAuthenticator: (user) => API.post(`/users/${user.dbId}/authenticator/remove`),
   resetPassword: (user, password, forceChange) =>
     API.post(`/users/${user.dbId}/reset-password`, {
       new_password: password,

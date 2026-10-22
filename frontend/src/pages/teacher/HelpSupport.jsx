@@ -40,7 +40,7 @@ function TeacherHelpSupport({ onNavigate }) {
   const { actions } = useTeacherData();
   const [query, setQuery] = useState("");
   const [activeGuide, setActiveGuide] = useState(guides[0].id);
-  const [openFaq, setOpenFaq] = useState(0);
+  const [openFaq, setOpenFaq] = useState(null);
   const [attachment, setAttachment] = useState(null);
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState("");

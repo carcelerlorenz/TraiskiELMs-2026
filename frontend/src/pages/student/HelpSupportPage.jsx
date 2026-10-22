@@ -86,7 +86,7 @@ const helpGuides = [
 function HelpSupportPage({ onNavigate }) {
   const { actions } = useStudentData();
   const [search, setSearch] = useState("");
-  const [openFaq, setOpenFaq] = useState(0);
+  const [openFaq, setOpenFaq] = useState(null);
   const [form, setForm] = useState({
     category: "Technical issue",
     subject: "",
@@ -175,7 +175,7 @@ function HelpSupportPage({ onNavigate }) {
                 >
                   <button
                     type="button"
-                    onClick={() => setOpenFaq(openFaq === index ? -1 : index)}
+                    onClick={() => setOpenFaq(openFaq === index ? null : index)}
                     className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left font-bold text-stone-800 hover:bg-amber-50"
                   >
                     <span>{question}</span>

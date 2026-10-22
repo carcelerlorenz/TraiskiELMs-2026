@@ -1,5 +1,6 @@
 import pool from "../config/database.js";
 import { passwordProblem } from "../utils/passwordRules.js";
+import { logActivity } from "../utils/activityLog.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
 import crypto from "crypto";
@@ -364,6 +365,8 @@ export async function login(req, res) {
         if (!passwordMatch) {
             recordFailedLogin();
             const triesLeft = await req.recordLoginFailure?.(user.user_id);
+            // Shown to the admin in Reports & Logs (Security).
+            if (triesLeft === 0) await logActivity(req, "Account locked after 3 wrong passwords", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
             return res.status(401).json({
                 success: false,
                 message: wrongPasswordMessage(triesLeft)

@@ -3,6 +3,7 @@ import { ChevronRight, ClipboardList, Clock3, Search } from "lucide-react";
 import TeacherPageHeader from "../../components/TeacherPageHeader";
 import { EmptyState } from "../../components/UIFeedback";
 import { useTeacherData } from "../../contexts/teacherData";
+import { takeAssignmentsView } from "../../utils/teacherNav";
 
 // Which assignments the list shows.
 const views = [
@@ -14,7 +15,10 @@ const views = [
 function TeacherAssignments({ onOpenClass }) {
   const { teacherSubjects, getClassAssignments } = useTeacherData();
   const [subjectFilter, setSubjectFilter] = useState("All");
-  const [view, setView] = useState("all");
+  const [view, setView] = useState(() => {
+    const start = takeAssignmentsView();
+    return views.some(([key]) => key === start) ? start : "all";
+  });
   const [query, setQuery] = useState("");
   const assignments = useMemo(() => teacherSubjects.flatMap((subject) => subject.sections.flatMap((section) => (
     getClassAssignments(subject, section).map((assignment) => ({ ...assignment, subject, section }))

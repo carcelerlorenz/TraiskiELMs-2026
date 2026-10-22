@@ -25,6 +25,7 @@ import {
 } from "../../utils/dateTime";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import DashboardSlides from "../../components/DashboardSlides";
+import { openAssignmentsOn } from "../../utils/teacherNav";
 
 const statusStyle = {
   Ungraded: "bg-red-50 text-school-red",
@@ -231,9 +232,10 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
     setScheduleOpen(false);
     if (label === "Active Classes") onNavigate("Classes");
     if (label === "Total Students") onNavigate("Students");
+    // Straight to the work waiting for a grade.
     if (label === "To Grade") {
-      setTodoGroup("grade");
-      todoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      openAssignmentsOn("to-grade");
+      onNavigate("Assignments");
     }
     if (label === "Submission Rate") focusSubmissions();
   };

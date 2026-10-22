@@ -1,6 +1,6 @@
 import pool from "../config/database.js";
 import { passwordProblem, temporaryPassword } from "../utils/passwordRules.js";
-import { clearLoginLock } from "../middleware/rateLimit.js";
+import { clearLoginLock, loginMaxTries } from "../middleware/rateLimit.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
 import { logActivity } from "../utils/activityLog.js";
@@ -42,7 +42,10 @@ const userSelect = `
         p.guardian_contact,
         COALESCE(p.must_change_password, 0) AS must_change_password,
         p.password_updated_at,
-        p.last_login_at
+        p.last_login_at,
+        p.totp_enabled_at,
+        (SELECT f.reset_at FROM login_failures f
+         WHERE f.bucket = CONCAT('login-user:', u.user_id) AND f.failures >= ${loginMaxTries} AND f.reset_at > NOW()) AS locked_until
     FROM users u
     LEFT JOIN user_profiles p ON p.user_id = u.user_id`;
 
@@ -454,6 +457,42 @@ export async function importUsers(req, res) {
         res.status(500).json({ success: false, message: "The accounts could not be imported. Nothing was saved." });
     } finally {
         connection.release();
+    }
+}
+
+
+// UNLOCK (admin): an account locked by 3 wrong passwords can sign in again at
+// once, with the same password (e.g. the person remembered it).
+export async function unlockUser(req, res) {
+    try {
+        const [[user]] = await pool.query("SELECT user_id, username, email, first_name, last_name FROM users WHERE user_id = ?", [req.params.id]);
+        if (!user) return res.status(404).json({ success: false, message: "User not found." });
+        await clearLoginLock(user);
+        await logActivity(req, "Account unlocked", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+        res.json({ success: true, message: "Account unlocked." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Unlock user error:", error);
+        res.status(500).json({ success: false, message: "Failed to unlock the account." });
+    }
+}
+
+// REMOVE AUTHENTICATOR (admin): for a lost or replaced phone; the person can
+// link the new phone from their profile.
+export async function removeUserAuthenticator(req, res) {
+    try {
+        const [[user]] = await pool.query("SELECT user_id, username, first_name, last_name FROM users WHERE user_id = ?", [req.params.id]);
+        if (!user) return res.status(404).json({ success: false, message: "User not found." });
+        await pool.query(
+            "UPDATE user_profiles SET totp_secret = NULL, totp_pending_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL WHERE user_id = ?",
+            [user.user_id]
+        );
+        await logActivity(req, "Authenticator app removed by admin", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+        res.json({ success: true, message: "Authenticator app removed." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Remove user authenticator error:", error);
+        res.status(500).json({ success: false, message: "Failed to remove the authenticator app." });
     }
 }
 
