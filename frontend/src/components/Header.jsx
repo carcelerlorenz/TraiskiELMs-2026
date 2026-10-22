@@ -9,7 +9,6 @@ import {
   LogOut,
   Moon,
   Sun,
-  Type,
   UserRound,
   X,
 } from "lucide-react";
@@ -17,7 +16,6 @@ import useCurrentTime from "../hooks/useCurrentTime";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import { formatRelativeTime } from "../utils/dateTime";
 import { savedUserName } from "../utils/savedUser";
-import { applyTextSize, savedTextSize, textSizes } from "../utils/textSize";
 
 function Header({
   onMenuClick,
@@ -55,7 +53,6 @@ function Header({
   const currentTime = useCurrentTime();
   const [isScrolled, setIsScrolled] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [textSize, setTextSize] = useState(savedTextSize);
   const [changingPassword, setChangingPassword] = useState(false);
   const [toast, setToast] = useState("");
   useEffect(() => {
@@ -407,30 +404,6 @@ function Header({
                     />
                   </span>
                 </button>
-                <div className="flex items-center gap-3 rounded-xl px-3 py-3">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-stone-100 text-school-red">
-                    <Type className="h-5 w-5" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-stone-800">Text size</span>
-                    <span className="mt-1.5 flex gap-1" role="group" aria-label="Text size">
-                      {textSizes.map(([key, label]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          aria-pressed={textSize === key}
-                          onClick={() => {
-                            applyTextSize(key);
-                            setTextSize(key);
-                          }}
-                          className={`flex-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition ${textSize === key ? "bg-school-red text-white" : "bg-stone-100 text-stone-600 hover:bg-amber-50"}`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </span>
-                  </span>
-                </div>
                 {/* Admins only; students and teachers ask the admin for a reset. */}
                 {isAdmin && <button
                   type="button"

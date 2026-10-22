@@ -12,8 +12,9 @@ export function normalizePhone(value) {
     return /^09\d{9}$/.test(local) ? local : null;
 }
 
-// "0912•••7452": enough to recognise the number without showing all of it.
-export const phoneHint = (phone) => `${phone.slice(0, 4)}•••${phone.slice(-4)}`;
+// "09•• ••• ••52": only the last two digits, enough for the person to know
+// which of their numbers it is without showing it to someone looking on.
+export const phoneHint = (phone) => `${phone.slice(0, 2)}•• ••• ••${phone.slice(-2)}`;
 
 export async function sendSms(phone, message) {
     if (smsDemoMode) {

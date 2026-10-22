@@ -8,7 +8,6 @@ import {
   Circle,
   Info,
   MoreVertical,
-  Paperclip,
   Plus,
   Search,
   Send,
@@ -23,6 +22,7 @@ import useVisibleInterval from "../../hooks/useVisibleInterval";
 import { formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
 import { apiErrorMessage, messageRequests } from "../../utils/sharedApi";
+import UserAvatar from "../../components/UserAvatar";
 
 const refreshMs = 10_000;
 const contactsMaxAgeMs = 5 * 60_000;
@@ -35,8 +35,6 @@ const presenceClasses = {
   hidden: "hidden",
 };
 
-const initialsOf = (name = "") =>
-  name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
 
 function presenceFor(lastSeenAt) {
   if (!lastSeenAt) return "offline";
@@ -70,7 +68,7 @@ function toConversation(row, contactsById) {
     role: isGroup
       ? `${row.member_count} members`
       : contactsById.get(row.other_user_id)?.detail ?? (row.other_role === "teacher" ? "Teacher" : "Student"),
-    initials: isGroup ? initialsOf(name) : initialsOf(name),
+    userId: isGroup ? null : row.other_user_id,
     status: isGroup ? "offline" : row.presence_hidden ? "hidden" : presenceFor(row.other_last_seen_at),
     unread: Number(row.unread),
     preview,
@@ -468,7 +466,7 @@ function MessagesPage({ role = "student", onActivity }) {
             <div className="mt-3 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
               {visibleContacts.map((contact) => (
                 <button key={contact.user_id} type="button" onClick={() => startChat(contact)} className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-amber-50">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">{initialsOf(contact.name)}</span>
+                  <UserAvatar userId={contact.user_id} name={contact.name} className="h-10 w-10 bg-school-red text-xs font-black text-white" />
                   <span className="min-w-0">
                     <b className="block truncate text-sm text-stone-900">{contact.name}</b>
                     <span className="block truncate text-xs text-stone-500">{contact.detail}</span>
@@ -611,12 +609,11 @@ function MessagesPage({ role = "student", onActivity }) {
                 className={`flex w-full gap-3 px-4 py-3.5 text-left transition ${selectedId === conversation.id ? "bg-red-50" : "hover:bg-amber-50/60"}`}
                 title="Right-click for conversation options"
               >
-                <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-                  {conversation.initials}
+                <UserAvatar userId={conversation.userId} name={conversation.name} className="h-11 w-11 bg-school-red text-xs font-black text-white">
                   <span
                     className={`absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full border-2 border-white ${presenceClasses[conversation.status]}`}
                   />
-                </span>
+                </UserAvatar>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2">
                     <span className="flex min-w-0 items-center gap-1">
@@ -672,12 +669,11 @@ function MessagesPage({ role = "student", onActivity }) {
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
-            <span className="relative grid h-10 w-10 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-              {selectedConversation.initials}
+            <UserAvatar userId={selectedConversation.userId} name={selectedConversation.name} className="h-10 w-10 bg-school-red text-xs font-black text-white">
               <span
                 className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ${presenceClasses[selectedConversation.status]}`}
               />
-            </span>
+            </UserAvatar>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <h2 className="truncate font-black text-stone-900">
@@ -824,13 +820,6 @@ function MessagesPage({ role = "student", onActivity }) {
 
           <div className="border-t border-stone-100 bg-white p-2.5 sm:p-4">
             <div className="flex items-end gap-2 rounded-2xl border border-stone-200 p-2 focus-within:border-school-red/50">
-              <button
-                type="button"
-                aria-label="Attach a file"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-stone-500 hover:bg-amber-50 hover:text-school-red"
-              >
-                <Paperclip className="h-5 w-5" />
-              </button>
               <textarea
                 aria-label="Message"
                 value={draft}
@@ -879,10 +868,9 @@ function MessagesPage({ role = "student", onActivity }) {
                 onClick={() => openConversation(person.id)}
                 className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white"
               >
-                <span className="relative grid h-9 w-9 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-                  {person.initials}
+                <UserAvatar userId={person.userId} name={person.name} className="h-9 w-9 bg-school-red text-xs font-black text-white">
                   <Circle className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 fill-emerald-500 text-white" />
-                </span>
+                </UserAvatar>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-bold text-stone-800">
                     {person.name}

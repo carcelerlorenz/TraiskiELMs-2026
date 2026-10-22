@@ -5,12 +5,10 @@ import {
   ChevronRight,
   CircleCheck,
   ClipboardList,
-  Lightbulb,
   Search,
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
 import { gradeAndStrand } from "../../utils/studentApi";
-import JoinClassButton from "../../components/JoinClassButton";
 import { savedUserFirstName } from "../../utils/savedUser";
 import {
   BookOpenIcon,
@@ -29,6 +27,7 @@ import {
   getSchoolDateParts,
   shiftMonth,
 } from "../../utils/dateTime";
+import DashboardSlides from "../../components/DashboardSlides";
 
 // Unsubmitted work (before or after its deadline), per subject, soonest due
 // first: [{ subject, count, next }], where `next` is the most urgent one.
@@ -93,7 +92,6 @@ function Dashboard({
       return { ...group, subjects, total: subjects.reduce((sum, item) => sum + item.count, 0) };
     })
     .filter((group) => group.total > 0);
-  const needsPhoto = !identity.avatar && !identity.pendingAvatar;
   const [openTaskGroup, setOpenTaskGroup] = useState(null);
   // To-do arranged by subject (counts) or by deadline date.
   const [todoView, setTodoView] = useRememberedState("dashboard.todoView", "subject");
@@ -193,51 +191,55 @@ function Dashboard({
 
   return (
     <div className="student-dashboard space-y-5">
-      {/* Welcome */}
-      <section className="student-welcome-banner relative overflow-hidden rounded-2xl bg-school-red shadow-lg">
-        <div className="student-welcome-decoration absolute -right-12 -top-16 h-48 w-48 rounded-full bg-school-gold/20" />
-        <div className="student-welcome-decoration absolute -bottom-24 right-24 h-40 w-40 rounded-full bg-white/5" />
+      {/* Welcome, then the school's events and news (Dashboard Slides) */}
+      <DashboardSlides
+        welcome={
+          <section className="student-welcome-banner relative overflow-hidden rounded-2xl bg-school-red shadow-lg">
+            <div className="student-welcome-decoration absolute -right-12 -top-16 h-48 w-48 rounded-full bg-school-gold/20" />
+            <div className="student-welcome-decoration absolute -bottom-24 right-24 h-40 w-40 rounded-full bg-white/5" />
 
-        <div className="student-welcome-content relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
-          <div>
-            <div className="student-welcome-label mb-3 inline-flex items-center rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-amber-100">
-              STUDENT PORTAL
+            <div className="student-welcome-content relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
+              <div>
+                <div className="student-welcome-label mb-3 inline-flex items-center rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-amber-100">
+                  STUDENT PORTAL
+                </div>
+
+                <h1 className="student-welcome-title text-2xl font-bold text-white sm:text-4xl">
+                  {getGreeting(currentTime)}, {identity.firstName || savedUserFirstName() || "there"}! 👋
+                </h1>
+
+                <p className="student-welcome-copy mt-2 max-w-xl text-sm leading-6 text-red-100">
+                  Welcome back to SRTVHS. Keep learning, complete your tasks, and
+                  continue building your skills.
+                </p>
+              </div>
+
+              <div className="student-welcome-date shrink-0 rounded-xl border border-white/20 bg-white/10 px-5 py-4 backdrop-blur-sm">
+                <p className="text-xs font-semibold uppercase tracking-wider text-amber-100">
+                  Today
+                </p>
+                <p className="mt-1 text-lg font-bold text-white">
+                  {formatSchoolDate(currentTime, {
+                    weekday: "long",
+                    month: "short",
+                    day: "numeric",
+                  })}
+                </p>
+                <p className="mt-1 text-xs text-red-100">
+                  {formatSchoolDate(currentTime, {
+                    hour: "numeric",
+                    minute: "2-digit",
+                    second: "2-digit",
+                  })}{" "}
+                  • {academicContext.semester} • {identity.section}
+                </p>
+              </div>
             </div>
 
-            <h1 className="student-welcome-title text-2xl font-bold text-white sm:text-4xl">
-              {getGreeting(currentTime)}, {identity.firstName || savedUserFirstName() || "there"}! 👋
-            </h1>
-
-            <p className="student-welcome-copy mt-2 max-w-xl text-sm leading-6 text-red-100">
-              Welcome back to SRTVHS. Keep learning, complete your tasks, and
-              continue building your skills.
-            </p>
-          </div>
-
-          <div className="student-welcome-date shrink-0 rounded-xl border border-white/20 bg-white/10 px-5 py-4 backdrop-blur-sm">
-            <p className="text-xs font-semibold uppercase tracking-wider text-amber-100">
-              Today
-            </p>
-            <p className="mt-1 text-lg font-bold text-white">
-              {formatSchoolDate(currentTime, {
-                weekday: "long",
-                month: "short",
-                day: "numeric",
-              })}
-            </p>
-            <p className="mt-1 text-xs text-red-100">
-              {formatSchoolDate(currentTime, {
-                hour: "numeric",
-                minute: "2-digit",
-                second: "2-digit",
-              })}{" "}
-              • {academicContext.semester} • {identity.section}
-            </p>
-          </div>
-        </div>
-
-        <div className="h-1.5 bg-school-gold" />
-      </section>
+            <div className="h-1.5 bg-school-gold" />
+          </section>
+        }
+      />
 
       {/* Announcement */}
       <section className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-white p-4 shadow-sm sm:p-6">
@@ -483,8 +485,6 @@ function Dashboard({
                   </div>
                 </div>
               </button>
-              {/* Beside the card's button, not inside it: a link cannot sit in a button. */}
-              <JoinClassButton compact link={subject.meetingLink} className="absolute right-3 top-3 bg-white text-school-red shadow-md hover:bg-amber-50" />
               </div>
             ))}
           </div>
@@ -596,16 +596,6 @@ function Dashboard({
               <TodoSwitch value={todoView} onChange={setTodoView} />
             </div>
             <div className="divide-y divide-stone-100">
-              {needsPhoto && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate("Profile")}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-school-red transition-colors duration-200 hover:bg-amber-100"
-                >
-                  <Lightbulb className="h-4 w-4 shrink-0" />
-                  Add a profile photo
-                </button>
-              )}
 
               {taskGroups.map(({ key, label, icon: Icon, color, subjects, total }) => {
                 const isOpen = openTaskGroup === key;
@@ -650,7 +640,7 @@ function Dashboard({
                 );
               })}
 
-              {!needsPhoto && !taskGroups.length && (
+              {!taskGroups.length && (
                 <p className="flex items-center gap-3 px-4 py-4 text-sm text-stone-500">
                   <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600" />
                   You're all caught up. Nothing to do right now.

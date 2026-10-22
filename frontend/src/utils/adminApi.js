@@ -1,5 +1,7 @@
 import API from "./api";
 import { formatSchoolDate } from "./dateTime";
+import { localMobile, toMobile } from "./phone";
+import { schoolDomain } from "./accountHelpers";
 
 // Admin portal <-> backend. Database rows come back in snake_case; the admin
 // pages render the camelCase shapes below, so all mapping lives here.
@@ -79,6 +81,8 @@ export function toUser(row) {
     id: userKey(row.user_id),
     dbId: row.user_id,
     name: `${row.first_name} ${row.last_name}`.trim(),
+    firstName: row.first_name ?? "",
+    lastName: row.last_name ?? "",
     email: row.email ?? "",
     username: row.username ?? "",
     role,
@@ -94,18 +98,23 @@ export function toUser(row) {
 }
 
 function userPayload(user) {
+  // The account form edits first and last name and the part of the school
+  // email before the @; older callers pass the full name and email.
+  const names = user.firstName !== undefined
+    ? { first_name: user.firstName.trim(), last_name: user.lastName.trim() }
+    : splitName(user.name);
   return {
-    ...splitName(user.name),
-    email: user.email.trim(),
+    ...names,
+    email: user.emailName !== undefined ? `${user.emailName.trim()}@${schoolDomain}` : user.email.trim(),
     username: user.username.trim(),
     role: user.role.toLowerCase(),
     status: user.status.toLowerCase(),
     class_name: user.role === "Teacher" ? user.advisory?.trim() ?? "" : "",
     lrn: user.role === "Student" ? (user.lrn ?? "").replace(/\s+/g, "") : "",
-    contact_number: user.contactNumber,
+    contact_number: toMobile(localMobile(user.contactNumber)),
     address: user.address,
     guardian_name: user.guardianName,
-    guardian_contact: user.guardianContact,
+    guardian_contact: toMobile(localMobile(user.guardianContact)),
   };
 }
 
@@ -128,7 +137,6 @@ export function toClass(row) {
     teacherId: userKey(row.teacher_id),
     coTeachers: row.co_teacher_names ?? "",
     schedule: row.schedule ?? "",
-    meetingLink: row.meeting_link ?? "",
     studentIds: (row.student_ids ?? []).map(userKey),
     status: capitalize(row.status ?? "active"),
   };
@@ -248,21 +256,6 @@ export function toLog(row) {
 const rows = (response) => response.data?.data ?? [];
 
 // Loaders, one per admin resource.
-export function toPhotoRequest(row) {
-  const name = `${row.first_name} ${row.last_name}`.trim();
-  return {
-    id: row.user_id,
-    userId: row.user_id,
-    name,
-    initials: name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase(),
-    username: row.username,
-    role: row.role === "teacher" ? "Teacher" : "Student",
-    currentAvatar: row.avatar ?? "",
-    pendingAvatar: row.pending_avatar,
-    submittedAt: row.pending_avatar_at,
-  };
-}
-
 export const adminLoaders = {
   users: () => API.get("/users").then((r) => rows(r).filter((row) => row.role !== "admin").map(toUser)),
   subjects: () => API.get("/subjects").then((r) => rows(r).map(toSubject)),
@@ -273,17 +266,13 @@ export const adminLoaders = {
   peerPosts: () => API.get("/admin/discussions").then((r) => rows(r).map(toPeerPost)),
   blockedWords: () => API.get("/admin/blocked-words").then((r) => rows(r).map(toBlockedWord)),
   logs: () => API.get("/admin/logs").then((r) => rows(r).map(toLog)),
-  photoRequests: () => API.get("/admin/photo-requests").then((r) => rows(r).map(toPhotoRequest)),
 };
 
 // Writes. Each returns the axios promise; the store reloads what changed.
 export const adminRequests = {
-  reviewPhoto: (request, decision, reason) =>
-    API.post(`/admin/photo-requests/${request.userId}`, {
-      decision,
-      reason,
-      submitted_at: request.submittedAt,
-    }),
+  // One account with its ID photo (the list leaves photos out to stay small).
+  getUser: (userId) => API.get(`/users/${userId}`).then((response) => response.data.data),
+  setUserPhoto: (userId, photo) => API.put(`/users/${userId}/photo`, { photo }),
   // New accounts start with a temporary password the person changes at first sign-in.
   createUser: (user) => API.post("/users", { ...userPayload(user), password: user.password, must_change_password: true }),
   updateUser: (user) => API.put(`/users/${user.dbId}`, userPayload(user)),
@@ -322,7 +311,6 @@ export const adminRequests = {
       subject_id: Number(classRecord.subjectId),
       teacher_id: userIdFromKey(classRecord.teacherId),
       schedule: classRecord.schedule,
-      meeting_link: classRecord.meetingLink ?? "",
       status: classRecord.status.toLowerCase(),
       student_ids: classRecord.studentIds.map(userIdFromKey),
     };

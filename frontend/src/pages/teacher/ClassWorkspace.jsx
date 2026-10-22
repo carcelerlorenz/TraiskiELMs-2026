@@ -33,7 +33,6 @@ import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHand
 import { lessonIcons } from "../student/lessonIcons";
 import TeacherLessonView from "./TeacherLessonView";
 import PrintAttendanceButton from "./AttendanceSheet";
-import MeetingLinkCard from "./MeetingLinkCard";
 import {
   AdminModal,
   adminFieldClass,
@@ -44,6 +43,7 @@ import useCurrentTime from "../../hooks/useCurrentTime";
 import { formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
+import UserAvatar from "../../components/UserAvatar";
 
 const tabs = [
   "Overview",
@@ -69,7 +69,6 @@ const statusStyles = {
   Graded: "bg-emerald-50 text-stone-800",
   Missing: "bg-red-50 text-school-red",
   "Not submitted": "bg-stone-100 text-stone-600",
-  Excused: "bg-stone-100 text-stone-500",
 };
 
 function ClassWorkspace({
@@ -90,6 +89,8 @@ function ClassWorkspace({
     useState(initialAssignmentId);
   const [selectedSubmissionId, setSelectedSubmissionId] = useState(null);
   const [submissionFilter, setSubmissionFilter] = useState(null);
+  // Grading opened from the Students or Grades tab goes back there.
+  const [reviewFrom, setReviewFrom] = useState(null);
 
   const selectedAssignment = assignments.find(
     (assignment) => assignment.id === selectedAssignmentId,
@@ -101,6 +102,16 @@ function ClassWorkspace({
   const changeTab = (tab) => {
     setActiveTab(tab);
     setSelectedSubmissionId(null);
+    setReviewFrom(null);
+  };
+
+  // One student's work on one assignment, ready to grade.
+  const openSubmission = (assignmentId, studentId, from) => {
+    setSelectedAssignmentId(assignmentId);
+    setSelectedSubmissionId(studentId);
+    setSubmissionFilter(null);
+    setReviewFrom(from);
+    setActiveTab("Assignments");
   };
 
   const saveGrade = ({ score, feedback }) =>
@@ -110,6 +121,7 @@ function ClassWorkspace({
     setSelectedAssignmentId(assignmentId);
     setSelectedSubmissionId(null);
     setSubmissionFilter(null);
+    setReviewFrom(null);
     setActiveTab("Assignments");
   };
 
@@ -136,6 +148,7 @@ function ClassWorkspace({
         assignments={assignments}
         subject={subject}
         section={section}
+        onOpenSubmission={(assignmentId, studentId) => openSubmission(assignmentId, studentId, "Students")}
       />
     );
   } else if (activeTab === "Assignments") {
@@ -147,7 +160,15 @@ function ClassWorkspace({
           submission={selectedSubmission}
           subject={subject}
           section={section}
-          onBack={() => setSelectedSubmissionId(null)}
+          backLabel={reviewFrom ? `Back to ${reviewFrom}` : "Back to Submission List"}
+          onBack={() => {
+            setSelectedSubmissionId(null);
+            if (reviewFrom) {
+              setSelectedAssignmentId(null);
+              setActiveTab(reviewFrom);
+              setReviewFrom(null);
+            }
+          }}
           onSave={saveGrade}
         />
       );
@@ -189,6 +210,8 @@ function ClassWorkspace({
         assignments={assignments}
         subject={subject}
         section={section}
+        onOpenAssignment={openAssignment}
+        onOpenSubmission={(assignmentId, studentId) => openSubmission(assignmentId, studentId, "Grades")}
       />
     );
   } else if (activeTab === "Modules") {
@@ -339,7 +362,6 @@ function OverviewPanel({
         title="Class Overview"
         description="A quick view of your class activity and learning materials."
       />
-      <MeetingLinkCard key={section.id} section={section} />
       <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
         {overviewCards.map(([value, label, Icon, tab, background]) => (
           <button
@@ -451,50 +473,48 @@ function OverviewPanel({
   );
 }
 
-function StudentsPanel({ assignments, subject, section }) {
+// Each student's standing in this class. "Missing" lists the assignments
+// past the deadline with nothing handed in. Open a student to see every assignment and
+// grade any of them.
+function StudentsPanel({ assignments, subject, section, onOpenSubmission }) {
   const { getClassRoster } = useTeacherData();
   const [searchQuery, setSearchQuery] = useState("");
+  const [openId, setOpenId] = useState(null);
   // From the class roster, so a class without assignments still lists its students.
   const students = getClassRoster(section).map(({ user_id: id, name, lrn }) => {
-    const student = { id, name, lrn };
-    const records = assignments.map((assignment) =>
-      assignment.submissions.find((submission) => submission.id === student.id),
-    );
-    const grades = records
-      .map((record) => record?.grade)
-      .filter((grade) => grade !== null && grade !== undefined);
+    // Only assignments given to this student (late joiners skip earlier ones).
+    const work = assignments
+      .map((assignment) => ({
+        assignment,
+        record: assignment.submissions.find((submission) => submission.id === id),
+      }))
+      .filter((item) => item.record);
+    const graded = work.filter((item) => item.record.grade !== null && item.record.grade !== undefined);
     // Percent of points earned on graded work, like the Gradebook (raw points
     // cannot be averaged when activities have different totals).
-    const possible = assignments.reduce(
-      (total, assignment, index) => total + (records[index]?.grade == null ? 0 : assignment.maxPoints),
-      0,
-    );
-    const missing = records.filter(
-      (record) => record?.status === "Missing",
-    ).length;
-    const average = possible
-      ? Math.round((grades.reduce((total, grade) => total + grade, 0) / possible) * 100)
-      : null;
+    const earned = graded.reduce((total, item) => total + item.record.grade, 0);
+    const possible = graded.reduce((total, item) => total + item.assignment.maxPoints, 0);
     return {
-      id: student.id,
-      name: student.name,
-      lrn: student.lrn,
-      graded: grades.length,
-      missing,
-      average,
+      id,
+      name,
+      lrn,
+      work,
+      missing: work.filter((item) => item.record.status === "Missing"),
+      average: possible ? Math.round((earned / possible) * 100) : null,
     };
   });
   const visibleStudents = students.filter(
     (student) =>
       `${student.name} ${student.lrn}`.toLowerCase().includes(searchQuery.trim().toLowerCase()),
   );
+  const columns = "grid-cols-[minmax(0,1fr)_110px_100px_24px]";
 
   return (
     <div>
       <WorkspaceHeading
         eyebrow={`${subject.name} / ${section.name}`}
         title="Students"
-        description="Search the class roster and review each learner's coursework standing."
+        description="Click a student to see each assignment and grade it."
       />
       <div className="flex flex-col gap-3 border-b border-stone-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 sm:max-w-md">
@@ -509,43 +529,85 @@ function StudentsPanel({ assignments, subject, section }) {
         </label>
         <PrintAttendanceButton subject={subject} section={section} />
       </div>
+      <dl className="grid gap-x-6 gap-y-1 border-b border-stone-100 bg-stone-50/60 px-5 py-3 text-xs text-stone-600 sm:grid-cols-2">
+        <div><dt className="inline font-bold text-school-red">Missing:</dt> <dd className="inline">deadline passed and nothing handed in</dd></div>
+        <div><dt className="inline font-bold text-stone-800">Average:</dt> <dd className="inline">percent of points earned on graded work</dd></div>
+      </dl>
 
       <div className="overflow-x-auto">
-        <div className="min-w-[680px]">
-          <div className="grid grid-cols-[minmax(0,1fr)_140px_130px_130px] bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400">
+        <div className="min-w-[560px]">
+          <div className={`grid ${columns} bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400`}>
             <span>Student</span>
-            <span>Graded</span>
             <span>Missing</span>
             <span>Average</span>
+            <span />
           </div>
           <div className="divide-y divide-stone-100">
-            {visibleStudents.map((student) => (
-              <div
-                key={student.id}
-                className="grid grid-cols-[minmax(0,1fr)_140px_130px_130px] items-center px-5 py-3.5 hover:bg-amber-50"
-              >
-                <span className="flex items-center gap-3">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-                    {getInitials(student.name)}
-                  </span>
-                  <span className="min-w-0">
-                    <b className="block text-sm text-stone-800">{student.name}</b>
-                    {student.lrn && <span className="block text-xs text-stone-500">LRN {student.lrn}</span>}
-                  </span>
-                </span>
-                <span className="text-sm font-bold text-stone-600">
-                  {student.graded}/{assignments.length}
-                </span>
-                <span
-                  className={`text-sm font-bold ${student.missing ? "text-school-red" : "text-stone-500"}`}
-                >
-                  {student.missing}
-                </span>
-                <span className="text-sm font-bold text-stone-800">
-                  {student.average === null ? "-" : `${student.average}%`}
-                </span>
-              </div>
-            ))}
+            {visibleStudents.map((student) => {
+              const open = openId === student.id;
+              return (
+                <div key={student.id}>
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpenId(open ? null : student.id)}
+                    className={`group grid w-full ${columns} items-center px-5 py-3.5 text-left hover:bg-amber-50 ${open ? "bg-amber-50/60" : ""}`}
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <UserAvatar userId={student.id} name={student.name} className="h-10 w-10 bg-school-red text-xs font-black text-white" />
+                      <span className="min-w-0">
+                        <b className="block text-sm text-stone-800">{student.name}</b>
+                        {student.missing.length > 0 ? (
+                          <span className="block truncate text-xs font-semibold text-school-red">
+                            Missing: {student.missing.map((item) => item.assignment.title).join(", ")}
+                          </span>
+                        ) : (
+                          student.lrn && <span className="block text-xs text-stone-500">LRN {student.lrn}</span>
+                        )}
+                      </span>
+                    </span>
+                    <span className={`text-sm font-bold ${student.missing.length ? "text-school-red" : "text-stone-500"}`}>
+                      {student.missing.length}
+                    </span>
+                    <span className="text-sm font-bold text-stone-800">
+                      {student.average === null ? "-" : `${student.average}%`}
+                    </span>
+                    <ChevronDown className={`h-4 w-4 text-stone-400 transition group-hover:text-school-red ${open ? "rotate-180" : ""}`} />
+                  </button>
+                  {open && (
+                    <div className="border-t border-stone-100 bg-stone-50/60 px-5 py-3 sm:pl-[4.75rem]">
+                      {student.work.length ? (
+                        <ul className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white">
+                          {student.work.map(({ assignment, record }) => (
+                            <li key={assignment.id}>
+                              <button
+                                type="button"
+                                onClick={() => onOpenSubmission(assignment.id, student.id)}
+                                className="group/row flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-amber-50"
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <b className="block truncate text-sm text-stone-800">{assignment.title}</b>
+                                  <span className="block text-xs text-stone-500">Due {assignment.due}</span>
+                                </span>
+                                <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[record.status]}`}>
+                                  {record.status}
+                                </span>
+                                <span className="w-16 shrink-0 text-right text-sm font-bold text-stone-800">
+                                  {record.grade === null ? "-" : `${record.grade}/${assignment.maxPoints}`}
+                                </span>
+                                <ChevronRight className="h-4 w-4 shrink-0 text-stone-300 group-hover/row:text-school-red" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="py-2 text-sm text-stone-500">No assignments given to this student yet.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             {!visibleStudents.length && (
               <p className="px-5 py-10 text-center text-sm text-stone-500">
                 No students match your search.
@@ -691,11 +753,14 @@ function AddMaterialDialog({ module, onClose, onSave }) {
 const handoutTypes = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip";
 
 function ModulesPanel({ modules, subject, section, actions, classOptions, modulesFor, onOpenAssignment, initialModuleId = null }) {
-  const { isTermHidden, getModuleProgress } = useTeacherData();
+  const { isTermHidden, getModuleProgress, getClassArchivedModules } = useTeacherData();
+  const archivedModules = getClassArchivedModules(section);
+  const [showArchived, setShowArchived] = useState(false);
+  const [restoringId, setRestoringId] = useState(null);
   const [termBusy, setTermBusy] = useState(null);
   const [progressModuleId, setProgressModuleId] = useState(null);
   const [expandedModuleId, setExpandedModuleId] = useState(
-    modules.some((module) => module.id === initialModuleId) ? initialModuleId : modules[0]?.id ?? null,
+    modules.some((module) => module.id === initialModuleId) ? initialModuleId : null,
   );
   // Scroll to the module the teacher came to see.
   useEffect(() => {
@@ -1079,6 +1144,48 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
             </article>
           );
         })}
+        {archivedModules.length > 0 && (
+          <section className="rounded-xl border border-dashed border-stone-300">
+            <button
+              type="button"
+              aria-expanded={showArchived}
+              onClick={() => setShowArchived((open) => !open)}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-amber-50"
+            >
+              <Archive className="h-4 w-4 text-stone-500" />
+              <span className="flex-1 text-sm font-semibold text-stone-700">
+                Archived modules ({archivedModules.length})
+                <span className="block text-xs font-normal text-stone-500">Students cannot see these. Restore one to bring it back to this class.</span>
+              </span>
+              <ChevronDown className={`h-4 w-4 text-stone-400 transition ${showArchived ? "rotate-180" : ""}`} />
+            </button>
+            {showArchived && (
+              <ul className="divide-y divide-stone-100 border-t border-stone-200">
+                {archivedModules.map((module) => (
+                  <li key={module.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                    <span className="min-w-0 flex-1">
+                      <b className="block text-sm text-stone-800">{module.title}</b>
+                      <span className="text-xs text-stone-500">{module.gradingPeriod} • Archived {formatRelativeTime(module.archivedAt)}</span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={restoringId === module.id}
+                      onClick={async () => {
+                        setRestoringId(module.id);
+                        await runAction(() => actions.restoreModule(module.id), `${module.title} was restored.`);
+                        setRestoringId(null);
+                      }}
+                      className="flex items-center gap-2 rounded-lg border border-stone-200 px-3 py-1.5 text-sm font-semibold text-school-red hover:bg-amber-50 disabled:opacity-60"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      {restoringId === module.id ? "Restoring..." : "Restore"}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
       </div>
       <ConfirmDialog
         open={Boolean(pendingModule)}
@@ -1136,13 +1243,13 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
       <ConfirmDialog
         open={Boolean(archivingModule)}
         title="Archive this module?"
-        message={`“${archivingModule?.title ?? "This module"}” will be removed from this class for you and your students. It is kept in the records.`}
+        message={`“${archivingModule?.title ?? "This module"}” will be removed from this class for you and your students. You can bring it back from "Archived modules" at the bottom of this page. To only hide it from students for now, use Published → Draft instead.`}
         confirmLabel="Archive module"
         processingLabel="Archiving..."
         variant="danger"
         onCancel={() => setArchivingModule(null)}
         onConfirm={async () => {
-          await runAction(() => actions.archiveModule(archivingModule.id), `${archivingModule.title} was archived.`);
+          await runAction(() => actions.archiveModule(archivingModule.id), `${archivingModule.title} was archived. Restore it from "Archived modules" at the bottom of this page.`);
           setArchivingModule(null);
         }}
       />
@@ -1495,8 +1602,8 @@ function AssignmentList({ assignments, premade, subject, section, classOptions, 
       {errorNotice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner></div>}
       {premadeByTerm.length > 0 && (
         <section className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:mx-5">
-          <h3 className="font-semibold text-stone-900">Ready to give <span className="text-sm font-normal text-stone-500">({premade.length})</span></h3>
-          <p className="mt-1 text-sm text-stone-600">Pre-made assignments, one for each module. Students do not see them until you give them and set the deadline.</p>
+          <h3 className="font-semibold text-stone-900">Ready to give <span className="text-sm font-normal text-stone-500">({premade.length} not given yet)</span></h3>
+          <p className="mt-1 text-sm text-stone-600">Pre-made assignments students do not see until you give them and set the deadline.{assignments.length > 0 && ` The ${assignments.length} already given ${assignments.length === 1 ? "is" : "are"} listed below.`}</p>
           <div className="mt-3 space-y-4">
             {premadeByTerm.map(([term, items]) => (
               <div key={term}>
@@ -1874,8 +1981,6 @@ function SubmissionList({
 }) {
   const [messaging, setMessaging] = useState(null);
   const [notice, setNotice] = useState("");
-  // Everyone who has not handed it in yet, before or after the deadline.
-  const missingStudents = assignment.submissions.filter((submission) => submission.status === "Missing" || submission.status === "Not submitted");
   const summary = [
     ["Submitted", assignment.submitted, "bg-stone-100 text-stone-900"],
     ["Missing", assignment.missing, "bg-red-50 text-school-red"],
@@ -1906,16 +2011,6 @@ function SubmissionList({
         <p className="mt-1 text-sm text-stone-500">
           {subject.name} / {section.name} • Due {assignment.due}{assignment.allowLate ? "" : " • No late work"}
         </p>
-        {missingStudents.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setMessaging({ recipients: missingStudents, reminder: true })}
-            className="mt-3 flex items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm font-semibold text-school-red hover:bg-amber-50"
-          >
-            <MessageCircle className="h-4 w-4" />
-            Remind students who have not submitted ({missingStudents.length})
-          </button>
-        )}
       </div>
       {notice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner></div>}
 
@@ -1948,23 +2043,15 @@ function SubmissionList({
       </div>
       <div className="divide-y divide-stone-100">
         {visibleSubmissions.map((submission) => {
-          const canReview = !["Missing", "Excused", "Not submitted"].includes(submission.status);
           return (
             <div key={submission.id} className="flex items-stretch">
             <button
               type="button"
-              onClick={() => canReview && onSelect(submission.id)}
-              disabled={!canReview}
-              className={`group grid min-w-0 flex-1 grid-cols-1 gap-2 px-4 py-4 text-left sm:px-5 xl:grid-cols-[minmax(0,1fr)_140px_200px_130px_24px] xl:items-center ${
-                canReview
-                  ? "hover:bg-amber-50"
-                  : "cursor-not-allowed bg-stone-50/60"
-              }`}
+              onClick={() => onSelect(submission.id)}
+              className="group grid min-w-0 flex-1 grid-cols-1 gap-2 px-4 py-4 text-left hover:bg-amber-50 sm:px-5 xl:grid-cols-[minmax(0,1fr)_140px_200px_130px_24px] xl:items-center"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-                  {getInitials(submission.name)}
-                </span>
+                <UserAvatar userId={submission.id} name={submission.name} className="h-10 w-10 bg-school-red text-xs font-black text-white" />
                 <b className="truncate text-base text-stone-800">
                   {submission.name}
                 </b>
@@ -1993,11 +2080,7 @@ function SubmissionList({
                   ? "-"
                   : `${submission.grade} / ${assignment.maxPoints}`}
               </span>
-              {canReview ? (
-                <ChevronRight className="h-4 w-4 text-stone-300 group-hover:text-school-red" />
-              ) : (
-                <span />
-              )}
+              <ChevronRight className="h-4 w-4 text-stone-300 group-hover:text-school-red" />
             </button>
             <button
               type="button"
@@ -2081,10 +2164,9 @@ function MessageStudentsDialog({ recipients, reminder, assignment, subject, sect
   );
 }
 
-// "Excused" (joined the class after the deadline) and "Not submitted"
-// (deadline not reached) are neither submitted nor missing.
+// "Not submitted" (deadline not reached) is neither submitted nor missing.
 function submissionMatchesFilter(submission, filterBy) {
-  const turnedIn = !["Missing", "Excused", "Not submitted"].includes(submission.status);
+  const turnedIn = !["Missing", "Not submitted"].includes(submission.status);
   if (filterBy === "Submitted") return turnedIn;
   if (filterBy === "Missing") return submission.status === "Missing";
   if (filterBy === "Late") return submission.isLate;
@@ -2097,9 +2179,11 @@ function SubmissionReview({
   submission,
   subject,
   section,
+  backLabel,
   onBack,
   onSave,
 }) {
+  const turnedIn = !["Missing", "Not submitted"].includes(submission.status);
   const [score, setScore] = useState(submission.grade?.toString() ?? "");
   const [feedback, setFeedback] = useState(submission.feedback ?? "");
   const [showError, setShowError] = useState(false);
@@ -2163,7 +2247,7 @@ function SubmissionReview({
           className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Submission List
+          {backLabel}
         </button>
         <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-school-red">
           Student Submission
@@ -2179,9 +2263,7 @@ function SubmissionReview({
       <div className="grid grid-cols-1 gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <article className="space-y-5 rounded-xl border border-stone-200 bg-white p-5">
           <div className="flex items-center gap-3">
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-              {getInitials(submission.name)}
-            </span>
+            <UserAvatar userId={submission.id} name={submission.name} className="h-12 w-12 bg-school-red text-xs font-black text-white" />
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
                 Student
@@ -2241,10 +2323,14 @@ function SubmissionReview({
               </span>
               <span className="min-w-0">
                 <b className="block truncate text-sm text-stone-900">
-                  {submission.fileName || (submission.text ? "Written response" : "No file attached")}
+                  {turnedIn
+                    ? submission.fileName || (submission.text ? "Written response" : "No file attached")
+                    : "Nothing handed in yet"}
                 </b>
                 <span className="text-xs text-stone-500">
-                  {submission.text || "Student attachment"}
+                  {turnedIn
+                    ? submission.text || "Student attachment"
+                    : "You can still record a score, for example for work handed in on paper."}
                 </span>
               </span>
               {submission.fileName && submission.submissionId && (
@@ -2364,7 +2450,7 @@ function SubmissionReview({
       <ConfirmDialog
         open={confirmingBack}
         title="Discard Unsaved Changes?"
-        message="You have unsaved changes. If you return to the submission list, your changes will be lost."
+        message="You have unsaved changes. If you go back now, your changes will be lost."
         confirmLabel="Discard Changes"
         cancelLabel="Stay on Page"
         variant="warning"
@@ -2375,15 +2461,18 @@ function SubmissionReview({
   );
 }
 
-function GradesTable({ assignments, subject, section }) {
-  const students = assignments[0]?.submissions ?? [];
+// Scores for every assignment; click a score to grade that student's work,
+// or an assignment's name to see all its submissions.
+function GradesTable({ assignments, subject, section, onOpenAssignment, onOpenSubmission }) {
+  const { getClassRoster } = useTeacherData();
+  const students = getClassRoster(section);
 
   return (
     <div>
       <WorkspaceHeading
         eyebrow={`${subject.name} / ${section.name}`}
         title="Grades"
-        description="Consolidated scores for graded assignments in this class."
+        description="Click a score to grade or change it. Click an assignment's name to see all its submissions."
       />
       <div className="overflow-x-auto p-4 sm:p-5">
         <table className="w-full min-w-[760px] border-separate border-spacing-0 overflow-hidden rounded-xl border border-stone-200 text-left">
@@ -2395,14 +2484,21 @@ function GradesTable({ assignments, subject, section }) {
               {assignments.map((assignment) => (
                 <th
                   key={assignment.id}
-                  className="border-b border-stone-200 px-4 py-3 text-center font-semibold"
+                  className="border-b border-stone-200 px-2 py-2 text-center font-semibold"
                 >
-                  <span className="block text-stone-700 normal-case tracking-normal">
-                    {assignment.title}
-                  </span>
-                  <span className="mt-0.5 block text-xs font-bold">
-                    /{assignment.maxPoints}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAssignment(assignment.id)}
+                    title={`See all submissions for ${assignment.title}`}
+                    className="w-full rounded-lg px-2 py-1 hover:bg-amber-50 hover:text-school-red"
+                  >
+                    <span className="block text-stone-700 normal-case tracking-normal">
+                      {assignment.title}
+                    </span>
+                    <span className="mt-0.5 block text-xs font-bold">
+                      /{assignment.maxPoints}
+                    </span>
+                  </button>
                 </th>
               ))}
               <th className="border-b border-stone-200 px-4 py-3 text-center font-semibold">
@@ -2412,36 +2508,42 @@ function GradesTable({ assignments, subject, section }) {
           </thead>
           <tbody className="divide-y divide-stone-100">
             {students.map((student) => {
-              const grades = assignments.map(
-                (assignment) =>
-                  assignment.submissions.find(
-                    (submission) => submission.id === student.id,
-                  )?.grade ?? null,
+              const records = assignments.map((assignment) =>
+                assignment.submissions.find((submission) => submission.id === student.user_id) ?? null,
               );
               // Percent of points earned on graded work, like the Gradebook.
-              const earned = grades.reduce((total, grade) => total + (grade ?? 0), 0);
-              const possible = grades.reduce(
-                (total, grade, index) => total + (grade === null ? 0 : assignments[index].maxPoints),
+              const earned = records.reduce((total, record) => total + (record?.grade ?? 0), 0);
+              const possible = records.reduce(
+                (total, record, index) => total + (record?.grade == null ? 0 : assignments[index].maxPoints),
                 0,
               );
               const average = possible ? Math.round((earned / possible) * 100) : null;
 
               return (
-                <tr key={student.id} className="hover:bg-amber-50">
+                <tr key={student.user_id} className="hover:bg-amber-50/50">
                   <td className="px-4 py-3">
                     <span className="flex items-center gap-3">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-                        {getInitials(student.name)}
-                      </span>
+                      <UserAvatar userId={student.user_id} name={student.name} className="h-8 w-8 bg-school-red text-xs font-black text-white" />
                       <b className="text-sm text-stone-800">{student.name}</b>
                     </span>
                   </td>
-                  {grades.map((grade, index) => (
-                    <td
-                      key={assignments[index].id}
-                      className="px-4 py-3 text-center text-sm font-bold text-stone-800"
-                    >
-                      {grade ?? "-"}
+                  {records.map((record, index) => (
+                    <td key={assignments[index].id} className="px-2 py-1.5 text-center">
+                      {record ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenSubmission(assignments[index].id, student.user_id)}
+                          aria-label={`Grade ${student.name}: ${assignments[index].title}`}
+                          title={record.grade === null ? `${record.status} – click to grade` : "Click to change the grade"}
+                          className={`w-full rounded-lg px-2 py-2 text-sm font-bold hover:bg-amber-100 hover:text-school-red ${
+                            record.grade !== null ? "text-stone-800" : record.status === "Missing" ? "text-school-red" : "text-stone-400"
+                          }`}
+                        >
+                          {record.grade ?? (record.status === "Missing" ? "Missing" : record.status === "Not submitted" ? "-" : "To grade")}
+                        </button>
+                      ) : (
+                        <span className="text-sm text-stone-300" title="Joined the class after the deadline, so this was not given to them">Not given</span>
+                      )}
                     </td>
                   ))}
                   <td className="bg-stone-50 px-4 py-3 text-center text-sm font-bold text-school-red">
@@ -2481,13 +2583,6 @@ function WorkspaceHeading({ eyebrow, title, description, action }) {
       {action && <div className="shrink-0">{action}</div>}
     </div>
   );
-}
-
-function getInitials(name) {
-  return name
-    .split(" ")
-    .map((part) => part[0])
-    .join("");
 }
 
 function Placeholder({ tab, subject, section }) {

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   BadgeCheck,
   BookOpen,
@@ -12,7 +12,6 @@ import {
   Phone,
   Save,
   School,
-  Trash2,
   UsersRound,
   X,
 } from "lucide-react";
@@ -22,7 +21,7 @@ import { formatSchoolDate, getAcademicContext } from "../../utils/dateTime";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import useDialogAccessibility from "../../hooks/useDialogAccessibility";
 import { FeedbackBanner } from "../../components/UIFeedback";
-import PhotoReviewStatus from "../../components/PhotoReviewStatus";
+import AuthenticatorSetup from "../../components/AuthenticatorSetup";
 
 const emptyProfile = { id: "", name: "", email: "", username: "", advisoryClass: "", phone: "", officeHours: "", bio: "", avatar: "" };
 
@@ -58,18 +57,14 @@ function TeacherProfile({ onOpenClass }) {
   };
   const [draft, setDraft] = useState(contact);
   const [editing, setEditing] = useState(false);
-  const [draftAvatar, setDraftAvatar] = useState(avatar);
-  const [photoError, setPhotoError] = useState("");
   const [profileFeedback, setProfileFeedback] = useState(null);
-  const photoInputRef = useRef(null);
   const { dialogRef: profileDialogRef, initialFocusRef: profileCloseRef } =
     useDialogAccessibility(editing, () => setEditing(false));
   useUnsavedChanges(
     editing &&
       (draft.phone !== contact.phone ||
         draft.officeHours !== contact.officeHours ||
-        draft.bio !== contact.bio ||
-        draftAvatar !== avatar),
+        draft.bio !== contact.bio),
   );
   const initials = profile.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
   const subjectNames = teacherSubjects.map((subject) => subject.name).join(", ");
@@ -78,46 +73,13 @@ function TeacherProfile({ onOpenClass }) {
 
   const openProfileEditor = () => {
     setDraft(contact);
-    setDraftAvatar(avatar);
-    setPhotoError("");
     setEditing(true);
   };
 
-  const handlePhoto = (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setPhotoError("Please choose an image file.");
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      setPhotoError("Please use an image smaller than 2 MB.");
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      setDraftAvatar(String(reader.result));
-      setPhotoError("");
-    };
-    reader.onerror = () => {
-      setPhotoError("The image could not be loaded. Please try another file.");
-    };
-    reader.readAsDataURL(file);
-  };
-
   const saveProfile = async () => {
-    const photoChanged = draftAvatar !== avatar;
     try {
-      await actions.saveProfile({ ...draft, ...(photoChanged && { avatar: draftAvatar }) });
-      setProfileFeedback({
-        type: "success",
-        message: photoChanged && draftAvatar
-          ? "Profile saved. Your new photo was sent to an administrator and will appear once approved."
-          : "Profile changes saved successfully.",
-      });
+      await actions.saveProfile(draft);
+      setProfileFeedback({ type: "success", message: "Profile changes saved successfully." });
       setEditing(false);
     } catch (error) {
       setProfileFeedback({ type: "error", message: error.message });
@@ -160,11 +122,6 @@ function TeacherProfile({ onOpenClass }) {
           {profileFeedback.message}
         </FeedbackBanner>
       )}
-      <PhotoReviewStatus
-        pendingAvatar={profile.pendingAvatar}
-        pendingAt={profile.pendingAvatarAt}
-        reviewNote={profile.avatarReviewNote}
-      />
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {[[teacherSubjects.length, "Handled subjects", BookOpen], [sectionCount, "Class sections", School], [teacherDashboardStats.totalStudents, "Total learners", UsersRound], [submissionsToGrade, "Submissions to grade", BadgeCheck]].map(([value, label, Icon]) => <article key={label} className="flex items-center gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm"><span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-school-red"><Icon className="h-6 w-6" /></span><div><p className="text-2xl font-black text-stone-900">{value}</p><p className="text-sm text-stone-500">{label}</p></div></article>)}
@@ -186,6 +143,7 @@ function TeacherProfile({ onOpenClass }) {
         <aside className="space-y-5">
           <article className="rounded-2xl border border-stone-200 bg-white shadow-sm"><div className="border-b border-stone-100 px-5 py-4"><p className="text-xs font-black uppercase tracking-wider text-school-red">Contact availability</p><h2 className="mt-1 text-lg font-black text-stone-900">Faculty contact</h2></div><div className="space-y-4 p-5"><p className="flex gap-3 text-sm text-stone-600"><Phone className="h-5 w-5 shrink-0 text-school-red" /><span><b className="block text-stone-800">Contact number</b>{contact.phone || "Not set"}</span></p><p className="flex gap-3 text-sm text-stone-600"><Clock3 className="h-5 w-5 shrink-0 text-school-red" /><span><b className="block text-stone-800">Consultation hours</b>{contact.officeHours || "Not set"}</span></p><p className="flex gap-3 text-sm text-stone-600"><Mail className="h-5 w-5 shrink-0 text-school-red" /><span className="min-w-0"><b className="block text-stone-800">School email</b><span className="break-all">{profile.email || "—"}</span></span></p></div></article>
           <article className="rounded-2xl border border-amber-200 bg-amber-50 shadow-sm"><div className="border-b border-amber-200 px-5 py-4"><p className="text-xs font-black uppercase tracking-wider text-school-red">{formatSchoolDate(currentTime, { weekday: "long", month: "short", day: "numeric" })}</p><h2 className="mt-1 text-lg font-black text-stone-900">Teaching schedule</h2></div><div className="space-y-2 p-4">{todaysSchedule.map((schedule) => <div key={`${schedule.subject}-${schedule.time}`} className="flex gap-3 rounded-xl bg-white p-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-red-50 text-school-red"><CalendarDays className="h-5 w-5" /></span><span><b className="block text-sm text-stone-800">{schedule.subject}</b><span className="text-xs text-stone-500">{schedule.section} • {schedule.time}</span></span></div>)}{!todaysSchedule.length && <p className="rounded-xl bg-white p-4 text-sm text-stone-500">No teaching sessions scheduled today.</p>}</div></article>
+          <AuthenticatorSetup />
           <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm"><p className="text-xs font-black uppercase tracking-wider text-school-red">Academic year</p><h2 className="mt-2 text-xl font-black text-stone-900">{academicContext.schoolYear}</h2><p className="mt-1 text-sm text-stone-500">{academicContext.semester} • Senior High School</p></article>
         </aside>
       </section>
@@ -222,63 +180,6 @@ function TeacherProfile({ onOpenClass }) {
             </div>
 
             <div className="max-h-[70vh] space-y-4 overflow-y-auto p-5">
-              <section className="rounded-xl border border-stone-200 bg-stone-50 p-4">
-                <p className="text-sm font-bold text-stone-700">
-                  Profile picture
-                </p>
-                <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center">
-                  <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-full border-2 border-school-gold bg-white text-xl font-bold text-school-red">
-                    {draftAvatar ? (
-                      <img
-                        src={draftAvatar}
-                        alt="New teacher profile preview"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      initials
-                    )}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <input
-                      ref={photoInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={handlePhoto}
-                      className="hidden"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => photoInputRef.current?.click()}
-                        className="rounded-lg bg-school-red px-3 py-2 text-sm font-bold text-white hover:bg-school-red-dark"
-                      >
-                        {draftAvatar ? "Change photo" : "Upload photo"}
-                      </button>
-                      {draftAvatar && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraftAvatar("");
-                            setPhotoError("");
-                          }}
-                          className="flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-bold text-stone-600 hover:bg-stone-100"
-                        >
-                          <Trash2 className="h-4 w-4" /> Remove
-                        </button>
-                      )}
-                    </div>
-                    <p className="mt-2 text-xs text-stone-500">
-                      JPG, PNG, or WebP. Maximum file size is 2 MB. An
-                      administrator checks new photos before others see them.
-                    </p>
-                    {photoError && (
-                      <p className="mt-1 text-xs font-semibold text-school-red">
-                        {photoError}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </section>
 
               <label className="block text-sm font-bold text-stone-700">
                 Contact number
@@ -320,12 +221,6 @@ function TeacherProfile({ onOpenClass }) {
                   className="mt-2 w-full resize-none rounded-xl border border-stone-200 bg-white px-3 py-2.5 outline-none focus:border-school-red"
                 />
               </label>
-              <PhotoReviewStatus
-                pendingAvatar={profile.pendingAvatar}
-                pendingAt={profile.pendingAvatarAt}
-                reviewNote={profile.avatarReviewNote}
-                compact
-              />
               <p className="text-xs leading-5 text-stone-500">
                 Your name, email and official faculty records are managed by
                 the school and can only be changed by an administrator.

@@ -12,7 +12,7 @@ dotenv.config();
 //
 // Run with: npm run seed:grade12 (after npm run seed:demo)
 
-const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "12345");
+const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "Srtvhs@2026");
 if (!password) {
     console.error("Set SEED_EXAMPLE_PASSWORD in .env before adding demo accounts in production.");
     process.exit(1);

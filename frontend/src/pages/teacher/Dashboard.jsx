@@ -24,6 +24,7 @@ import {
   parsePortalDate,
 } from "../../utils/dateTime";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
+import DashboardSlides from "../../components/DashboardSlides";
 
 const statusStyle = {
   Ungraded: "bg-red-50 text-school-red",
@@ -239,48 +240,53 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
 
   return (
     <div className="space-y-5">
-      <section className="relative overflow-hidden rounded-2xl bg-school-red text-white shadow-lg">
-        <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-school-gold/20" />
-        <div className="relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
-          <div>
-            <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-100">
-              Teacher Portal
-            </span>
-            <h1 className="mt-4 text-2xl font-bold sm:text-4xl">
-              {getGreeting(currentTime)}, {profile?.firstName || savedUserFirstName() || "Teacher"}!
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-red-100">
-              Manage your classes, review student work, and keep your learners
-              on track.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setScheduleOpen((value) => !value);
-            }}
-            className="flex w-full items-center justify-between gap-4 rounded-xl border border-white/20 bg-white/10 px-5 py-4 text-left backdrop-blur-sm transition hover:bg-white/15 sm:min-w-56 md:w-auto"
-          >
-            <span>
-              <span className="block text-xs font-semibold uppercase tracking-wider text-amber-100">
-                Today&apos;s classes
-              </span>
-              <span className="mt-1 block text-2xl font-bold">
-                {todaysSchedule.length}
-              </span>
-              <span className="block text-xs text-red-100">
-                {nextClass
-                  ? `Next: ${nextClass.section} • ${nextClass.time}`
-                  : "No more classes scheduled today"}
-              </span>
-            </span>
-            <ChevronDown
-              className={`h-5 w-5 transition ${scheduleOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-        </div>
-        <div className="h-1.5 bg-school-gold" />
-      </section>
+      {/* Welcome, then the school's events and news (Dashboard Slides) */}
+      <DashboardSlides
+        welcome={
+          <section className="relative overflow-hidden rounded-2xl bg-school-red text-white shadow-lg">
+            <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-school-gold/20" />
+            <div className="relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
+              <div>
+                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-100">
+                  Teacher Portal
+                </span>
+                <h1 className="mt-4 text-2xl font-bold sm:text-4xl">
+                  {getGreeting(currentTime)}, {profile?.firstName || savedUserFirstName() || "Teacher"}!
+                </h1>
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-red-100">
+                  Manage your classes, review student work, and keep your learners
+                  on track.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setScheduleOpen((value) => !value);
+                }}
+                className="flex w-full items-center justify-between gap-4 rounded-xl border border-white/20 bg-white/10 px-5 py-4 text-left backdrop-blur-sm transition hover:bg-white/15 sm:min-w-56 md:w-auto"
+              >
+                <span>
+                  <span className="block text-xs font-semibold uppercase tracking-wider text-amber-100">
+                    Today&apos;s classes
+                  </span>
+                  <span className="mt-1 block text-2xl font-bold">
+                    {todaysSchedule.length}
+                  </span>
+                  <span className="block text-xs text-red-100">
+                    {nextClass
+                      ? `Next: ${nextClass.section} • ${nextClass.time}`
+                      : "No more classes scheduled today"}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`h-5 w-5 transition ${scheduleOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+            </div>
+            <div className="h-1.5 bg-school-gold" />
+          </section>
+        }
+      />
 
       {scheduleOpen && (
         <section className="rounded-2xl border border-stone-200 bg-white shadow-sm">
@@ -426,7 +432,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
             ref={todoRef}
             now={currentTime.getTime()}
             onOpenClass={onOpenClass}
-            onNavigate={onNavigate}
             openGroup={todoGroup}
             onOpenGroupChange={setTodoGroup}
           />

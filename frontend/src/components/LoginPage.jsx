@@ -1,21 +1,22 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowLeft,
   Eye,
   EyeOff,
-  KeyRound,
   LockKeyhole,
   Mail,
   ShieldCheck,
 } from "lucide-react";
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
-import API, { clearSignOutNotice, readSignOutNotice } from "../utils/api";
+import { clearSignOutNotice, readSignOutNotice } from "../utils/api";
 import SignInCodeStep from "./SignInCodeStep";
+import AccountRecovery from "./AccountRecovery";
 
 function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   // The second step (code texted to the phone) after a right password.
   const [codeStep, setCodeStep] = useState(null);
+  // "Can't access your account?" (a texted code, then a new password).
+  const [recovering, setRecovering] = useState(false);
   const [form, setForm] = useState({
     account: "",
     password: "",
@@ -28,30 +29,6 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   useEffect(() => clearSignOutNotice(), []);
   const [errorField, setErrorField] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  // "Forgot password?": there is no email server, so the request goes to the
-  // school's administrators, who reset the password.
-  const [forgot, setForgot] = useState({ open: false, identifier: "", sending: false, message: "", error: "" });
-
-  const requestReset = async (event) => {
-    event.preventDefault();
-    const identifier = forgot.identifier.trim();
-    if (!identifier) {
-      setForgot((current) => ({ ...current, error: "Enter your school email or username." }));
-      return;
-    }
-    setForgot((current) => ({ ...current, sending: true, error: "", message: "" }));
-    try {
-      const response = await API.post("/auth/forgot-password", { identifier });
-      setForgot((current) => ({ ...current, sending: false, message: response.data?.message ?? "Request sent." }));
-    } catch (requestError) {
-      setForgot((current) => ({
-        ...current,
-        sending: false,
-        error: requestError.response?.data?.message || "Cannot connect to TraiSki right now. Please try again.",
-      }));
-    }
-  };
-
   const submitLogin = async (event) => {
     event.preventDefault();
     if (!form.account.trim() || !form.password.trim()) {
@@ -192,64 +169,17 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                   await Promise.resolve(onLogin(account));
                 }}
               />
+            ) : recovering ? (
+              <AccountRecovery
+                initialIdentifier={form.account}
+                onCancel={() => setRecovering(false)}
+                onDone={(identifier) => {
+                  setRecovering(false);
+                  setForm((current) => ({ ...current, account: identifier || current.account, password: "" }));
+                }}
+              />
             ) : (
             <>
-            {forgot.open ? (
-              <form onSubmit={requestReset} className="mt-6 space-y-5">
-                <button
-                  type="button"
-                  onClick={() => setForgot((current) => ({ ...current, open: false, message: "", error: "" }))}
-                  className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
-                >
-                  <ArrowLeft className="h-4 w-4" /> Back to sign in
-                </button>
-                <div className="flex items-start gap-3">
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red">
-                    <KeyRound className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <p className="text-lg font-black text-[#292524]">Forgot your password?</p>
-                    <p className="mt-1 text-sm leading-6 text-[#57534e]">
-                      Enter your school email or username. Your school administrator will be notified and will give you a temporary password. You will set your own the next time you sign in.
-                    </p>
-                  </div>
-                </div>
-                {forgot.message ? (
-                  <div className="space-y-4">
-                    <p className="rounded-xl bg-[#f0fdf4] px-4 py-3 text-sm font-bold text-[#166534]">{forgot.message}</p>
-                    <button
-                      type="button"
-                      onClick={() => setForgot((current) => ({ ...current, open: false, message: "" }))}
-                      className="w-full rounded-xl bg-school-red px-5 py-4 text-base font-black text-white shadow-lg shadow-school-red/20 transition hover:bg-school-red-dark"
-                    >
-                      Back to sign in
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <label className="block text-sm font-black text-[#292524]" htmlFor="forgot-identifier">
-                      Email or Username
-                      <input
-                        id="forgot-identifier"
-                        value={forgot.identifier}
-                        onChange={(event) => setForgot((current) => ({ ...current, identifier: event.target.value }))}
-                        placeholder="Enter your school email or username"
-                        className="mt-2 w-full rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3.5 text-base text-[#292524] outline-none focus:border-school-red focus:ring-2 focus:ring-school-red/10"
-                        autoComplete="username"
-                      />
-                    </label>
-                    {forgot.error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{forgot.error}</p>}
-                    <button
-                      type="submit"
-                      disabled={forgot.sending}
-                      className="w-full rounded-xl bg-school-red px-5 py-4 text-base font-black text-white shadow-lg shadow-school-red/20 transition hover:-translate-y-0.5 hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70"
-                    >
-                      {forgot.sending ? "Sending..." : "Send request to the administrator"}
-                    </button>
-                  </>
-                )}
-              </form>
-            ) : (
             <form onSubmit={submitLogin} className="mt-6 space-y-5">
               <label className="block text-sm font-black text-[#292524]">
                 Email or Username
@@ -329,11 +259,13 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                 </label>
                 <button
                   type="button"
-                  onClick={() => setForgot((current) => ({ ...current, open: !current.open, identifier: current.identifier || form.account, message: "", error: "" }))}
+                  onClick={() => {
+                    setError("");
+                    setRecovering(true);
+                  }}
                   className="ml-auto text-sm font-semibold text-school-red hover:underline"
-                  aria-expanded={forgot.open}
                 >
-                  Forgot password?
+                  Can&apos;t access your account?
                 </button>
               </div>
               {notice && !error && (
@@ -354,7 +286,6 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                 {submitting ? "Signing in..." : "Log In"}
               </button>
             </form>
-            )}
 
             </>
             )}

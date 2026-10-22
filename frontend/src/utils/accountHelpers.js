@@ -4,14 +4,8 @@
 
 export const schoolDomain = "srtvhs.edu.ph";
 
-// No look-alike characters (0/O, 1/l/I) so it can be read aloud or copied by hand.
-const passwordLetters = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-
-export function temporaryPassword(length = 10) {
-  const values = new Uint32Array(length);
-  crypto.getRandomValues(values);
-  return Array.from(values, (value) => passwordLetters[value % passwordLetters.length]).join("");
-}
+// Temporary passwords follow the password rule (utils/passwordRules.js).
+export { temporaryPassword } from "./passwordRules";
 
 // "Ma. Niña Dela Cruz" -> "maninadelacruz"
 const usernamePart = (text) =>

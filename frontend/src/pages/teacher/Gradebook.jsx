@@ -19,6 +19,7 @@ import { getStudentAverage, gradingPeriods } from "../../utils/teacherApi";
 import { useTeacherData } from "../../contexts/teacherData";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import ClassRecordExport from "./ClassRecordExport";
+import UserAvatar from "../../components/UserAvatar";
 
 const summaryIcons = [UsersRound, ClipboardCheck, TrendingUp, CircleAlert];
 
@@ -318,9 +319,7 @@ function TeacherGradebook() {
                 <tr key={student.id} className="group hover:bg-amber-50/60">
                   <td className="sticky left-0 z-10 bg-white px-5 py-3 group-hover:bg-amber-50">
                     <div className="flex items-center gap-3">
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-school-red text-xs font-semibold text-white">
-                        {getInitials(student.name)}
-                      </span>
+                      <UserAvatar userId={student.id} name={student.name} className="h-9 w-9 bg-school-red text-xs font-semibold text-white" />
                       <span className="font-semibold text-stone-800">{student.name}</span>
                     </div>
                   </td>
@@ -473,13 +472,6 @@ function ContextSelect({ label, value, onChange, children }) {
       </select>
     </label>
   );
-}
-
-function getInitials(name) {
-  return name
-    .split(" ")
-    .map((part) => part[0])
-    .join("");
 }
 
 export default TeacherGradebook;

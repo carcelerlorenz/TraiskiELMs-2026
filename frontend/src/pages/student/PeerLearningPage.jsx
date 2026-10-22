@@ -20,6 +20,7 @@ import { formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
 import { apiErrorMessage, discussionRequests } from "../../utils/sharedApi";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
+import UserAvatar from "../../components/UserAvatar";
 
 // Subject filter option for the subjects the user teaches or is enrolled in.
 const MY_SUBJECTS = "My subjects";
@@ -31,8 +32,6 @@ const typeStyles = {
   Idea: "bg-violet-50 text-violet-700",
 };
 
-const initialsOf = (name) =>
-  name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
 
 // The signed-in user's id, saved at login.
 function currentUserId() {
@@ -48,6 +47,7 @@ function toDiscussion(row, myId) {
   const comments = row.replies.map((reply) => ({
     id: reply.reply_id,
     author: reply.author_name,
+    authorId: reply.user_id,
     text: reply.content,
     helpful: Boolean(reply.helpful),
     // Who took the comment down ("author", "teacher", "moderator" or
@@ -63,7 +63,7 @@ function toDiscussion(row, myId) {
   return {
     id: row.discussion_id,
     author: row.author_name,
-    initials: initialsOf(row.author_name),
+    authorId: row.created_by,
     section: row.author_section,
     subject: row.subject_name,
     type: row.type,
@@ -376,7 +376,7 @@ function PeerLearningPage({ role = "student" }) {
           {visibleDiscussions.map((discussion) => (
             <article key={discussion.id} className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm transition hover:border-school-red/20 hover:shadow-md">
               <div className="p-5 sm:p-6">
-                <div className="flex gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">{discussion.initials}</span><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="font-black text-stone-900">{discussion.author}</p><span className="text-xs text-stone-400">• {discussion.section} • {discussion.createdAt ? formatRelativeTime(discussion.createdAt, currentTime.getTime()) : discussion.time}</span></div><div className="mt-2 flex flex-wrap gap-2"><span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600">{discussion.subject}</span><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${typeStyles[discussion.type] ?? "bg-stone-100 text-stone-600"}`}>{discussion.type}</span>{discussion.solved && <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" /> Teacher-approved answer</span>}{!discussion.solved && discussion.type === "Question" && discussion.activeComments > 0 && <span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-500">Not yet checked by a teacher</span>}{discussion.byTeacher && <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">Teacher</span>}{isTeacher && discussion.openReports > 0 && <span className="flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-bold text-school-red"><Flag className="h-3.5 w-3.5" /> {discussion.openReports} open {discussion.openReports === 1 ? "report" : "reports"}</span>}</div></div></div>
+                <div className="flex gap-3"><UserAvatar userId={discussion.authorId} name={discussion.author} className="h-11 w-11 bg-school-red text-xs font-black text-white" /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="font-black text-stone-900">{discussion.author}</p><span className="text-xs text-stone-400">• {discussion.section} • {discussion.createdAt ? formatRelativeTime(discussion.createdAt, currentTime.getTime()) : discussion.time}</span></div><div className="mt-2 flex flex-wrap gap-2"><span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600">{discussion.subject}</span><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${typeStyles[discussion.type] ?? "bg-stone-100 text-stone-600"}`}>{discussion.type}</span>{discussion.solved && <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" /> Teacher-approved answer</span>}{!discussion.solved && discussion.type === "Question" && discussion.activeComments > 0 && <span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-500">Not yet checked by a teacher</span>}{discussion.byTeacher && <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">Teacher</span>}{isTeacher && discussion.openReports > 0 && <span className="flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-bold text-school-red"><Flag className="h-3.5 w-3.5" /> {discussion.openReports} open {discussion.openReports === 1 ? "report" : "reports"}</span>}</div></div></div>
                 <h2 className="mt-4 text-lg font-black text-stone-900">{discussion.title}</h2><p className="mt-2 text-sm leading-6 text-stone-600">{discussion.body}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2 border-t border-stone-100 px-3 py-3 sm:px-5">
@@ -426,11 +426,10 @@ const removedMessages = {
 // One comment. A removed comment stays as a placeholder with its author, so
 // the conversation still shows who replied there.
 function Comment({ comment, discussion, isTeacher, reported, onApprove, onHelpful, onDelete, onReport }) {
-  const initials = comment.author.split(" ").map((name) => name[0]).join("");
   if (comment.removed) {
     return (
       <div className="mb-3 flex gap-3">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-stone-300 text-xs font-black text-white">{initials}</span>
+        <UserAvatar userId={comment.authorId} name={comment.author} className="h-8 w-8 bg-stone-300 text-xs font-black text-white" />
         <div className="min-w-0 rounded-xl border border-dashed border-stone-200 px-3 py-2">
           <p className="text-xs font-black text-stone-500">{comment.author}</p>
           <p className="mt-1 flex items-center gap-1.5 text-sm italic text-stone-400">
@@ -443,7 +442,7 @@ function Comment({ comment, discussion, isTeacher, reported, onApprove, onHelpfu
   const reportKey = `comment-${discussion.id}-${comment.id}`;
   return (
     <div className="mb-3 flex gap-3">
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-stone-700 text-xs font-black text-white">{initials}</span>
+      <UserAvatar userId={comment.authorId} name={comment.author} className="h-8 w-8 bg-stone-700 text-xs font-black text-white" />
       <div className={`min-w-0 rounded-xl px-3 py-2 shadow-sm ${comment.approvedBy ? "border border-emerald-200 bg-emerald-50/60" : "bg-white"}`}>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <p className="flex flex-wrap items-center gap-1.5 text-xs font-black text-stone-800">

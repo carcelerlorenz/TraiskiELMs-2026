@@ -1,9 +1,11 @@
 import pool from "../config/database.js";
+import { passwordProblem, temporaryPassword } from "../utils/passwordRules.js";
+import { clearLoginLock } from "../middleware/rateLimit.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
-import crypto from "crypto";
 import { logActivity } from "../utils/activityLog.js";
 import { forgetTrustedDevices } from "./auth.controller.js";
+import { normalizePhone } from "../utils/sms.js";
 
 // Teaches (or co-teaches) active class `c`; for the subqueries below.
 const teachesClass = `c.status = 'active' AND (c.teacher_id = u.user_id
@@ -44,17 +46,31 @@ const userSelect = `
     FROM users u
     LEFT JOIN user_profiles p ON p.user_id = u.user_id`;
 
+const schoolDomain = "srtvhs.edu.ph";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const usernamePattern = /^[A-Za-z0-9._@-]{3,100}$/;
+// Names: letters (ñ and accents too), spaces, hyphens, periods and
+// apostrophes, starting with a letter. No numbers or other symbols.
+const namePattern = /^\p{L}[\p{L}\p{M} .'-]*$/u;
+export const nameProblem = (label, value) =>
+    namePattern.test(value) ? "" : `${label} can only have letters, spaces, hyphens (-), periods (.) and apostrophes ('). Remove numbers and symbols.`;
 
 // Checks the account fields shared by create and update; returns a message or "".
-function accountProblem({ first_name, last_name, email, username }) {
+// strict = false for a status-only change (deactivate/reactivate), so an older
+// account with a name or email from before these rules can still be switched.
+function accountProblem({ first_name, last_name, email, username }, strict = true) {
     const first = String(first_name ?? "").trim();
     const last = String(last_name ?? "").trim();
     const mail = String(email ?? "").trim();
-    if (!first || !last) return "First and last name are required.";
+    if (!first) return "Enter the first name.";
+    if (!last) return "Enter the last name.";
     if (first.length > 100 || last.length > 100) return "Names must be 100 characters or fewer.";
-    if (!emailPattern.test(mail) || mail.length > 150) return "Enter a valid email address (for example name@srtvhs.edu.ph).";
+    if (strict) {
+        const badName = nameProblem("The first name", first) || nameProblem("The last name", last);
+        if (badName) return badName;
+    }
+    if (!emailPattern.test(mail) || mail.length > 150) return `Enter a valid email address (for example name@${schoolDomain}).`;
+    if (strict && !mail.toLowerCase().endsWith(`@${schoolDomain}`)) return `Use the school email address, ending in @${schoolDomain}.`;
     if (!usernamePattern.test(String(username ?? "").trim())) {
         return "Username must be 3 to 100 characters with no spaces: letters, numbers, dots, dashes, underscores or @.";
     }
@@ -91,6 +107,26 @@ async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
         );
         if (others.n === 0) return "At least one active administrator account is required.";
     }
+    return "";
+}
+
+// The optional student details: Philippine mobile numbers (saved as
+// 09XXXXXXXXX whatever the admin typed, e.g. +63 917 123 4567) and a
+// guardian name with letters only. Fixes body in place; returns a message or "".
+function profileProblem(body) {
+    for (const [key, label] of [["contact_number", "The contact number"], ["guardian_contact", "The guardian's contact number"]]) {
+        const value = String(body[key] ?? "").trim();
+        if (!value) { body[key] = ""; continue; }
+        const phone = normalizePhone(value);
+        if (!phone) return `${label} must be a Philippine mobile number: +63 and 10 digits starting with 9 (like +63 917 123 4567).`;
+        body[key] = phone;
+    }
+    const guardian = String(body.guardian_name ?? "").trim();
+    if (guardian) {
+        const bad = nameProblem("The guardian's name", guardian);
+        if (bad) return bad;
+    }
+    body.guardian_name = guardian;
     return "";
 }
 
@@ -188,12 +224,13 @@ export async function createUser(req, res) {
             });
         }
 
-        const problem = accountProblem(req.body) || await lrnProblem(req.body);
+        const problem = accountProblem(req.body) || profileProblem(req.body) || await lrnProblem(req.body);
         if (problem) {
             return res.status(400).json({ success: false, message: problem });
         }
-        if (String(password).length < 8) {
-            return res.status(400).json({ success: false, message: "Password must be at least 8 characters." });
+        const passwordIssue = passwordProblem(password);
+        if (passwordIssue) {
+            return res.status(400).json({ success: false, message: passwordIssue });
         }
 
         const [existingUsers] = await pool.query(
@@ -264,16 +301,12 @@ export async function createUser(req, res) {
 // (changed at first sign-in), and students are enrolled in every active class
 // of their section. The passwords are returned once, for the admin's list.
 const importLimit = 1000;
-const schoolDomain = "srtvhs.edu.ph";
-const passwordLetters = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
 
 const cleanText = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
 // "Ma. Niña Dela Cruz" -> "maninadelacruz", for usernames.
 const usernamePart = (text) =>
     cleanText(text).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const personKey = (role, first, last) => `${role}|${cleanText(first).toLowerCase()}|${cleanText(last).toLowerCase()}`;
-const temporaryPassword = () =>
-    Array.from({ length: 10 }, () => passwordLetters[crypto.randomInt(passwordLetters.length)]).join("");
 
 function roleFrom(value) {
     const text = cleanText(value).toLowerCase();
@@ -425,7 +458,52 @@ export async function importUsers(req, res) {
 }
 
 
-// GET USER BY ID
+// ID PHOTO AS A PICTURE: any signed-in user can see a person's ID photo next to
+// their name (class lists, messages, peer learning). 404 when there is none,
+// so the page shows initials instead. Cached briefly by the browser.
+export async function getUserAvatar(req, res) {
+    try {
+        const [[row]] = await pool.query("SELECT avatar FROM user_profiles WHERE user_id = ?", [req.params.id]);
+        const match = /^data:(image\/(?:png|jpe?g|webp));base64,(.+)$/i.exec(row?.avatar ?? "");
+        if (!match) return res.status(404).json({ success: false, message: "No photo." });
+        const etag = `"${row.avatar.length}-${row.avatar.slice(-24).replace(/[^A-Za-z0-9]/g, "")}"`;
+        res.set({ "Cache-Control": "private, max-age=300", ETag: etag });
+        if (req.headers["if-none-match"] === etag) return res.status(304).end();
+        res.type(match[1]).send(Buffer.from(match[2], "base64"));
+    } catch (error) {
+        console.error("Get avatar error:", error);
+        res.status(500).json({ success: false, message: "Failed to load the photo." });
+    }
+}
+
+
+// ID PHOTO (admin): body { photo } as a PNG, JPG or WebP data URL, or null to remove.
+// Photos are ID pictures the school takes; students and teachers cannot change them.
+const maxPhotoLength = 3 * 1024 * 1024;
+export async function setUserPhoto(req, res) {
+    try {
+        const photo = req.body.photo ?? null;
+        if (photo !== null && (typeof photo !== "string" || !/^data:image\/(png|jpe?g|webp);base64,/i.test(photo) || photo.length > maxPhotoLength)) {
+            return res.status(400).json({ success: false, message: "The ID photo must be a PNG, JPG or WebP image smaller than 2 MB." });
+        }
+        const [[user]] = await pool.query("SELECT user_id, first_name, last_name, role FROM users WHERE user_id = ?", [req.params.id]);
+        if (!user) return res.status(404).json({ success: false, message: "User not found." });
+        await pool.query(
+            `INSERT INTO user_profiles (user_id, avatar) VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE avatar = VALUES(avatar), pending_avatar = NULL, pending_avatar_at = NULL, avatar_review_note = NULL`,
+            [user.user_id, photo]
+        );
+        await logActivity(req, photo ? "ID photo updated" : "ID photo removed", `${user.first_name} ${user.last_name}`, "User");
+        res.status(200).json({ success: true, message: photo ? "ID photo saved." : "ID photo removed." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Set user photo error:", error);
+        res.status(500).json({ success: false, message: "Failed to save the ID photo." });
+    }
+}
+
+
+// GET USER BY ID (with the ID photo, which the list leaves out to stay small)
 export async function getUserById(req, res) {
     try {
         const { id } = req.params;
@@ -438,6 +516,8 @@ export async function getUserById(req, res) {
                 message: "User not found."
             });
         }
+        const [[photo]] = await pool.query("SELECT avatar FROM user_profiles WHERE user_id = ?", [id]);
+        users[0].photo = photo?.avatar ?? null;
 
         res.status(200).json({
             success: true,
@@ -470,15 +550,13 @@ export async function resetPassword(req, res) {
             });
         }
 
-        if (new_password.length < 8) {
-            return res.status(400).json({
-                success: false,
-                message: "New password must be at least 8 characters."
-            });
+        const passwordIssue = passwordProblem(new_password);
+        if (passwordIssue) {
+            return res.status(400).json({ success: false, message: passwordIssue });
         }
 
         const [users] = await pool.query(
-            `SELECT user_id, first_name, last_name
+            `SELECT user_id, first_name, last_name, username, email
              FROM users
              WHERE user_id = ?`,
             [id]
@@ -511,6 +589,8 @@ export async function resetPassword(req, res) {
             [id, mustChangePassword]
         );
         await forgetTrustedDevices(id);
+        // A person locked out by wrong passwords can sign in with the new one right away.
+        await clearLoginLock(users[0]);
 
         const name = `${users[0].first_name} ${users[0].last_name}`;
         await logActivity(
@@ -593,9 +673,11 @@ export async function updateUser(req, res) {
             });
         }
 
-        const problem = accountProblem(req.body)
+        const fullEdit = req.body.profile !== false;
+        const problem = accountProblem(req.body, fullEdit)
+            || (fullEdit ? profileProblem(req.body) : "")
             || await adminLockoutProblem(req, id, role, status)
-            || (req.body.profile !== false ? await lrnProblem(req.body, id) : "");
+            || (fullEdit ? await lrnProblem(req.body, id) : "");
         if (problem) {
             return res.status(400).json({ success: false, message: problem });
         }

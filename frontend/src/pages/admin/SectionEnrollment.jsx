@@ -2,8 +2,8 @@ import { Search, UserMinus, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { AdminEmptyState, AdminModal, adminPrimaryButton, adminSecondaryButton } from "../../components/admin/AdminUI";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
+import UserAvatar from "../../components/UserAvatar";
 
-const initials = (name) => name.split(" ").map((part) => part[0]).slice(0, 2).join("");
 
 // The admin's section view: everyone in a section (e.g. STEM 11-A) and adding
 // or removing students in all of its classes at once, instead of ticking them
@@ -102,7 +102,7 @@ export default function SectionEnrollment({ store, section, onClose }) {
                 const classesIn = section.students.get(student.id);
                 return (
                   <div key={student.id} className="flex flex-wrap items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-stone-50">
-                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-school-red text-xs font-semibold text-white">{initials(student.name)}</span>
+                    <UserAvatar userId={student.dbId} name={student.name} className="h-8 w-8 bg-school-red text-xs font-semibold text-white" />
                     <span className="min-w-0 flex-1">
                       <b className="block truncate text-sm font-semibold text-stone-800">{student.name}</b>
                       <span className="block truncate text-xs text-stone-500">{student.email}</span>

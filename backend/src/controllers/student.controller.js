@@ -37,7 +37,7 @@ export async function getOverview(req, res) {
         );
 
         const [classes] = await pool.query(
-            `SELECT c.class_id, c.name, c.schedule, c.meeting_link, c.status, e.enrolled_at,
+            `SELECT c.class_id, c.name, c.schedule, c.status, e.enrolled_at,
                     s.subject_id, s.subject_code, s.subject_name,
                     t.user_id AS teacher_id, t.first_name AS teacher_first_name,
                     t.last_name AS teacher_last_name, t.email AS teacher_email,

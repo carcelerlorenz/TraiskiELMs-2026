@@ -77,6 +77,7 @@ const rolePages = {
     "Classes & Subjects",
     "Content Monitoring",
     "Announcements",
+    "Dashboard Slides",
     "Peer Moderation",
     "Help & Support",
     "Reports & Logs",

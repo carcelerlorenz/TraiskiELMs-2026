@@ -82,7 +82,10 @@ const apiRules = rateLimit([
     { name: "api-minute", windowMs: minute, max: Number(process.env.RATE_LIMIT_PER_MINUTE) || 300 },
     { name: "api-day", windowMs: day, max: 50_000 },
 ]);
-export const apiLimit = (req, res, next) => (isLogin(req) ? next() : apiRules(req, res, next));
+// Profile pictures are small, cached by the browser, and a class list shows
+// dozens at once, so they do not count toward the limit either.
+const isAvatar = (req) => req.method === "GET" && /^\/api\/users\/\d+\/avatar$/.test(req.originalUrl.split("?")[0]);
+export const apiLimit = (req, res, next) => (isLogin(req) || isAvatar(req) ? next() : apiRules(req, res, next));
 
 // Anything that changes data.
 const writeRules = rateLimit([
@@ -94,53 +97,111 @@ export const writeLimit = (req, res, next) => (isWrite(req) && !isLogin(req) ? w
 
 // Sign-in: only FAILED attempts count, so any number of students can sign in
 // correctly from one school network, while guessing passwords is stopped:
-// 10 wrong passwords per account, or 300 per IP address, every 15 minutes.
+// 3 wrong passwords lock the account for 5 minutes (the school's IT asked for
+// 3), and 300 wrong passwords from one IP address lock that network. The
+// account is counted by what was typed and, once found, by the account
+// itself, so switching between username and email gives no extra tries.
+// "Can't access your account?" or an admin password reset unlocks it.
+export const loginMaxTries = 3;
+const loginLockMinutes = 5;
+const waitText = (resetAt) => {
+    // Capped: the database clock can run a few seconds ahead of this server's.
+    const minutes = Math.min(loginLockMinutes, Math.max(1, Math.ceil((new Date(resetAt).getTime() - Date.now()) / minute)));
+    return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+};
+const lockedMessage = (wait) =>
+    `This account is locked for ${wait} after ${loginMaxTries} wrong passwords. Forgot it? Use "Can't access your account?" or ask your school's TraiSki administrator to reset it.`;
+const accountKey = (name) => `login-account:account:${String(name ?? "").trim().toLowerCase().slice(0, 200)}`.slice(0, 255);
+const userKey = (userId) => `login-user:${userId}`;
 const loginRules = [
     {
         name: "login-account",
-        max: 10,
+        max: loginMaxTries,
         // Same account name the login reads (identifier, username or email).
-        key: (req) => `account:${String(req.body?.identifier || req.body?.username || req.body?.email || "").trim().toLowerCase().slice(0, 200)}`,
-        message: "Too many wrong passwords for this account. Please wait 15 minutes and try again.",
+        key: (req) => accountKey(req.body?.identifier || req.body?.username || req.body?.email || ""),
+        message: lockedMessage,
     },
     {
         name: "login-ip",
         max: 300,
-        key: (req) => `ip:${req.ip}`,
-        message: "Too many wrong passwords from this network. Please wait 15 minutes and try again.",
+        key: (req) => `login-ip:ip:${req.ip}`.slice(0, 255),
+        message: (wait) => `Too many wrong passwords from this network. Please wait ${wait} and try again.`,
     },
 ];
 
+async function lockedRow(keys, max) {
+    const [rows] = await pool.query(
+        "SELECT bucket, failures, reset_at FROM login_failures WHERE bucket IN (?) AND reset_at > NOW()",
+        [keys]
+    );
+    return { rows, locked: rows.find((row) => row.failures >= max) };
+}
+
+function sendLocked(res, row, message) {
+    res.set("Retry-After", String(Math.max(1, Math.ceil((new Date(row.reset_at).getTime() - Date.now()) / 1000))));
+    return res.status(429).json({ success: false, code: "RATE_LIMITED", message: message(waitText(row.reset_at)) });
+}
+
 // Wrong passwords per bucket, in the database (table login_failures).
 export async function loginLimit(req, res, next) {
-    const keys = loginRules.map((rule) => `${rule.name}:${rule.key(req)}`.slice(0, 255));
+    const keys = loginRules.map((rule) => rule.key(req));
     try {
-        const [rows] = await pool.query(
-            "SELECT bucket, failures, reset_at FROM login_failures WHERE bucket IN (?) AND reset_at > NOW()",
-            [keys]
-        );
+        const { rows } = await lockedRow(keys, 0);
         for (const [index, rule] of loginRules.entries()) {
             const row = rows.find((item) => item.bucket === keys[index]);
-            if (row && row.failures >= rule.max) {
-                res.set("Retry-After", String(Math.max(1, Math.ceil((new Date(row.reset_at).getTime() - Date.now()) / 1000))));
-                return res.status(429).json({ success: false, code: "RATE_LIMITED", message: rule.message });
-            }
+            if (row && row.failures >= rule.max) return sendLocked(res, row, rule.message);
         }
     } catch (error) {
         // Never lock everyone out because the check failed; log it.
         console.error("Sign-in limit check error:", error.message);
     }
+    // Once the account is found: locked by its own count (any name typed)?
+    // Sends the answer and returns true when it is.
+    req.loginLocked = async (userId) => {
+        try {
+            const { locked } = await lockedRow([userKey(userId)], loginMaxTries);
+            if (locked) {
+                sendLocked(res, locked, lockedMessage);
+                return true;
+            }
+        } catch (error) {
+            console.error("Sign-in limit check error:", error.message);
+        }
+        return false;
+    };
     // The login handler calls this before answering "wrong password", so the
-    // count is saved before the next attempt can arrive.
-    req.recordLoginFailure = () =>
-        pool.query(
-            `INSERT INTO login_failures (bucket, failures, reset_at) VALUES ?
-             ON DUPLICATE KEY UPDATE
-                failures = IF(reset_at <= NOW(), 1, failures + 1),
-                reset_at = IF(reset_at <= NOW(), NOW() + INTERVAL 15 MINUTE, reset_at)`,
-            [keys.map((key) => [key, 1, new Date(Date.now() + 15 * minute)])]
-        ).catch((error) => console.error("Sign-in limit save error:", error.message));
+    // count is saved before the next attempt can arrive. Returns how many
+    // tries are left on this account before it locks.
+    req.recordLoginFailure = async (userId) => {
+        const buckets = userId ? [...keys, userKey(userId)] : keys;
+        try {
+            await pool.query(
+                `INSERT INTO login_failures (bucket, failures, reset_at) VALUES ?
+                 ON DUPLICATE KEY UPDATE
+                    failures = IF(reset_at <= NOW(), 1, failures + 1),
+                    reset_at = IF(reset_at <= NOW(), NOW() + INTERVAL ${loginLockMinutes} MINUTE, reset_at)`,
+                [buckets.map((key) => [key, 1, new Date(Date.now() + loginLockMinutes * minute)])]
+            );
+            const accountBuckets = buckets.filter((key) => !key.startsWith("login-ip:"));
+            const [[row]] = await pool.query(
+                "SELECT MAX(failures) AS failures FROM login_failures WHERE bucket IN (?) AND reset_at > NOW()",
+                [accountBuckets]
+            );
+            return Math.max(0, loginMaxTries - Number(row?.failures ?? 0));
+        } catch (error) {
+            console.error("Sign-in limit save error:", error.message);
+            return null;
+        }
+    };
     next();
+}
+
+// Unlocks an account at once (new password via "Can't access your account?"
+// or an admin reset): user is { user_id, username, email }.
+export async function clearLoginLock(user) {
+    await pool.query("DELETE FROM login_failures WHERE bucket IN (?)", [
+        [accountKey(user.username), accountKey(user.email), userKey(user.user_id)]
+    ]);
 }
 
 // Old sign-in limit rows are removed once a day.
@@ -163,6 +224,11 @@ export const newConversationLimit = rateLimit([
 export const peerPostLimit = rateLimit([
     { name: "peer-10min", windowMs: 10 * minute, max: 20, message: "You are posting too quickly. Please wait a few minutes." },
     { name: "peer-day", windowMs: day, max: 200, message: "You have reached today's posting limit." },
+]);
+// "Can't access your account?": per network (a school may share one); each
+// account also has its own code limits in recovery.controller.js.
+export const recoveryLimit = rateLimit([
+    { name: "recover-hour", windowMs: hour, max: 60, message: "Too many password reset attempts from this network. Please try again later." },
 ]);
 export const supportLimit = rateLimit([
     { name: "support-day", windowMs: day, max: 10, message: "You have sent the maximum number of support concerns for today." },

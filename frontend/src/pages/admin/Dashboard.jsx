@@ -5,7 +5,6 @@ import {
   EyeOff,
   FileStack,
   GraduationCap,
-  ImageUp,
   ListChecks,
   Megaphone,
   School,
@@ -46,7 +45,6 @@ function AdminDashboard({ store, onNavigate }) {
   // with nothing waiting are left out.
   const isActive = (user) => user.status === "Active";
   const attention = [
-    [store.photoRequests.length, "profile photo waiting for approval", "profile photos waiting for approval", ImageUp, "User Management", "Review"],
     [pendingConcerns, "support concern to answer", "support concerns to answer", CircleHelp, "Help & Support", "Answer"],
     [store.peerPosts.filter((post) => post.reports > 0 || post.comments.some((comment) => (comment.reportEntries ?? []).some((report) => report.status !== "Resolved"))).length,
       "reported Peer Learning discussion", "reported Peer Learning discussions", ShieldCheck, "Peer Moderation", "Check"],

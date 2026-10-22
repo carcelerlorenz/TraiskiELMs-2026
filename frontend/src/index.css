@@ -969,3 +969,47 @@
   text-align: center;
   text-transform: uppercase;
 }
+
+/* Dashboard slides: the leaving slide blurs and drifts out, the next one
+   sharpens into place (a motion-blur slide). All slides share one grid cell,
+   so the banner keeps the height of the tallest one. */
+.dashboard-slide {
+  transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1), filter 0.7s ease;
+  will-change: transform, filter, opacity;
+}
+.dashboard-slide[data-state="active"] {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+.dashboard-slide[data-state="before"],
+.dashboard-slide[data-state="after"] {
+  opacity: 0;
+  filter: blur(14px);
+  pointer-events: none;
+}
+.dashboard-slide[data-state="before"] {
+  transform: translateX(-10%) scale(0.98);
+}
+.dashboard-slide[data-state="after"] {
+  transform: translateX(10%) scale(0.98);
+}
+.dashboard-slide-progress {
+  animation-name: dashboard-slide-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes dashboard-slide-progress {
+  from { width: 0; }
+  to { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-slide {
+    transition: opacity 0.3s ease;
+  }
+  .dashboard-slide[data-state="before"],
+  .dashboard-slide[data-state="after"] {
+    transform: none;
+    filter: none;
+  }
+}

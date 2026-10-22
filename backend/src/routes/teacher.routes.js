@@ -3,6 +3,7 @@ import {
     addModuleMaterial,
     archiveAssignment,
     archiveModule,
+    restoreModule,
     createAssignment,
     createModule,
     getLesson,
@@ -15,7 +16,6 @@ import {
     saveModuleHandout,
     saveQuizSettings,
     setTermHidden,
-    saveMeetingLink,
     takeBackAssignment,
     updateAssignment,
     updateModule
@@ -37,9 +37,9 @@ router.post("/assignments/:id/message", messageStudents);
 router.put("/assignments/:id/grades/:studentId", saveGrade);
 router.post("/classes/:classId/modules", createModule);
 router.put("/classes/:classId/hidden-terms/:period", setTermHidden);
-router.put("/classes/:classId/meeting-link", saveMeetingLink);
 router.put("/modules/:id", updateModule);
 router.patch("/modules/:id/archive", archiveModule);
+router.patch("/modules/:id/restore", restoreModule);
 router.put("/modules/:id/handout", saveModuleHandout);
 router.delete("/modules/:id/handout", removeModuleHandout);
 router.post("/modules/:id/materials", addModuleMaterial);

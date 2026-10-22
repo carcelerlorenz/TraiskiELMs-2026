@@ -3,6 +3,7 @@ import { ChevronRight, Search, UsersRound } from "lucide-react";
 import TeacherPageHeader from "../../components/TeacherPageHeader";
 import { EmptyState } from "../../components/UIFeedback";
 import { useTeacherData } from "../../contexts/teacherData";
+import UserAvatar from "../../components/UserAvatar";
 
 function TeacherStudents({ onOpenClass }) {
   const { teacherSubjects, getClassAssignments, getClassRoster } = useTeacherData();
@@ -104,12 +105,7 @@ function TeacherStudents({ onOpenClass }) {
               className="group grid grid-cols-1 w-full gap-2 px-4 py-4 text-left hover:bg-amber-50 sm:px-5 md:grid-cols-[minmax(0,1fr)_170px_130px_130px_24px] md:items-center"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-                  {student.name
-                    .split(" ")
-                    .map((part) => part[0])
-                    .join("")}
-                </span>
+                <UserAvatar userId={student.id} name={student.name} className="h-10 w-10 bg-school-red text-xs font-black text-white" />
                 <b className="truncate text-sm text-stone-800">
                   {student.name}
                 </b>

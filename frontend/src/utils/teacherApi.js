@@ -70,16 +70,16 @@ function hasStudentWork(submission) {
   return Boolean(submission.file_name || submission.submission_text);
 }
 
+const joinedAfterDeadline = (student, assignment) =>
+  Boolean(student.enrolledAt && assignment.due_date) && new Date(student.enrolledAt) > new Date(assignment.due_date);
+
 function toSubmission(student, record, assignment) {
   if (!record) {
-    // Joined the class after the deadline: not expected to submit.
-    const excused = Boolean(student.enrolledAt && assignment.due_date)
-      && new Date(student.enrolledAt) > new Date(assignment.due_date);
     const beforeDeadline = Boolean(assignment.due_date) && new Date(assignment.due_date) > new Date();
     return {
       id: student.user_id,
       name: student.name,
-      status: excused ? "Excused" : beforeDeadline ? "Not submitted" : "Missing",
+      status: beforeDeadline ? "Not submitted" : "Missing",
       isLate: false,
       submittedAt: "-",
       fileName: null,
@@ -115,7 +115,7 @@ function toSubmission(student, record, assignment) {
 }
 
 function summarizeAssignment(assignment, submissions) {
-  const submitted = submissions.filter((item) => !["Missing", "Excused", "Not submitted"].includes(item.status)).length;
+  const submitted = submissions.filter((item) => !["Missing", "Not submitted"].includes(item.status)).length;
   const graded = submissions.filter((item) => item.status === "Graded").length;
   return {
     ...assignment,
@@ -207,7 +207,11 @@ export function buildTeacherData(overview) {
         allowLate: row.allow_late === undefined ? true : Boolean(row.allow_late),
         given: true,
       },
-      roster.map((student) => toSubmission(student, records[student.user_id], row)),
+      // A student who joined after the deadline was never given it (students
+      // do not see it either), so they are left off unless they have work.
+      roster
+        .filter((student) => records[student.user_id] || !joinedAfterDeadline(student, row))
+        .map((student) => toSubmission(student, records[student.user_id], row)),
     );
     (assignmentsByClass[row.class_id] ??= []).push(assignment);
     assignmentById[row.assignment_id] = assignment;
@@ -283,7 +287,6 @@ export function buildTeacherData(overview) {
       students: (rosterByClass[row.class_id] ?? []).length,
       pending: assignments.reduce((total, item) => total + item.ungraded, 0),
       schedule: row.schedule || "Schedule to be announced",
-      meetingLink: row.meeting_link ?? "",
     });
   }
 
@@ -296,6 +299,11 @@ export function buildTeacherData(overview) {
   const getClassAssignments = (subject, section) => assignmentsByClass[section.id] ?? [];
   const getClassModules = (subject, section) => modulesByClass[section?.id] ?? [];
   const getModulesByClassId = (classId) => modulesByClass[classId] ?? [];
+  const archivedModulesByClass = {};
+  for (const row of overview.archivedModules ?? []) {
+    (archivedModulesByClass[row.class_id] ??= []).push({ id: row.module_id, title: row.title, gradingPeriod: row.grading_period, archivedAt: row.updated_at });
+  }
+  const getClassArchivedModules = (section) => archivedModulesByClass[section?.id] ?? [];
   const getClassPremade = (section) => premadeByClass[section?.id] ?? [];
   const getClassAnnouncements = (subject, section) => announcementsByClass[section.id] ?? [];
   const getClassRoster = (section) => rosterByClass[section.id] ?? [];
@@ -490,6 +498,7 @@ export function buildTeacherData(overview) {
     findSection,
     getClassAssignments,
     getClassModules,
+    getClassArchivedModules,
     getModulesByClassId,
     getClassPremade,
     getClassAnnouncements,
@@ -518,7 +527,6 @@ export const emptyOverview = {
 
 export const teacherRequests = {
   overview: () => API.get("/teacher/overview").then((response) => response.data.data),
-  saveMeetingLink: (classId, link) => API.put(`/teacher/classes/${classId}/meeting-link`, { link }),
   profile: () => API.get("/auth/me").then((response) => response.data.data),
   saveProfile: (profile) =>
     API.put("/auth/me", {
@@ -560,6 +568,7 @@ export const teacherRequests = {
   createModule: (classId, form) => API.post(`/teacher/classes/${classId}/modules`, modulePayload(form)),
   updateModule: (moduleId, changes) => API.put(`/teacher/modules/${moduleId}`, changes),
   archiveModule: (moduleId) => API.patch(`/teacher/modules/${moduleId}/archive`),
+  restoreModule: (moduleId) => API.patch(`/teacher/modules/${moduleId}/restore`),
   lesson: (lessonId) => API.get(`/teacher/lessons/${lessonId}`).then((response) => response.data.data),
   // The caller checks the size first (see maxUploadBytes in sharedApi).
   saveHandout: async (moduleId, file) => {

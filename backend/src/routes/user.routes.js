@@ -3,6 +3,8 @@ import {
     getUsers,
     createUser,
     importUsers,
+    setUserPhoto,
+    getUserAvatar,
     getUserById,
     updateUser,
     resetPassword,
@@ -13,6 +15,14 @@ import { authenticateToken } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
 
 const router = express.Router();
+
+
+// ID PHOTO AS A PICTURE (any signed-in user)
+router.get(
+    "/:id/avatar",
+    authenticateToken,
+    getUserAvatar
+);
 
 
 // GET ALL USERS
@@ -58,6 +68,14 @@ router.put(
     updateUser
 );
 
+
+// ID PHOTO
+router.put(
+    "/:id/photo",
+    authenticateToken,
+    requireRole("admin"),
+    setUserPhoto
+);
 
 // RESET PASSWORD
 router.post(

@@ -16,21 +16,26 @@ import {
   AdminStatusBadge,
   AdminToolbar,
   AdminPagination,
-  adminFieldClass,
   adminPrimaryButton,
   adminSecondaryButton,
 } from "../../components/admin/AdminUI";
 import usePaged from "../../hooks/usePaged";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
-import { splitName } from "../../utils/adminApi";
-import { schoolDomain, suggestUsername, temporaryPassword } from "../../utils/accountHelpers";
+import { temporaryPassword } from "../../utils/accountHelpers";
 import SignInDetails from "../../components/admin/SignInDetails";
 import ImportAccounts from "./ImportAccounts";
-import PhotoRequests from "./PhotoRequests";
+import IdPhotoCard from "./IdPhotoCard";
+import AccountForm from "./AccountForm";
+import { accountErrors, toAccountDraft } from "../../utils/accountForm";
+import { formatMobile } from "../../utils/phone";
+import UserAvatar from "../../components/UserAvatar";
+import { meetsPasswordRules, passwordRuleMessage } from "../../utils/passwordRules";
 
 const emptyUser = {
   name: "",
+  firstName: "",
+  lastName: "",
   email: "",
   username: "",
   password: "",
@@ -43,19 +48,6 @@ const emptyUser = {
   guardianName: "",
   guardianContact: "",
 };
-
-function validateUser(user) {
-  if (!splitName(user.name).first_name) return "Enter the user's first and last name.";
-  if (!user.email.trim()) return "Enter the user's school email.";
-  if (!user.username?.trim()) return "Enter a username for signing in.";
-  if (user.role === "Student" && user.lrn?.trim() && !/^\d{12}$/.test(user.lrn.replace(/\s+/g, ""))) {
-    return "The LRN must be exactly 12 digits.";
-  }
-  if (!user.dbId && (user.password ?? "").length < 8) {
-    return "The initial password must contain at least 8 characters.";
-  }
-  return "";
-}
 
 function UserManagement({ store }) {
   const [query, setQuery] = useState("");
@@ -76,34 +68,18 @@ function UserManagement({ store }) {
   const [signInDetails, setSignInDetails] = useState(null);
   const [resetting, setResetting] = useState(false);
 
+  const [showErrors, setShowErrors] = useState(false);
   const openEditor = (user) => {
-    const draft = user.dbId ? { ...user } : { ...user, password: temporaryPassword(), autoUsername: true, autoEmail: true };
+    const draft = toAccountDraft(user.dbId ? user : { ...user, password: temporaryPassword(), autoUsername: true });
     setSaveError("");
+    setShowErrors(false);
     setEditingBaseline(JSON.stringify(draft));
     setEditing(draft);
   };
 
   useUnsavedChanges(Boolean(editing && JSON.stringify(editing) !== editingBaseline));
 
-  // Typing a new person's name fills in the username and email (until the
-  // admin changes those fields themselves).
   const takenUsernames = store.users.map((user) => user.username);
-  const changeName = (name) =>
-    setEditing((current) => {
-      const next = { ...current, name };
-      if (current.dbId) return next;
-      const { first_name, last_name } = splitName(name);
-      if (current.autoUsername) next.username = suggestUsername(first_name, last_name, takenUsernames);
-      if (current.autoEmail) next.email = next.username ? `${next.username}@${schoolDomain}` : "";
-      return next;
-    });
-  const changeUsername = (username) =>
-    setEditing((current) => ({
-      ...current,
-      username,
-      autoUsername: false,
-      email: current.autoEmail && !current.dbId ? (username ? `${username}@${schoolDomain}` : "") : current.email,
-    }));
 
   const visibleUsers = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -134,24 +110,29 @@ function UserManagement({ store }) {
   };
 
   const save = async () => {
-    const problem = validateUser(editing);
-    if (problem) {
-      setSaveError(problem);
+    if (Object.keys(accountErrors(editing)).length) {
+      setShowErrors(true);
+      setSaveError("Please fix the fields marked in red.");
       return;
     }
-    const currentUser = store.users.find((user) => user.id === editing.id);
-    if (currentUser?.status === "Active" && editing.status === "Inactive") {
+    if (!editing.dbId && !meetsPasswordRules(editing.password ?? "")) {
+      setSaveError(`The temporary password is too weak. ${passwordRuleMessage}`);
+      return;
+    }
+    const user = { ...editing, name: `${editing.firstName.trim()} ${editing.lastName.trim()}` };
+    const currentUser = store.users.find((item) => item.id === user.id);
+    if (currentUser?.status === "Active" && user.status === "Inactive") {
       setConfirmation({
         type: "saveUser",
-        user: editing,
-        title: `Deactivate ${editing.name}?`,
+        user,
+        title: `Deactivate ${user.name}?`,
         message: "Saving these changes will prevent this user from accessing the portal. Existing records will be kept.",
         confirmLabel: "Save and deactivate",
         variant: "danger",
       });
       return;
     }
-    await submitUser(editing);
+    await submitUser(user);
   };
 
   const openPasswordReset = (user) => {
@@ -228,7 +209,6 @@ function UserManagement({ store }) {
         </FeedbackBanner>
       )}
 
-      <PhotoRequests store={store} />
 
       <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
         <AdminToolbar query={query} onQueryChange={setQuery} placeholder="Search name, ID, email, or class">
@@ -247,7 +227,7 @@ function UserManagement({ store }) {
           {pager.items.map((user) => (
             <article key={user.id} className="grid grid-cols-1 gap-3 px-4 py-4 sm:px-5 xl:grid-cols-[minmax(210px,1.2fr)_120px_minmax(180px,1fr)_110px_230px] xl:items-center">
               <div className="flex min-w-0 items-center gap-3">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-semibold text-white">{user.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</span>
+                <UserAvatar userId={user.dbId} name={user.name} className="h-10 w-10 bg-school-red text-xs font-semibold text-white" />
                 <span className="min-w-0"><b className="block truncate text-sm font-semibold text-stone-800">{user.name}</b><span className="block truncate text-xs text-stone-500">{user.username || user.id} • {user.email}</span></span>
               </div>
               <div><span className="mr-2 text-xs font-semibold text-stone-400 xl:hidden">Role</span><AdminStatusBadge value={user.role} /></div>
@@ -267,31 +247,24 @@ function UserManagement({ store }) {
       </section>
 
       {editing && (
-        <AdminModal eyebrow={editing.id ? "Edit account" : "New account"} title={editing.id ? editing.name : "Add student or teacher"} onClose={() => setEditing(null)} footer={<><button type="button" onClick={() => setEditing(null)} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={save} disabled={saving || !editing.name.trim() || !editing.email.trim()} className={adminPrimaryButton}>{saving ? "Saving..." : "Save account"}</button></>}>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Full name<input value={editing.name} onChange={(event) => changeName(event.target.value)} className={adminFieldClass} placeholder="e.g. Juan Dela Cruz" /></label>
-            <label className="text-sm font-semibold text-stone-700 sm:col-span-2">School email<input type="email" value={editing.email} onChange={(event) => setEditing((current) => ({ ...current, email: event.target.value, autoEmail: false }))} className={adminFieldClass} /></label>
-            <label className="text-sm font-semibold text-stone-700">Username<input value={editing.username ?? ""} onChange={(event) => changeUsername(event.target.value)} className={adminFieldClass} placeholder="Used to sign in" autoComplete="off" /></label>
-            {!editing.dbId && <div className="text-sm font-semibold text-stone-700">Temporary password<p className="mt-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 font-mono text-stone-800">{editing.password}</p><span className="mt-1 block text-xs font-normal text-stone-500">Made by TraiSki. You can copy it after saving.</span></div>}
-            <label className="text-sm font-semibold text-stone-700">Role<select value={editing.role} onChange={(event) => setEditing((current) => ({ ...current, role: event.target.value }))} className={adminFieldClass}><option>Student</option><option>Teacher</option></select></label>
-            <label className="text-sm font-semibold text-stone-700">Account status<select value={editing.status} onChange={(event) => setEditing((current) => ({ ...current, status: event.target.value }))} className={adminFieldClass}><option>Active</option><option>Inactive</option></select></label>
-            {editing.role === "Student" && <label className="text-sm font-semibold text-stone-700 sm:col-span-2">LRN <span className="font-normal text-stone-500">(Learner Reference Number, 12 digits)</span><input value={editing.lrn ?? ""} onChange={(event) => setEditing((current) => ({ ...current, lrn: event.target.value }))} inputMode="numeric" maxLength={14} className={adminFieldClass} placeholder="e.g. 136512090001" /></label>}
-            {editing.role === "Teacher" && <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Advisory section <span className="font-normal text-stone-500">(optional)</span><input value={editing.advisory ?? ""} onChange={(event) => setEditing((current) => ({ ...current, advisory: event.target.value }))} className={adminFieldClass} placeholder="e.g. STEM 11-A Adviser" /></label>}
-            <p className="rounded-xl bg-stone-50 px-3 py-2.5 text-sm text-stone-600 sm:col-span-2">
-              {editing.role === "Teacher" ? "Classes and subjects come from the classes this teacher is assigned to" : "Section and subjects come from the classes this student is enrolled in"} under <b className="text-stone-800">Classes &amp; Subjects</b>.
-            </p>
-            {editing.role === "Student" && <details className="group sm:col-span-2" open={Boolean(editing.contactNumber || editing.guardianName || editing.guardianContact || editing.address)}><summary className="cursor-pointer select-none rounded-xl bg-stone-50 px-3 py-2.5 text-sm font-semibold text-stone-700 hover:bg-amber-50">More details (optional): contact, guardian, address</summary><div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2"><label className="text-sm font-semibold text-stone-700">Contact number<input value={editing.contactNumber ?? ""} onChange={(event) => setEditing((current) => ({ ...current, contactNumber: event.target.value }))} className={adminFieldClass} placeholder="e.g. +63 917 000 0000" /></label><label className="text-sm font-semibold text-stone-700">Guardian name<input value={editing.guardianName ?? ""} onChange={(event) => setEditing((current) => ({ ...current, guardianName: event.target.value }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700">Guardian contact<input value={editing.guardianContact ?? ""} onChange={(event) => setEditing((current) => ({ ...current, guardianContact: event.target.value }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Home address<textarea rows="3" value={editing.address ?? ""} onChange={(event) => setEditing((current) => ({ ...current, address: event.target.value }))} className={`${adminFieldClass} resize-none`} /></label></div></details>}
-          </div>
-          {saveError && <p className="mt-4 rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{saveError}</p>}
-        </AdminModal>
+        <AccountForm
+          draft={editing}
+          setDraft={setEditing}
+          takenUsernames={takenUsernames}
+          showErrors={showErrors}
+          saving={saving}
+          saveError={saveError}
+          onSave={save}
+          onClose={() => setEditing(null)}
+        />
       )}
 
       {viewing && (
         <AdminModal eyebrow="Account profile" title={viewing.name} onClose={() => setViewing(null)} footer={<><button type="button" onClick={() => openPasswordReset(viewing)} className={adminSecondaryButton}><span className="flex items-center gap-2"><KeyRound className="h-4 w-4" />Reset password</span></button><button type="button" onClick={() => { openEditor(viewing); setViewing(null); }} className={adminPrimaryButton}>Edit account</button></>}>
-          <div className="flex items-center gap-4 rounded-2xl bg-stone-50 p-4"><span className="grid h-16 w-16 place-items-center rounded-full bg-school-red text-lg font-semibold text-white">{viewing.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</span><div><p className="text-lg font-semibold text-stone-900">{viewing.name}</p><p className="text-sm text-stone-500">{viewing.email}</p><div className="mt-2 flex gap-2"><AdminStatusBadge value={viewing.role} /><AdminStatusBadge value={viewing.status} /></div></div></div>
+          <IdPhotoCard key={viewing.dbId} user={viewing} /><div className="mt-5 flex items-center gap-4 rounded-2xl bg-stone-50 p-4"><span className="grid h-16 w-16 place-items-center rounded-full bg-school-red text-lg font-semibold text-white">{viewing.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</span><div><p className="text-lg font-semibold text-stone-900">{viewing.name}</p><p className="text-sm text-stone-500">{viewing.email}</p><div className="mt-2 flex gap-2"><AdminStatusBadge value={viewing.role} /><AdminStatusBadge value={viewing.status} /></div></div></div>
           <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">{[...(viewing.role === "Student" ? [["LRN", viewing.lrn || "Not set"]] : []), ["Username", viewing.username || "Not set"], ...(viewing.role === "Teacher"
             ? [["Classes", viewing.className], ["Subjects", viewing.assignment]]
-            : [["Section", viewing.className], ["Subjects", viewing.assignment]]),["Last active", viewing.lastActive], ["Password last reset", viewing.passwordUpdatedAt || "Never"], ["Password status", viewing.mustChangePassword ? "Change required on next sign-in" : "Current"], ...(viewing.role === "Student" ? [["Contact number", viewing.contactNumber || "Not provided"], ["Guardian", viewing.guardianName || "Not provided"], ["Guardian contact", viewing.guardianContact || "Not provided"], ["Home address", viewing.address || "Not provided"]] : [])].map(([label, value]) => <div key={label} className={`rounded-xl border border-stone-200 p-4 ${label === "Home address" ? "sm:col-span-2" : ""}`}><dt className="text-xs font-semibold uppercase tracking-wide text-stone-400">{label}</dt><dd className="mt-1 text-sm font-semibold text-stone-800">{value}</dd></div>)}</dl>
+            : [["Section", viewing.className], ["Subjects", viewing.assignment]]),["Last active", viewing.lastActive], ["Password last reset", viewing.passwordUpdatedAt || "Never"], ["Password status", viewing.mustChangePassword ? "Change required on next sign-in" : "Current"], ...(viewing.role === "Student" ? [["Contact number", viewing.contactNumber ? formatMobile(viewing.contactNumber) : "Not provided"], ["Guardian", viewing.guardianName || "Not provided"], ["Guardian contact", viewing.guardianContact ? formatMobile(viewing.guardianContact) : "Not provided"], ["Home address", viewing.address || "Not provided"]] : [])].map(([label, value]) => <div key={label} className={`rounded-xl border border-stone-200 p-4 ${label === "Home address" ? "sm:col-span-2" : ""}`}><dt className="text-xs font-semibold uppercase tracking-wide text-stone-400">{label}</dt><dd className="mt-1 text-sm font-semibold text-stone-800">{value}</dd></div>)}</dl>
         </AdminModal>
       )}
 

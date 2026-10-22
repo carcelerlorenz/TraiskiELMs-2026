@@ -4,6 +4,9 @@ import { EmptyState } from "../UIFeedback";
 
 const badgeStyles = {
   Active: "bg-emerald-50 text-emerald-700",
+  Showing: "bg-emerald-50 text-emerald-700",
+  Scheduled: "bg-sky-50 text-sky-700",
+  Ended: "bg-stone-100 text-stone-600",
   Visible: "bg-emerald-50 text-emerald-700",
   Published: "bg-emerald-50 text-emerald-700",
   Resolved: "bg-emerald-50 text-emerald-700",

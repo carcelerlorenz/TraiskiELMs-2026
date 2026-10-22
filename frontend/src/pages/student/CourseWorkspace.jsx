@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import JoinClassButton from "../../components/JoinClassButton";
 import {
   BookOpen,
   ArrowLeft,
@@ -293,7 +292,6 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
               {activeSubject.teacher} • {activeSubject.schedule} •{" "}
               {activeSubject.units}
             </p>
-            <JoinClassButton link={activeSubject.meetingLink} className="mt-4 bg-white text-school-red shadow-sm hover:bg-amber-50" />
           </div>
         </div>
         <div className="h-1.5 bg-school-gold" />

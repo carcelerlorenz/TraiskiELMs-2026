@@ -105,8 +105,6 @@ export default function useTeacherStore(sessionKey) {
         run(() => teacherRequests.giveAssignment(assignmentId, details), "Could not give the assignment."),
       takeBackAssignment: (assignmentId) =>
         run(() => teacherRequests.takeBackAssignment(assignmentId), "Could not take back the assignment."),
-      saveMeetingLink: (classId, link) =>
-        run(() => teacherRequests.saveMeetingLink(classId, link), "Could not save the online class link."),
       saveQuizSettings: (lessonId, settings) =>
         run(() => teacherRequests.saveQuizSettings(lessonId, settings), "Could not save the quiz settings."),
       // Sends the grade time this teacher last saw. If another teacher graded
@@ -129,6 +127,8 @@ export default function useTeacherStore(sessionKey) {
         run(() => teacherRequests.updateModule(moduleId, changes), "Could not save the module."),
       archiveModule: (moduleId) =>
         run(() => teacherRequests.archiveModule(moduleId), "Could not archive the module."),
+      restoreModule: (moduleId) =>
+        run(() => teacherRequests.restoreModule(moduleId), "Could not restore the module."),
       saveHandout: (moduleId, file) =>
         run(() => teacherRequests.saveHandout(moduleId, file), "Could not upload the handout."),
       removeHandout: (moduleId) =>

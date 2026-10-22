@@ -223,7 +223,6 @@ export function buildStudentData(overview) {
       units: row.name,
       schedule: row.status === "active" ? days.trim() || "Schedule to be announced" : "Completed",
       fullSchedule: row.schedule ?? "",
-      meetingLink: row.status === "active" ? row.meeting_link ?? "" : "",
       image: subjectImage(row.subject_id, row.subject_name),
       enrolledAt: row.enrolled_at,
       active: row.status === "active",

@@ -3,7 +3,7 @@
 // Uploaded files and profile photos have their own size limits and are skipped.
 
 export const maxTextLength = 20_000;
-const skippedKeys = new Set(["file", "avatar"]);
+const skippedKeys = new Set(["file", "avatar", "photo", "image"]);
 const maxDepth = 5;
 
 function findTooLong(value, depth) {

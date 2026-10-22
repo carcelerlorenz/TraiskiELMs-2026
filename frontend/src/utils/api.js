@@ -12,6 +12,9 @@ const baseURL =
 // on the page cannot read. The browser sends it with every request
 // (withCredentials); the X-Requested-With header tells the server a change
 // really comes from this app, not from another website.
+// For plain links and images that cannot go through axios (profile photos).
+export const API_BASE_URL = baseURL;
+
 const API = axios.create({
   baseURL,
   withCredentials: true,

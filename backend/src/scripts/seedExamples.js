@@ -7,7 +7,7 @@ dotenv.config();
 // Adds the portal's example school data (the sample people, classes, work,
 // posts and messages the frontend used to show) as real database records.
 // Every example person gets an account: username firstname.lastname,
-// password from SEED_EXAMPLE_PASSWORD (12345 outside production). Nothing
+// password from SEED_EXAMPLE_PASSWORD (Srtvhs@2026 outside production). Nothing
 // existing is changed or removed, except that the
 // student123 demo login is also enrolled in the STEM 11-A classes, and the
 // teacher123 demo logins co-teach the teacher portal's example classes
@@ -24,8 +24,8 @@ dotenv.config();
 // Run with: npm run seed:examples (after npm run migrate)
 
 // Password for the new example accounts: SEED_EXAMPLE_PASSWORD in .env. The
-// easy default "12345" is only allowed outside production.
-const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "12345");
+// default "Srtvhs@2026" is only allowed outside production.
+const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "Srtvhs@2026");
 if (!password) {
     console.error("Set SEED_EXAMPLE_PASSWORD in .env before adding example accounts in production.");
     process.exit(1);

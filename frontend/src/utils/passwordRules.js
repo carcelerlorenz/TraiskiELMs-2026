@@ -1,0 +1,54 @@
+// Password rule for every password a person chooses: at least 8 characters
+// with a capital letter, a small letter, a number and a special character.
+// The server checks the same list (backend/src/utils/passwordRules.js).
+export const passwordRules = [
+  ["At least 8 characters", (value) => value.length >= 8],
+  ["A capital letter (A-Z)", (value) => /[A-Z]/.test(value)],
+  ["A small letter (a-z)", (value) => /[a-z]/.test(value)],
+  ["A number (0-9)", (value) => /\d/.test(value)],
+  ["A special character (like ! @ # ?)", (value) => /[^A-Za-z0-9\s]/.test(value)],
+];
+
+// (Also no space at the start or end, which copying often adds by mistake.)
+export const meetsPasswordRules = (value) => value === value.trim() && passwordRules.every(([, test]) => test(value));
+
+// Words people often build passwords from, which makes them easy to guess.
+const commonWords = ["password", "12345", "qwerty", "srtvhs", "traiski", "admin", "abc123", "iloveyou", "letmein"];
+
+// How hard the password is to guess, for the meter under the field:
+// weak (2 or fewer rules met), medium (some rules missing, or all met but
+// short or built on a common word), strong (all rules, 12+ characters).
+// { level, hint } or null while empty.
+export function passwordStrength(value) {
+  if (!value) return null;
+  const met = passwordRules.filter(([, test]) => test(value)).length;
+  if (met <= 2) return { level: "weak", hint: "Must contain:" };
+  if (met < passwordRules.length) return { level: "medium", hint: "Must contain:" };
+  if (commonWords.some((word) => value.toLowerCase().includes(word))) {
+    return { level: "medium", hint: "Avoid common words like \"password\", \"12345\" or the school's name." };
+  }
+  if (value.length < 12) return { level: "medium", hint: "Use 12 or more characters to make it strong." };
+  return { level: "strong", hint: "" };
+}
+
+export const passwordRuleMessage =
+  "Use at least 8 characters with a capital letter, a small letter, a number and a special character (like ! @ # ?).";
+
+// Temporary passwords the admin hands out: 10 characters that pass the rule,
+// without look-alikes (0/O, 1/l/I) so they can be read aloud or copied by hand.
+const groups = ["ABCDEFGHJKMNPQRSTUVWXYZ", "abcdefghjkmnpqrstuvwxyz", "23456789", "@#!?"];
+const randomIndex = (size) => {
+  const value = new Uint32Array(1);
+  crypto.getRandomValues(value);
+  return value[0] % size;
+};
+export function temporaryPassword(length = 10) {
+  const all = groups.join("");
+  const chars = groups.map((group) => group[randomIndex(group.length)]);
+  while (chars.length < length) chars.push(all[randomIndex(all.length)]);
+  for (let index = chars.length - 1; index > 0; index -= 1) {
+    const swap = randomIndex(index + 1);
+    [chars[index], chars[swap]] = [chars[swap], chars[index]];
+  }
+  return chars.join("");
+}

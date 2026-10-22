@@ -6,7 +6,6 @@ import { taughtBy } from "../utils/classAccess.js";
 import { gradingPeriods, syncLessonRows } from "../utils/lessons.js";
 import { removeUpload, saveUpload, UploadError } from "../utils/files.js";
 import { syncActivityPoints } from "../utils/rubric.js";
-import { readMeetingLink } from "../utils/meetingLink.js";
 import { maskBlockedWords } from "../utils/profanity.js";
 
 // Returns the class if it is active and taught (or co-taught) by this teacher, otherwise null.
@@ -96,7 +95,7 @@ export async function getOverview(req, res) {
         const teacherId = req.user.user_id;
 
         const [classes] = await pool.query(
-            `SELECT c.class_id, c.name, c.schedule, c.meeting_link, c.subject_id, s.subject_code, s.subject_name
+            `SELECT c.class_id, c.name, c.schedule, c.subject_id, s.subject_code, s.subject_name
              FROM classes c
              JOIN subjects s ON s.subject_id = c.subject_id
              WHERE ${taughtBy} AND c.status = 'active'
@@ -148,6 +147,15 @@ export async function getOverview(req, res) {
              FROM modules
              WHERE class_id IN (?) AND status <> 'archived'
              ORDER BY position, module_id`,
+            [classIds]
+        );
+
+        // Archived modules, so the teacher can restore one archived by mistake.
+        const [archivedModules] = await pool.query(
+            `SELECT module_id, class_id, title, grading_period, updated_at
+             FROM modules
+             WHERE class_id IN (?) AND status = 'archived'
+             ORDER BY updated_at DESC`,
             [classIds]
         );
 
@@ -203,7 +211,7 @@ export async function getOverview(req, res) {
 
         res.status(200).json({
             success: true,
-            data: { classes, roster, assignments, submissions, modules, lessons, announcements, hiddenTerms, lessonProgress, moduleCompletions, materials }
+            data: { classes, roster, assignments, submissions, modules, archivedModules, lessons, announcements, hiddenTerms, lessonProgress, moduleCompletions, materials }
         });
 
     } catch (error) {
@@ -809,6 +817,31 @@ export async function archiveModule(req, res) {
 }
 
 
+// RESTORE AN ARCHIVED MODULE: back in the class as it was (only teachers
+// archive modules, so the class's teacher may undo it).
+export async function restoreModule(req, res) {
+    try {
+        const [[moduleRecord]] = await pool.query(
+            `SELECT m.module_id, m.title
+             FROM modules m
+             JOIN classes c ON c.class_id = m.class_id
+             WHERE m.module_id = ? AND ${taughtBy} AND m.status = 'archived'`,
+            [req.params.id, req.user.user_id, req.user.user_id]
+        );
+        if (!moduleRecord) return notFound(res, "Archived module not found.");
+
+        await pool.query("UPDATE modules SET status = 'visible' WHERE module_id = ?", [moduleRecord.module_id]);
+        await logActivity(req, "Module restored", moduleRecord.title, "Content");
+
+        res.status(200).json({ success: true, message: "Module restored." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Restore module error:", error);
+        res.status(500).json({ success: false, message: "Failed to restore the module." });
+    }
+}
+
+
 // LESSON PREVIEW: the lesson as students see it, plus the quiz answers and how
 // far the class has got.
 export async function getLesson(req, res) {
@@ -1053,43 +1086,6 @@ export async function messageStudents(req, res) {
 // HIDE OR SHOW A TERM: hides every module of one grading period from the
 // class's students (for example during a quiz), without changing which
 // modules are published. body: { hidden: true | false }
-// ONLINE CLASS LINK for one of the teacher's classes; body: { link } (empty clears it).
-// Students of the class are notified when a link is added or changed.
-export async function saveMeetingLink(req, res) {
-    try {
-        const teacherId = req.user.user_id;
-        const { link, problem } = readMeetingLink(req.body.link);
-        if (problem) return res.status(400).json({ success: false, message: problem });
-
-        const [[classRow]] = await pool.query(
-            `SELECT c.class_id, c.name, c.meeting_link, s.subject_code, s.subject_name
-             FROM classes c JOIN subjects s ON s.subject_id = c.subject_id
-             WHERE c.class_id = ? AND ${taughtBy} AND c.status = 'active'`,
-            [req.params.classId, teacherId, teacherId]
-        );
-        if (!classRow) return res.status(404).json({ success: false, message: "Class not found." });
-
-        await pool.query("UPDATE classes SET meeting_link = ? WHERE class_id = ?", [link, classRow.class_id]);
-        if (link && link !== classRow.meeting_link) {
-            await notifyUsers(await getClassStudentIds(classRow.class_id), {
-                title: `${classRow.subject_name}: online class link`,
-                message: classRow.meeting_link ? "The online class link was changed. Open the subject to join." : "Your teacher added an online class link. Open the subject to join.",
-                category: "Announcement",
-                page: "Modules",
-                courseCode: classRow.subject_code,
-                courseTab: "Modules",
-                classId: classRow.class_id
-            });
-        }
-        await logActivity(req, link ? "Online class link saved" : "Online class link removed", `${classRow.subject_name} • ${classRow.name}`, "Class");
-        res.status(200).json({ success: true, message: link ? "Online class link saved." : "Online class link removed." });
-    } catch (error) {
-        if (dbErrorResponse(res, error)) return;
-        console.error("Save meeting link error:", error);
-        res.status(500).json({ success: false, message: "Failed to save the online class link." });
-    }
-}
-
 export async function setTermHidden(req, res) {
     try {
         const classRecord = await findOwnClass(req.user.user_id, req.params.classId);

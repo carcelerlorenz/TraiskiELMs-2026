@@ -130,13 +130,6 @@ export default function useAdminStore() {
         run(() => adminRequests.moderatePost(postId, status), ["peerPosts"], "Could not update the discussion."),
       moderateComment: (postId, commentId, status) =>
         run(() => adminRequests.moderateComment(commentId, status), ["peerPosts"], "Could not update the comment."),
-      // A newer photo sent meanwhile (409) reloads the list so the admin sees it.
-      reviewPhoto: (request, decision, reason) =>
-        run(() => adminRequests.reviewPhoto(request, decision, reason), ["photoRequests"], "Could not save the decision.")
-          .catch((error) => {
-            if (error.cause?.response?.status === 409 || error.cause?.response?.status === 404) reload(["photoRequests"]);
-            throw error;
-          }),
       addBlockedWord: (word, language) =>
         run(() => adminRequests.addBlockedWord(word, language), ["blockedWords"], "Could not block the word."),
       removeBlockedWord: (wordId) =>
