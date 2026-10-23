@@ -292,7 +292,8 @@ export async function createAssignment(req, res) {
         if (!classRecord) return notFound(res, "Class not found.");
 
         const give = req.body.give !== false;
-        const problem = validateAssignment(req.body, { needsDue: give });
+        const problem = validateAssignment(req.body, { needsDue: give })
+            || (give && new Date(req.body.due_date).getTime() <= Date.now() ? "The deadline must be later than now." : "");
         if (problem) return badRequest(res, problem);
         const title = req.body.title.trim();
 

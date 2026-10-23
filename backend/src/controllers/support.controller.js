@@ -55,11 +55,14 @@ export async function createConcern(req, res) {
         const { category, subject, details } = req.body;
         const priority = req.body.priority || "normal";
 
-        if (!category || !subject) {
+        if (!category || !String(subject ?? "").trim()) {
             return res.status(400).json({
                 success: false,
                 message: "Category and subject are required."
             });
+        }
+        if (!String(details ?? "").trim()) {
+            return res.status(400).json({ success: false, message: "Describe the concern in the details." });
         }
 
         if (!allowedPriority.includes(priority)) {

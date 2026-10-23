@@ -556,8 +556,22 @@ export async function updateMe(req, res) {
             });
         }
 
+        // The contact number receives sign-in and recovery codes: a real
+        // Philippine mobile number, saved as 09XXXXXXXXX. Students' contact
+        // details are kept by the administrator (User Management).
+        let phone;
+        if (contact_number !== undefined) {
+            if (req.user.role === "student") {
+                return res.status(403).json({ success: false, message: "Your contact number is kept by your school's TraiSki administrator." });
+            }
+            phone = normalizePhone(contact_number);
+            if (!phone) {
+                return res.status(400).json({ success: false, message: "Enter your mobile number: +63 and 10 digits starting with 9 (like +63 917 123 4567)." });
+            }
+        }
+
         // Only the fields sent are changed (e.g. a photo-only save keeps the contact number).
-        const changes = { contact_number, office_hours, bio };
+        const changes = { contact_number: phone, office_hours, bio };
         const columns = Object.keys(changes).filter((key) => changes[key] !== undefined);
 
         if (columns.length === 0 && avatar === undefined) {
