@@ -22,7 +22,13 @@ export async function protectAdminAccounts(req, res, next) {
             );
         }
         if (makesAdmin || target?.role === "admin" || target?.is_owner) {
-            return res.status(403).json({ success: false, message: "Only the System Owner can manage administrator accounts." });
+            const own = req.params.id && Number(req.params.id) === Number(req.user.user_id);
+            return res.status(403).json({
+                success: false,
+                message: own
+                    ? "Your own administrator account is managed by the System Owner. Ask them for changes."
+                    : "Only the System Owner can manage administrator accounts."
+            });
         }
         next();
     } catch (error) {

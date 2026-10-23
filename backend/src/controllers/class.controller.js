@@ -41,8 +41,10 @@ async function findClass(id) {
     return rows[0] ? toClass(rows[0]) : null;
 }
 
-// Checks the subject, teacher and students exist and have the right roles.
-async function validateClass(body) {
+// Checks the subject, teacher and students exist and have the right roles,
+// and that the section does not already have this subject (classId = the
+// class being edited, which may keep its own name and subject).
+async function validateClass(body, classId = null) {
     const { name, subject_id, teacher_id } = body;
     const status = body.status || "active";
     const studentIds = Array.isArray(body.student_ids) ? body.student_ids.map(Number) : [];
@@ -50,8 +52,13 @@ async function validateClass(body) {
     if (!name || !subject_id) return "Class name and subject are required.";
     if (!allowedStatus.includes(status)) return "Status must be active or inactive.";
 
-    const [subjects] = await pool.query("SELECT subject_id FROM subjects WHERE subject_id = ?", [subject_id]);
+    const [subjects] = await pool.query("SELECT subject_id, subject_name FROM subjects WHERE subject_id = ?", [subject_id]);
     if (subjects.length === 0) return "The selected subject does not exist.";
+    const [[duplicate]] = await pool.query(
+        "SELECT class_id FROM classes WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND subject_id = ? AND class_id <> ?",
+        [name, subject_id, classId ?? 0]
+    );
+    if (duplicate) return `${String(name).trim()} already has ${subjects[0].subject_name}. Open that class instead of adding another.`;
 
     if (teacher_id) {
         const [teachers] = await pool.query(
@@ -194,7 +201,7 @@ export async function updateClass(req, res) {
             });
         }
 
-        const problem = await validateClass(req.body);
+        const problem = await validateClass(req.body, req.params.id);
         if (problem) {
             return res.status(400).json({
                 success: false,

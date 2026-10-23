@@ -4,11 +4,17 @@ import { AdminModal, adminPrimaryButton, adminSecondaryButton } from "../../comp
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { buildXlsx, readSpreadsheet, saveBlob } from "../../utils/xlsx";
 
-const templateHeaders = ["LRN (students)", "First name", "Last name", "Role", "Section", "Email (optional)", "Username (optional)"];
+const templateHeaders = ["LRN (students)", "First name", "Last name", "Role", "Section", "Mobile number", "Guardian name", "Guardian mobile", "Home address", "Email (optional)", "Username (optional)"];
 
 // Which column holds what, recognised from the header text. A school list
 // (like the SF1) often has a single "Name" column as "DELA CRUZ, JUAN".
 const columnTests = [
+  // Guardian columns first, so "Guardian name" is not read as the name.
+  ["guardian_contact", /(guardian|parent).*(mobile|contact|phone|cell|number)/],
+  ["guardian_name", /guardian|parent/],
+  ["contact_number", /mobile|contact|phone|cell/],
+  ["email", /email/],
+  ["address", /address/],
   ["lrn", /^lrn|learnerreference/],
   ["name", /(?=.*last)(?=.*first)/],
   ["first_name", /first|given/],
@@ -79,6 +85,10 @@ function rowsFromSheet(sheet) {
       email: cell(row, "email"),
       username: cell(row, "username"),
       lrn: cell(row, "lrn"),
+      contact_number: cell(row, "contact_number"),
+      guardian_name: cell(row, "guardian_name"),
+      guardian_contact: cell(row, "guardian_contact"),
+      address: cell(row, "address"),
     }];
   });
 }
@@ -108,7 +118,7 @@ export default function ImportAccounts({ store, onClose, onDone }) {
   const created = checked.filter((row) => row.status === "ready" && row.password);
 
   const downloadTemplate = () =>
-    saveBlob(buildXlsx("Accounts", [templateHeaders], { boldRows: [0], widths: [16, 18, 18, 12, 14, 30, 22], freezeRows: 1 }), "TraiSki account list template.xlsx");
+    saveBlob(buildXlsx("Accounts", [templateHeaders], { boldRows: [0], widths: [16, 18, 18, 12, 14, 16, 22, 16, 30, 30, 22], freezeRows: 1 }), "TraiSki account list template.xlsx");
 
   const chooseFile = async (file) => {
     if (!file) return;

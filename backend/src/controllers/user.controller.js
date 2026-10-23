@@ -123,7 +123,7 @@ async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
     return "";
 }
 
-// The optional student details: Philippine mobile numbers (saved as
+// The contact details (required in the account form): Philippine mobile numbers (saved as
 // 09XXXXXXXXX whatever the admin typed, e.g. +63 917 123 4567) and a
 // guardian name with letters only. Fixes body in place; returns a message or "".
 function profileProblem(body) {
@@ -360,7 +360,11 @@ async function checkImportRows(input) {
             section: cleanText(raw.section),
             email: cleanText(raw.email).toLowerCase(),
             username: cleanText(raw.username),
-            lrn: cleanLrn(raw.lrn)
+            lrn: cleanLrn(raw.lrn),
+            contact_number: cleanText(raw.contact_number),
+            guardian_name: cleanText(raw.guardian_name),
+            guardian_contact: cleanText(raw.guardian_contact),
+            address: cleanText(raw.address).slice(0, 200)
         };
         const fail = (message) => ({ ...row, status: "problem", message });
         const skip = (message) => ({ ...row, status: "skipped", message });
@@ -393,6 +397,23 @@ async function checkImportRows(input) {
 
         const problem = accountProblem(row);
         if (problem) return fail(problem);
+        // Contact details: checked when given (saved as 09XXXXXXXXX); a row
+        // without them is still imported, with a reminder to add them.
+        for (const [key, label] of [["contact_number", "mobile number"], ["guardian_contact", "guardian's mobile number"]]) {
+            if (!row[key]) continue;
+            const phone = normalizePhone(row[key]);
+            if (!phone) return fail(`The ${label} ${row[key]} is not a Philippine mobile number (like 0917 123 4567).`);
+            row[key] = phone;
+        }
+        if (row.guardian_name) {
+            const bad = nameProblem("The guardian's name", row.guardian_name);
+            if (bad) return fail(bad);
+        }
+        if (row.role !== "student") Object.assign(row, { guardian_name: "", guardian_contact: "", address: "" });
+        const missing = row.role === "student"
+            ? !row.contact_number || !row.guardian_name || !row.guardian_contact || !row.address
+            : !row.contact_number;
+        row.reminder = missing ? "Contact details are missing; add them later in User Management (needed for sign-in codes)." : "";
         usedUsernames.add(row.username.toLowerCase());
         usedEmails.add(row.email);
 
@@ -400,11 +421,11 @@ async function checkImportRows(input) {
         if (row.role === "student" && row.section) {
             const section = sections.get(row.section.toLowerCase());
             if (!section) {
-                return { ...row, status: "ready", message: `No classes for ${row.section} yet, so the account is created without classes.`, section: "" };
+                return { ...row, status: "ready", message: [`No classes for ${row.section} yet, so the account is created without classes.`, row.reminder].filter(Boolean).join(" "), section: "" };
             }
             row.section = section;
         }
-        return { ...row, status: "ready", message: "" };
+        return { ...row, status: "ready", message: row.reminder };
     });
 }
 
@@ -442,9 +463,10 @@ export async function importUsers(req, res) {
             );
             row.user_id = result.insertId;
             await connection.query(
-                `INSERT INTO user_profiles (user_id, class_name, lrn, must_change_password, password_updated_at)
-                 VALUES (?, ?, ?, 1, NOW())`,
-                [row.user_id, row.role === "teacher" ? row.section.slice(0, 100) || null : null, row.lrn || null]
+                `INSERT INTO user_profiles (user_id, class_name, lrn, contact_number, guardian_name, guardian_contact, address, must_change_password, password_updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW())`,
+                [row.user_id, row.role === "teacher" ? row.section.slice(0, 100) || null : null, row.lrn || null,
+                    row.contact_number || null, row.guardian_name || null, row.guardian_contact || null, row.address || null]
             );
             const classIds = row.role === "student" && row.section
                 ? classRows.filter((item) => item.name === row.section).map((item) => item.class_id)
