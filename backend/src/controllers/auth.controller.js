@@ -7,7 +7,7 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { recordFailedLogin } from "../utils/usageMonitor.js";
 import { clearSessionCookie, deviceCookieName, readCookie, setDeviceCookie, setSessionCookie } from "../utils/session.js";
-import { normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
+import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
 const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
@@ -79,7 +79,6 @@ export async function forgetTrustedDevices(userId) {
 }
 // Demo mode (no SMS service) shows the code on the sign-in page, but never on
 // a real server.
-const showDemoCode = smsDemoMode && process.env.NODE_ENV !== "production";
 const codeLifetimeMinutes = 5;
 const challengeLifetimeMinutes = 15;
 const maxCodeAttempts = 5;
@@ -115,7 +114,9 @@ async function sendSignInCode(challenge, phone) {
 
 // What the sign-in page needs for the code step. In demo mode (no SMS
 // service configured) the code itself is included so it can be shown.
-function codeStepResponse(challenge, phone, code) {
+// `req` decides whether a demo code may be shown (utils/sms.js demoCodeAllowed).
+function codeStepResponse(req, challenge, phone, code) {
+    const showDemoCode = demoCodeAllowed(req);
     return {
         two_step: true,
         challenge: challenge.challenge_id,
@@ -123,7 +124,7 @@ function codeStepResponse(challenge, phone, code) {
         phone_hint: phone ? phoneHint(phone) : null,
         resend_after: phone ? resendWaitSeconds : 0,
         trust_days: trustDays,
-        demo: showDemoCode,
+        demo: smsDemoMode,
         ...(showDemoCode && code ? { demo_code: code } : {})
     };
 }
@@ -150,7 +151,7 @@ async function startSignInChallenge(res, user, remember) {
     return res.status(200).json({
         success: true,
         message: phone ? `We sent a code to ${phoneHint(phone)}.` : "Add your mobile number to finish signing in.",
-        data: codeStepResponse(challenge, phone, code)
+        data: codeStepResponse(res.req, challenge, phone, code)
     });
 }
 
@@ -189,7 +190,7 @@ export async function setSignInPhone(req, res) {
         }
         await pool.query("UPDATE sign_in_challenges SET new_phone = 1 WHERE challenge_id = ?", [challenge.challenge_id]);
         const code = await sendSignInCode(challenge, phone);
-        res.json({ success: true, message: `We sent a code to ${phoneHint(phone)}.`, data: codeStepResponse(challenge, phone, code) });
+        res.json({ success: true, message: `We sent a code to ${phoneHint(phone)}.`, data: codeStepResponse(req, challenge, phone, code) });
     } catch (error) {
         if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
         if (error instanceof SmsError) { console.error(error.message); return res.status(502).json({ success: false, message: "We could not send the text message right now. Please try again in a minute, or ask your school's TraiSki administrator." }); }
@@ -209,7 +210,7 @@ export async function resendSignInCode(req, res) {
             return res.status(429).json({ success: false, message: `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before asking for another code.` });
         }
         const code = await sendSignInCode(challenge, challenge.phone);
-        res.json({ success: true, message: `We sent a new code to ${phoneHint(challenge.phone)}.`, data: codeStepResponse(challenge, challenge.phone, code) });
+        res.json({ success: true, message: `We sent a new code to ${phoneHint(challenge.phone)}.`, data: codeStepResponse(req, challenge, challenge.phone, code) });
     } catch (error) {
         if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
         if (error instanceof SmsError) { console.error(error.message); return res.status(502).json({ success: false, message: "We could not send the text message right now. Please try again in a minute, or ask your school's TraiSki administrator." }); }

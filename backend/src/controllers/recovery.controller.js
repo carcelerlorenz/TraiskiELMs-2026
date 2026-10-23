@@ -5,7 +5,7 @@ import { passwordProblem } from "../utils/passwordRules.js";
 import { clearLoginLock } from "../middleware/rateLimit.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
-import { normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
+import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 import { forgetTrustedDevices } from "./auth.controller.js";
 import { matchingStep } from "../utils/totp.js";
 
@@ -21,8 +21,6 @@ const maxCodeAttempts = 5;
 const maxSendsPerChallenge = 4;
 const maxSendsPerUserPer15Minutes = 6;
 const resendWaitSeconds = 60;
-// Demo mode (no SMS service) shows the code on the page, never on a real server.
-const showDemoCode = smsDemoMode && process.env.NODE_ENV !== "production";
 
 const hashCode = (challengeId, code) => crypto.createHash("sha256").update(`${challengeId}:${code}`).digest("hex");
 const fail = (res, status, message, code) => res.status(status).json({ success: false, message, ...(code ? { code } : {}) });
@@ -50,12 +48,12 @@ async function sendCode(challenge) {
     return code;
 }
 
-const codeResponse = (challenge, code) => ({
+const codeResponse = (req, challenge, code) => ({
     challenge: challenge.challenge_id,
     phone_hint: phoneHint(challenge.phone),
     resend_after: resendWaitSeconds,
-    demo: showDemoCode,
-    ...(showDemoCode && code ? { demo_code: code } : {})
+    demo: smsDemoMode,
+    ...(demoCodeAllowed(req) && code ? { demo_code: code } : {})
 });
 
 async function findChallenge(challengeId) {
@@ -132,7 +130,7 @@ export async function textRecoveryCode(req, res) {
             return fail(res, 429, `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before asking for another code.`);
         }
         const code = await sendCode(challenge);
-        res.json({ success: true, message: `We sent a code to ${phoneHint(challenge.phone)}.`, data: codeResponse(challenge, code) });
+        res.json({ success: true, message: `We sent a code to ${phoneHint(challenge.phone)}.`, data: codeResponse(req, challenge, code) });
     } catch (error) {
         if (error instanceof SendLimit) return fail(res, 429, error.message);
         if (error instanceof SmsError) { console.error(error.message); return fail(res, 502, "We could not send the text message right now. Please try again in a minute."); }
@@ -151,7 +149,7 @@ export async function resendRecoveryCode(req, res) {
             return fail(res, 429, `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before asking for another code.`);
         }
         const code = await sendCode(challenge);
-        res.json({ success: true, message: `We sent a new code to ${phoneHint(challenge.phone)}.`, data: codeResponse(challenge, code) });
+        res.json({ success: true, message: `We sent a new code to ${phoneHint(challenge.phone)}.`, data: codeResponse(req, challenge, code) });
     } catch (error) {
         if (error instanceof SendLimit) return fail(res, 429, error.message);
         if (error instanceof SmsError) { console.error(error.message); return fail(res, 502, "We could not send the text message right now. Please try again in a minute."); }

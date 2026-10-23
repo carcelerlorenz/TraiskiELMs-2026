@@ -4,6 +4,18 @@
 // sign-in page shows the code so the feature can be shown without SMS credits.
 export const smsDemoMode = !process.env.SEMAPHORE_API_KEY;
 
+// In demo mode the code is shown on the page, but only to a browser on this
+// same computer (localhost) and never when NODE_ENV=production; anyone else
+// gets no code, so a server put online without SMS cannot be used to reset
+// someone's password. SMS_DEMO_CODES=always shows it to every browser (e.g. a
+// class demo over the school network); SMS_DEMO_CODES=off never shows it.
+const demoCodeSetting = (process.env.SMS_DEMO_CODES ?? "local").toLowerCase();
+const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+export function demoCodeAllowed(req) {
+    if (!smsDemoMode || process.env.NODE_ENV === "production" || demoCodeSetting === "off") return false;
+    return demoCodeSetting === "always" || loopback.has(req?.ip ?? req?.socket?.remoteAddress);
+}
+
 // Philippine mobile number in any common form (0917 123 4567, +639171234567,
 // 639171234567) as 09171234567, or null if it is not one.
 export function normalizePhone(value) {

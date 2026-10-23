@@ -115,10 +115,21 @@ messages. Never commit them, or any `.env` file, to GitHub.
 
 ## Sign-in codes
 
-After the password, TraiSki texts a 6-digit code to the user's phone. Without
-an SMS service key it runs in demo mode and shows the code on the sign-in
-page. Set `SIGN_IN_CODES=off` in `backend/.env` to sign in with the password
-only. See `backend/.env.example` for the SMS settings.
+After the password, TraiSki texts a 6-digit code to the user's phone (through
+Semaphore). Without an SMS service key it runs in demo mode: the code shows on
+the page, but only in a browser on the same computer and never with
+`NODE_ENV=production`. Set `SMS_DEMO_CODES=always` to show it on other
+computers too (for a class demo), or `SIGN_IN_CODES=off` to sign in with the
+password only. See `backend/.env.example` for the SMS settings.
+
+## Putting TraiSki on a real server
+
+- Turn on SMS (`SEMAPHORE_API_KEY` and `SEMAPHORE_SENDER_NAME`) and set
+  `NODE_ENV=production`, so codes are never shown on the page.
+- Give the database its own MySQL user with a strong password instead of
+  `root` with no password, and put that user in `DB_USER` / `DB_PASSWORD`.
+- Set `CORS_ORIGIN` to the website's address and use HTTPS.
+- Keep `backend/.env` private; it is never uploaded to GitHub.
 
 ## Useful commands (in `backend/`)
 

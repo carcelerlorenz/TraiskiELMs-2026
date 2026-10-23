@@ -109,6 +109,8 @@ export async function getClasses(req, res) {
         }
 
         const [rows] = await pool.query(`${classSelect}${where}${classGroup}`, params);
+        // Students see their classes, not who else is enrolled.
+        if (role === "student") rows.forEach((row) => { row.student_ids = null; });
 
         res.status(200).json({
             success: true,

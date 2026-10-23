@@ -614,7 +614,8 @@ export async function getUserById(req, res) {
 
         const [users] = await pool.query(`${userSelect} WHERE u.user_id = ?`, [id]);
 
-        if (users.length === 0) {
+        // The System Owner stays hidden from other admins, by id too.
+        if (users.length === 0 || (users[0].is_owner && !(await isOwner(req.user.user_id)))) {
             return res.status(404).json({
                 success: false,
                 message: "User not found."
