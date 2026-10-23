@@ -1,6 +1,7 @@
 import bcrypt from "bcrypt";
 import mysql from "mysql2/promise";
 import dotenv from "dotenv";
+import { sampleAnswer } from "./sampleAnswers.js";
 
 dotenv.config();
 
@@ -234,7 +235,7 @@ async function addSchoolExamples(db) {
                     `INSERT INTO assignments (subject_id, class_id, created_by, title, description, due_date, max_points, grading_period, competency, status, created_at)
                      VALUES (?, ?, ?, ?, ?, ?, ?, 'Prelim', ?, 'visible', ?)`,
                     [subjectIds[record.code], record.classId, record.teacherId, title,
-                        `Complete ${title.toLowerCase()} using the instructions discussed in class. Show your work clearly and upload one PDF copy before the deadline.`,
+                        `Complete ${title.toLowerCase()} using the instructions discussed in class. Show your work clearly and submit it before the deadline.`,
                         due, points, competency, created]
                 );
 
@@ -258,7 +259,7 @@ async function addSchoolExamples(db) {
                     await db.query(
                         `INSERT INTO submissions (assignment_id, student_id, submission_text, status, attempts, score, feedback, submitted_at, checked_at, checked_by)
                          VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
-                        [assignmentId, student.id, `${student.first}'s answer for ${title}.`, plan.graded ? "checked" : "pending",
+                        [assignmentId, student.id, sampleAnswer(title, seedIndex, student.first), plan.graded ? "checked" : "pending",
                             plan.graded ? Math.min(points, plan.score) : null, plan.graded ? feedbackLines[seedIndex % feedbackLines.length] : null,
                             submittedAt, plan.graded ? at(dueDays + 2) : null, plan.graded ? record.teacherId : null]
                     );

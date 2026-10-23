@@ -3,6 +3,9 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { taughtBy } from "../utils/classAccess.js";
 
+// "1 student", "2 students".
+const count = (n, singular, pluralForm = `${singular}s`) => `${n} ${n === 1 ? singular : pluralForm}`;
+
 const allowedStatus = ["active", "inactive"];
 
 const classSelect = `
@@ -282,8 +285,8 @@ export async function enrollSection(req, res) {
             "INSERT IGNORE INTO class_enrollments (class_id, student_id) VALUES ?",
             [classIds.flatMap((classId) => studentIds.map((studentId) => [classId, studentId]))]
         );
-        await logActivity(req, "Students enrolled in a section", `${studentIds.length} students • ${section} (${classIds.length} classes)`, "Class");
-        res.status(200).json({ success: true, message: `${studentIds.length} students enrolled in ${classIds.length} ${section} classes.` });
+        await logActivity(req, "Students enrolled in a section", `${count(studentIds.length, "student")} • ${section} (${count(classIds.length, "class", "classes")})`, "Class");
+        res.status(200).json({ success: true, message: `${count(studentIds.length, "student")} enrolled in ${count(classIds.length, `${section} class`, `${section} classes`)}.` });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Enroll section error:", error);
@@ -298,8 +301,8 @@ export async function removeFromSection(req, res) {
         if (!request) return;
         const { section, studentIds, classIds } = request;
         await pool.query("DELETE FROM class_enrollments WHERE class_id IN (?) AND student_id IN (?)", [classIds, studentIds]);
-        await logActivity(req, "Students removed from a section", `${studentIds.length} students • ${section}`, "Class");
-        res.status(200).json({ success: true, message: `${studentIds.length} students removed from ${section}.` });
+        await logActivity(req, "Students removed from a section", `${count(studentIds.length, "student")} • ${section}`, "Class");
+        res.status(200).json({ success: true, message: `${count(studentIds.length, "student")} removed from ${section}.` });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Remove from section error:", error);

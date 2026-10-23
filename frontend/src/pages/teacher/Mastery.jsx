@@ -1,51 +1,16 @@
 import { useMemo, useState } from "react";
 import useRememberedState from "../../hooks/useRememberedState";
-import {
-  Award,
-  BookOpenCheck,
-  ChevronDown,
-  CircleAlert,
-  Info,
-  Target,
-  TrendingUp,
-} from "lucide-react";
+import { AlertTriangle, ChevronDown, ClipboardList, Info, Target } from "lucide-react";
 import TeacherPageHeader from "../../components/TeacherPageHeader";
 import { EmptyState } from "../../components/UIFeedback";
-import { gradingPeriods, masteryThresholds } from "../../utils/teacherApi";
+import { AdminModal } from "../../components/admin/AdminUI";
+import { gradingPeriods } from "../../utils/teacherApi";
+import { byWeakest, levelRanges, masteryLevels, masteryRuleText, masteryThresholds } from "../../utils/mastery";
+import { plural } from "../../utils/plural";
 import { useTeacherData } from "../../contexts/teacherData";
+import { LevelBadge, MasteryBar } from "../../components/MasteryUI";
 
-const statusStyles = {
-  Mastered: {
-    badge: "border-emerald-600/20 bg-emerald-50 text-stone-800",
-    bar: "bg-emerald-600",
-  },
-  Proficient: {
-    badge: "border-school-gold/30 bg-amber-50 text-stone-800",
-    bar: "bg-school-gold",
-  },
-  Developing: {
-    badge: "border-stone-200 bg-stone-100 text-stone-700",
-    bar: "bg-amber-700",
-  },
-  "Needs Improvement": {
-    badge: "border-school-red/20 bg-red-50 text-school-red",
-    bar: "bg-school-red",
-  },
-  "No grades yet": {
-    badge: "border-stone-200 bg-white text-stone-500",
-    bar: "bg-stone-300",
-  },
-};
-
-// The four levels, highest first, with the score range each covers.
-const masteryLevels = [
-  ["Mastered", `${masteryThresholds.mastered}–100%`, "Ready to move on."],
-  ["Proficient", `${masteryThresholds.proficient}–${masteryThresholds.mastered - 1}%`, "Meets the expected level."],
-  ["Developing", `${masteryThresholds.developing}–${masteryThresholds.proficient - 1}%`, "Getting there; needs practice."],
-  ["Needs Improvement", `Below ${masteryThresholds.developing}%`, "Plan a review or remediation."],
-];
-
-function TeacherMastery() {
+function TeacherMastery({ onOpenClass }) {
   const { teacherSubjects } = useTeacherData();
   if (!teacherSubjects.length) {
     return (
@@ -53,7 +18,7 @@ function TeacherMastery() {
         <TeacherPageHeader
           eyebrow="Learning analytics"
           title="Mastery"
-          description="Track class performance across learning competencies."
+          description="Which competencies your class is weak in, and which students need help."
         />
         <section className="rounded-2xl border border-stone-200 bg-white shadow-sm">
           <EmptyState
@@ -65,51 +30,42 @@ function TeacherMastery() {
       </div>
     );
   }
-  return <MasteryReport />;
+  return <MasteryReport onOpenClass={onOpenClass} />;
 }
 
-function MasteryReport() {
+function MasteryReport({ onOpenClass }) {
   const { teacherSubjects, getMasteryData } = useTeacherData();
   const [subjectId, setSubjectId] = useRememberedState("mastery.subject", teacherSubjects[0].id);
   const subject =
     teacherSubjects.find((item) => item.id === subjectId) ?? teacherSubjects[0];
   const [sectionId, setSectionId] = useRememberedState("mastery.section", subject.sections[0].id);
   const [period, setPeriod] = useRememberedState("mastery.period", gradingPeriods[0]);
-  const [expandedCompetencyId, setExpandedCompetencyId] = useState(null);
+  const [view, setView] = useRememberedState("mastery.view", "competency");
+  const [sortBy, setSortBy] = useRememberedState("mastery.sort", "weakest");
+  const [expandedId, setExpandedId] = useState(null);
+  const [showRule, setShowRule] = useState(false);
   const section =
     subject.sections.find((item) => item.id === sectionId) ?? subject.sections[0];
-  const competencies = useMemo(
+  const { competencies, untagged, overall, students } = useMemo(
     () => getMasteryData(subject, section, period),
     [getMasteryData, period, section, subject],
   );
-  const measured = competencies.filter((item) => item.percentage !== null);
-  const overallMastery = measured.length
-    ? Math.round(
-        measured.reduce((total, item) => total + item.percentage, 0) /
-          measured.length,
-      )
-    : null;
-  const weakestCompetencies = [...measured]
-    .filter((item) => item.percentage < masteryThresholds.proficient)
-    .sort((a, b) => a.percentage - b.percentage)
-    .slice(0, 3);
-  const countOf = (status) => competencies.filter((item) => item.status === status).length;
-  const summaries = [
-    [overallMastery === null ? "—" : `${overallMastery}%`, "Overall Class Mastery", Target],
-    [countOf("Mastered"), "Mastered", BookOpenCheck],
-    [countOf("Proficient"), "Proficient", Award],
-    [countOf("Developing"), "Developing", TrendingUp],
-    [countOf("Needs Improvement"), "Needs Improvement", CircleAlert],
-  ];
-  const ungradedCount = countOf("No grades yet");
+  const sorted = [...competencies].sort(
+    sortBy === "weakest" ? byWeakest : (a, b) => a.name.localeCompare(b.name),
+  );
+  const needsReview = competencies.filter(
+    (item) => item.percentage !== null && item.percentage < masteryThresholds.proficient,
+  ).length;
+  const openAssignments = (assignmentId = null) => onOpenClass?.(subject, section, "Assignments", assignmentId);
 
+  const resetExpanded = () => setExpandedId(null);
   const changeSubject = (nextSubjectId) => {
     const nextSubject =
       teacherSubjects.find((item) => item.id === Number(nextSubjectId)) ??
       teacherSubjects[0];
     setSubjectId(nextSubject.id);
     setSectionId(nextSubject.sections[0].id);
-    setExpandedCompetencyId(null);
+    resetExpanded();
   };
 
   return (
@@ -117,21 +73,14 @@ function MasteryReport() {
       <TeacherPageHeader
         eyebrow="Learning analytics"
         title="Mastery"
-        description="Track class performance across learning competencies."
+        description="Which competencies your class is weak in, and which students need help."
       />
 
       <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <ContextSelect
-            id="mastery-subject"
-            label="Subject"
-            value={subject.id}
-            onChange={changeSubject}
-          >
+          <ContextSelect id="mastery-subject" label="Subject" value={subject.id} onChange={changeSubject}>
             {teacherSubjects.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
+              <option key={item.id} value={item.id}>{item.name}</option>
             ))}
           </ContextSelect>
           <ContextSelect
@@ -140,13 +89,11 @@ function MasteryReport() {
             value={section.id}
             onChange={(nextSectionId) => {
               setSectionId(Number(nextSectionId));
-              setExpandedCompetencyId(null);
+              resetExpanded();
             }}
           >
             {subject.sections.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
+              <option key={item.id} value={item.id}>{item.name}</option>
             ))}
           </ContextSelect>
           <ContextSelect
@@ -155,284 +102,278 @@ function MasteryReport() {
             value={period}
             onChange={(nextPeriod) => {
               setPeriod(nextPeriod);
-              setExpandedCompetencyId(null);
+              resetExpanded();
             }}
           >
             {gradingPeriods.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
+              <option key={item} value={item}>{item}</option>
             ))}
           </ContextSelect>
         </div>
       </section>
 
-      <details open className="group rounded-2xl border border-stone-200 bg-white shadow-sm">
-        <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-4">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber-50 text-school-red">
-            <Info className="h-4.5 w-4.5" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-semibold text-stone-900">How mastery is calculated</span>
-            <span className="block text-sm text-stone-500">Where these percentages come from and what each level means.</span>
-          </span>
-          <ChevronDown className="h-4 w-4 shrink-0 text-stone-400 transition group-open:rotate-180" />
-        </summary>
-        <div className="grid grid-cols-1 gap-5 border-t border-stone-100 px-5 py-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-          <ol className="space-y-3 text-sm leading-6 text-stone-600">
-            <li className="flex gap-3">
-              <StepNumber>1</StepNumber>
-              <span>
-                <b className="text-stone-800">You tag each assignment with a learning competency.</b>{" "}
-                Type it in the "Learning competency" field when you create or edit an assignment. Assignments without one are grouped under <i>General</i>.
-              </span>
-            </li>
-            <li className="flex gap-3">
-              <StepNumber>2</StepNumber>
-              <span>
-                <b className="text-stone-800">Each student's mastery = points earned ÷ points possible</b>{" "}
-                on their graded work for that competency in the chosen grading period. Example: 16/20 and 9/10 on two activities is 25/30 = 83%, so Proficient. Work that is not graded yet is not counted.
-              </span>
-            </li>
-            <li className="flex gap-3">
-              <StepNumber>3</StepNumber>
-              <span>
-                <b className="text-stone-800">The class percentage is the average of students with graded work.</b>{" "}
-                Overall Class Mastery averages the competencies that have grades. Open a competency to see each student's score.
-              </span>
-            </li>
-          </ol>
-          <div className="space-y-2">
-            {masteryLevels.map(([level, range, meaning]) => (
-              <div key={level} className="flex items-center gap-3 rounded-xl bg-stone-50 px-3 py-2">
-                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusStyles[level].bar}`} />
-                <span className="min-w-0 flex-1 text-sm">
-                  <b className="text-stone-800">{level}</b>
-                  <span className="text-stone-500"> · {meaning}</span>
-                </span>
-                <span className="shrink-0 text-sm font-bold tabular-nums text-stone-700">{range}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </details>
-
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        {summaries.map(([value, label, Icon], index) => (
-          <article
-            key={label}
-            className={`flex items-center gap-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm ${index === 0 ? "col-span-2 md:col-span-1" : ""}`}
-          >
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-amber-50 text-school-red">
-              <Icon className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-2xl font-bold text-stone-900">{value}</p>
-              <p className="text-sm text-stone-500">{label}</p>
-            </div>
-          </article>
-        ))}
-      </section>
-
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-          <div className="border-b border-stone-100 px-5 py-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-              Competency overview
-            </p>
-            <h2 className="mt-1 text-xl font-semibold text-stone-900">
-              {subject.name} · {section.name}
+      <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-3 border-b border-stone-100 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold text-stone-900">
+              {subject.name} · {section.name} · {period}
             </h2>
-            <p className="mt-1 text-sm text-stone-500">
-              {period} assignments, grouped by learning competency
-              {ungradedCount > 0 && ` · ${ungradedCount} with no grades yet`}
+            <p className="mt-1 text-sm text-stone-600">
+              <b className="text-stone-800">Class mastery: {overall === null ? "no grades yet" : `${overall}%`}</b>
+              {competencies.length > 0 && (
+                <>
+                  {" · "}
+                  {needsReview
+                    ? `${plural(needsReview, "competency", "competencies")} ${needsReview === 1 ? "needs" : "need"} review`
+                    : "no competency below 75%"}
+                </>
+              )}
+              {" · "}
+              <button type="button" onClick={() => setShowRule(true)} className="inline-flex items-center gap-1 font-semibold text-school-red hover:underline">
+                <Info className="h-3.5 w-3.5" /> How is mastery calculated?
+              </button>
             </p>
           </div>
-          {competencies.length === 0 ? (
+          {competencies.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              <Toggle
+                label="View"
+                value={view}
+                onChange={(next) => { setView(next); resetExpanded(); }}
+                options={[["competency", "By competency"], ["student", "Per student"]]}
+              />
+              {view === "competency" && (
+                <Toggle
+                  label="Sort"
+                  value={sortBy}
+                  onChange={setSortBy}
+                  options={[["weakest", "Weakest first"], ["name", "A–Z"]]}
+                />
+              )}
+            </div>
+          )}
+        </div>
+
+        {competencies.length === 0 ? (
+          untagged.length === 0 ? (
             <EmptyState
-              icon={BookOpenCheck}
-              title={`No ${period} assignments yet`}
-              description="Mastery is measured from graded assignments. Give or create an assignment for this grading period to start tracking it."
+              icon={ClipboardList}
+              title={`No ${period} activities given yet`}
+              description="Mastery is measured from activities given to students. Give an assignment for this grading period to start tracking it."
               compact
             />
           ) : (
-            <div className="divide-y divide-stone-100">
-              {competencies.map((competency) => {
-                const style = statusStyles[competency.status];
-                const expanded = expandedCompetencyId === competency.id;
-                const students = [...competency.students].sort(
-                  (a, b) => (a.percentage ?? 101) - (b.percentage ?? 101) || a.name.localeCompare(b.name),
-                );
-                return (
-                  <article key={competency.id}>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedCompetencyId((current) =>
-                          current === competency.id ? null : competency.id,
-                        )
-                      }
-                      aria-expanded={expanded}
-                      className="w-full px-5 py-4 text-left transition hover:bg-amber-50/60"
-                    >
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0">
-                          <h3 className="font-semibold text-stone-900">
-                            {competency.name}
-                          </h3>
-                          <p className="mt-1 text-sm text-stone-500">
-                            {competency.linkedAssessments.length} linked{" "}
-                            {competency.linkedAssessments.length === 1 ? "activity" : "activities"} ·{" "}
-                            {competency.studentsWithEvidence} of {competency.totalStudents} students graded
-                          </p>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span
-                            className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${style.badge}`}
-                          >
-                            {competency.status}
-                          </span>
-                          <span className="w-12 text-right text-sm font-bold text-stone-900">
-                            {competency.percentage === null ? "—" : `${competency.percentage}%`}
-                          </span>
-                          <ChevronDown
-                            className={`h-4 w-4 text-stone-400 transition ${expanded ? "rotate-180" : ""}`}
-                          />
-                        </div>
-                      </div>
-                      <div
-                        className="mt-3 h-2 overflow-hidden rounded-full bg-stone-200"
-                        role="progressbar"
-                        aria-label={`${competency.name} mastery`}
-                        aria-valuemin="0"
-                        aria-valuemax="100"
-                        aria-valuenow={competency.percentage ?? 0}
-                      >
-                        <div
-                          className={`h-full rounded-full ${style.bar}`}
-                          style={{ width: `${competency.percentage ?? 0}%` }}
-                        />
-                      </div>
-                    </button>
-                    {expanded && (
-                      <div className="space-y-4 border-t border-stone-100 bg-stone-50/60 px-5 py-4">
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-                          <div>
-                            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-                              Class performance
-                            </p>
-                            <p className="mt-2 text-sm font-semibold text-stone-800">
-                              {competency.studentsBelowMastery} of {competency.studentsWithEvidence} graded{" "}
-                              {competency.studentsWithEvidence === 1 ? "student is" : "students are"} below{" "}
-                              {masteryThresholds.proficient}% (Proficient)
-                            </p>
-                            <p className="mt-1 text-xs text-stone-500">
-                              {competency.totalStudents === competency.studentsWithEvidence
-                                ? "Every student has graded work for this competency."
-                                : `${competency.totalStudents - competency.studentsWithEvidence} of ${competency.totalStudents} students have no graded work here yet and are not counted.`}
-                            </p>
-                          </div>
-                          <div>
-                            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-                              Linked assessments
-                            </p>
-                            <div className="mt-2 flex flex-wrap gap-2">
-                              {competency.linkedAssessments.map((assessment) => (
-                                <span
-                                  key={assessment.id}
-                                  className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700"
-                                >
-                                  {assessment.name} · {assessment.maxScore} pts
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                        <div>
-                          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-                            Students, lowest first
-                          </p>
-                          {students.length === 0 ? (
-                            <p className="mt-2 text-sm text-stone-500">No students are enrolled in this section yet.</p>
-                          ) : (
-                            <ul className="mt-2 max-h-72 divide-y divide-stone-100 overflow-y-auto rounded-xl border border-stone-200 bg-white">
-                              {students.map((student) => (
-                                <li key={student.id} className="flex items-center gap-3 px-3 py-2 text-sm">
-                                  <span className="min-w-0 flex-1 truncate text-stone-800">{student.name}</span>
-                                  <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold ${statusStyles[student.status].badge}`}>
-                                    {student.status}
-                                  </span>
-                                  <span className="w-11 shrink-0 text-right font-bold tabular-nums text-stone-900">
-                                    {student.percentage === null ? "—" : `${student.percentage}%`}
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
+            <div className="px-5 py-10 text-center">
+              <ClipboardList className="mx-auto h-8 w-8 text-stone-400" />
+              <p className="mt-3 font-semibold text-stone-800">No competencies yet.</p>
+              <p className="mx-auto mt-1 max-w-md text-sm text-stone-500">
+                Add a learning competency when you create or edit an assignment.
+              </p>
+              <button type="button" onClick={() => openAssignments()} className="mt-4 rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark">
+                Go to Assignments
+              </button>
             </div>
-          )}
-        </section>
+          )
+        ) : view === "student" ? (
+          <PerStudentTable competencies={sorted} students={students} />
+        ) : (
+          <div className="divide-y divide-stone-100">
+            {sorted.map((competency) => (
+              <CompetencyRow
+                key={competency.id}
+                competency={competency}
+                expanded={expandedId === competency.id}
+                onToggle={() => setExpandedId((current) => (current === competency.id ? null : competency.id))}
+                onOpenAssignment={openAssignments}
+              />
+            ))}
+          </div>
+        )}
 
-        <aside className="h-fit overflow-hidden rounded-2xl border border-amber-200 bg-amber-50 shadow-sm">
-          <div className="border-b border-amber-200 px-5 py-4">
-            <div className="flex items-center gap-2 text-school-red">
-              <CircleAlert className="h-5 w-5" />
-              <p className="text-xs font-semibold uppercase tracking-wider">
-                Needs attention
+        {untagged.length > 0 && competencies.length > 0 && (
+          <div className="flex flex-col gap-2 border-t border-stone-100 bg-stone-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="font-semibold text-stone-800">Untagged activities ({untagged.length})</p>
+              <p className="truncate text-sm text-stone-500">
+                Not counted in mastery: {untagged.map((item) => item.name).join(", ")}
               </p>
             </div>
-            <h2 className="mt-2 text-lg font-semibold text-stone-900">
-              Topics for review
-            </h2>
-            <p className="mt-1 text-sm leading-5 text-stone-500">
-              Graded competencies below {masteryThresholds.proficient}%, lowest first. Prioritize these during review or remediation.
+            <button type="button" onClick={() => openAssignments()} className="shrink-0 text-sm font-semibold text-school-red hover:underline">
+              Add a competency to include them →
+            </button>
+          </div>
+        )}
+      </section>
+
+      {showRule && (
+        <AdminModal eyebrow="Mastery" title="How is mastery calculated?" onClose={() => setShowRule(false)}>
+          <div className="space-y-4 text-sm leading-6 text-stone-600">
+            <p>{masteryRuleText}</p>
+            <p>
+              A competency&apos;s class percentage is the <b className="text-stone-800">average of the students</b> who have counted work in it.
+              <b className="text-stone-800"> Class mastery averages the competencies</b>: each competency counts once, however many activities it has.
             </p>
+            <p>Untagged activities are not counted. When fewer than half the students have counted work, the bar is striped: the percentage may still change.</p>
+            <ul className="space-y-2">
+              {masteryLevels.map((level) => (
+                <li key={level} className="flex items-center justify-between gap-3 rounded-xl bg-stone-50 px-3 py-2">
+                  <LevelBadge level={level} />
+                  <span className="font-semibold tabular-nums text-stone-700">{levelRanges[level]}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-          <div className="space-y-2 p-4">
-            {weakestCompetencies.length === 0 ? (
-              <p className="rounded-xl bg-white p-3 text-sm text-stone-500">
-                {measured.length
-                  ? `Every graded competency is at ${masteryThresholds.proficient}% or above.`
-                  : "Nothing to review yet: no work has been graded for this grading period."}
-              </p>
-            ) : (
-              weakestCompetencies.map((competency, index) => (
-                <article
-                  key={competency.id}
-                  className="flex items-start gap-3 rounded-xl bg-white p-3"
-                >
-                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-red-50 text-sm font-bold text-school-red">
-                    {index + 1}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="text-sm font-semibold text-stone-800">
-                      {competency.name}
-                    </h3>
-                    <p className="mt-1 text-xs text-stone-500">
-                      {competency.percentage}% mastery · {competency.status} · {competency.studentsBelowMastery} students below {masteryThresholds.proficient}%
-                    </p>
-                  </div>
-                </article>
-              ))
-            )}
-          </div>
-        </aside>
-      </div>
+        </AdminModal>
+      )}
     </div>
   );
 }
 
-function StepNumber({ children }) {
+function CompetencyRow({ competency, expanded, onToggle, onOpenAssignment }) {
+  const students = [...competency.students].sort(
+    (a, b) => (a.percentage ?? 101) - (b.percentage ?? 101) || a.name.localeCompare(b.name),
+  );
   return (
-    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-school-red text-xs font-bold text-white">
-      {children}
-    </span>
+    <article>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        className="grid w-full grid-cols-1 gap-2 px-5 py-4 text-left transition hover:bg-amber-50 md:grid-cols-[minmax(0,1fr)_minmax(180px,260px)_150px_20px] md:items-center md:gap-4"
+      >
+        <span className="min-w-0">
+          <span className="block font-semibold text-stone-900">{competency.name}</span>
+          <span className="mt-0.5 block text-sm text-stone-500">
+            {competency.studentsCounted} of {plural(competency.totalStudents, "student")} counted ·{" "}
+            {plural(competency.linkedAssessments.length, "linked activity", "linked activities")}
+          </span>
+          {competency.thin && (
+            <span className="mt-1 flex items-center gap-1 text-xs font-semibold text-amber-800">
+              <AlertTriangle className="h-3.5 w-3.5" />
+              Only {competency.studentsCounted} of {plural(competency.totalStudents, "student")} counted. This percentage may change.
+            </span>
+          )}
+        </span>
+        <span className="flex items-center gap-3">
+          <span className="min-w-0 flex-1">
+            <MasteryBar percent={competency.percentage} level={competency.level} thin={competency.thin} label={`${competency.name} class mastery`} />
+          </span>
+          <span className="w-11 text-right text-sm font-bold tabular-nums text-stone-900">
+            {competency.percentage === null ? "—" : `${competency.percentage}%`}
+          </span>
+        </span>
+        <span><LevelBadge level={competency.level} /></span>
+        <ChevronDown className={`hidden h-4 w-4 text-stone-400 transition md:block ${expanded ? "rotate-180" : ""}`} />
+      </button>
+      {expanded && (
+        <div className="grid grid-cols-1 gap-5 border-t border-stone-100 bg-stone-50 px-5 py-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">Students, lowest first</p>
+            {students.length === 0 ? (
+              <p className="mt-2 text-sm text-stone-500">No students have this work yet.</p>
+            ) : (
+              <ul className="mt-2 max-h-80 divide-y divide-stone-100 overflow-y-auto rounded-xl border border-stone-200 bg-white">
+                {students.map((student) => {
+                  const below = student.percentage !== null && student.percentage < masteryThresholds.proficient;
+                  return (
+                    <li key={student.id} className={`flex items-center gap-3 px-3 py-2 text-sm ${below ? "bg-red-50" : ""}`}>
+                      <span className={`min-w-0 flex-1 truncate ${below ? "font-semibold text-school-red" : "text-stone-800"}`}>{student.name}</span>
+                      <LevelBadge level={student.level} />
+                      <span className="w-11 shrink-0 text-right font-bold tabular-nums text-stone-900">
+                        {student.percentage === null ? "—" : `${student.percentage}%`}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <p className="mt-2 text-xs text-stone-500">
+              {competency.studentsBelow
+                ? `${plural(competency.studentsBelow, "student")} below ${masteryThresholds.proficient}%, highlighted.`
+                : `No counted student is below ${masteryThresholds.proficient}%.`}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">Linked activities</p>
+            <ul className="mt-2 space-y-2">
+              {competency.linkedAssessments.map((assessment) => (
+                <li key={assessment.id}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAssignment(assessment.id)}
+                    className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-left text-sm hover:border-school-red/40 hover:bg-amber-50"
+                  >
+                    <b className="block text-stone-800">{assessment.name}</b>
+                    <span className="text-xs text-stone-500">{plural(assessment.maxScore, "point")} · Due {assessment.due} · Open submissions →</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
+
+// Students (rows) × competencies (columns): one student's strengths and
+// weaknesses at a glance.
+function PerStudentTable({ competencies, students }) {
+  const percentOf = (competency, studentId) => competency.students.find((row) => row.id === studentId) ?? null;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-max border-collapse text-left text-sm">
+        <thead className="bg-stone-50 text-xs uppercase tracking-wider text-stone-500">
+          <tr>
+            <th className="sticky left-0 z-10 min-w-48 border-b border-stone-200 bg-stone-50 px-5 py-3 font-semibold">Student</th>
+            {competencies.map((competency) => (
+              <th key={competency.id} className="min-w-36 max-w-48 border-b border-stone-200 px-3 py-3 text-center font-semibold normal-case tracking-normal text-stone-700">
+                {competency.name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-stone-100">
+          {[...students].sort((a, b) => a.name.localeCompare(b.name)).map((student) => (
+            <tr key={student.id} className="group">
+              <td className="sticky left-0 z-10 bg-white px-5 py-2.5 font-semibold text-stone-800 group-hover:bg-amber-50">{student.name}</td>
+              {competencies.map((competency) => {
+                const row = percentOf(competency, student.id);
+                return (
+                  <td key={competency.id} className="bg-white px-3 py-2.5 text-center group-hover:bg-amber-50">
+                    {!row ? (
+                      <span className="text-stone-500">Not assigned</span>
+                    ) : row.percentage === null ? (
+                      <span className="text-stone-500">—</span>
+                    ) : (
+                      <LevelBadge level={row.level}>{row.percentage}%</LevelBadge>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Toggle({ label, value, onChange, options }) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex rounded-xl border border-stone-200 bg-stone-50 p-1">
+      {options.map(([key, text]) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={value === key}
+          onClick={() => onChange(key)}
+          className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${value === key ? "bg-school-red text-white" : "text-stone-600 hover:bg-stone-100"}`}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
   );
 }
 

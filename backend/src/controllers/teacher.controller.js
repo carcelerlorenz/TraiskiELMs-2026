@@ -1,10 +1,11 @@
+import fs from "fs/promises";
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { getClassStudentIds, notifyUsers } from "../utils/notify.js";
 import { taughtBy } from "../utils/classAccess.js";
 import { gradingPeriods, syncLessonRows } from "../utils/lessons.js";
-import { removeUpload, saveUpload, UploadError } from "../utils/files.js";
+import { removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
 import { syncActivityPoints } from "../utils/rubric.js";
 import { maskBlockedWords } from "../utils/profanity.js";
 
@@ -23,7 +24,7 @@ async function findOwnClass(teacherId, classId) {
 async function findOwnAssignment(teacherId, assignmentId) {
     const [rows] = await pool.query(
         `SELECT a.assignment_id, a.title, a.class_id, a.module_id, a.max_points, a.assigned_at,
-                s.subject_code, s.subject_name, c.name AS class_name
+                c.subject_id, s.subject_code, s.subject_name, c.name AS class_name
          FROM assignments a
          JOIN classes c ON c.class_id = a.class_id
          JOIN subjects s ON s.subject_id = c.subject_id
@@ -56,6 +57,9 @@ function badRequest(res, message) {
 class UserError extends Error {}
 
 // `needsDue`: given assignments need a deadline; pre-made ones have none yet.
+// What students hand in: a written response, a file, or both.
+const submissionTypes = ["text", "file", "text_file"];
+
 function validateAssignment(body, { needsDue = true } = {}) {
     const maxPoints = Number(body.max_points ?? 100);
     if (!body.title?.trim()) return "Assignment title is required.";
@@ -63,6 +67,7 @@ function validateAssignment(body, { needsDue = true } = {}) {
     if (needsDue && (!body.due_date || Number.isNaN(new Date(body.due_date).getTime()))) return "A valid due date is required.";
     if (!Number.isInteger(maxPoints) || maxPoints < 1 || maxPoints > 1000) return "Points must be a whole number from 1 to 1000.";
     if (body.grading_period && !gradingPeriods.includes(body.grading_period)) return "Choose a valid grading period.";
+    if (body.submission_type && !submissionTypes.includes(body.submission_type)) return "Choose what students hand in.";
     return "";
 }
 
@@ -107,7 +112,7 @@ export async function getOverview(req, res) {
         if (classIds.length === 0) {
             return res.status(200).json({
                 success: true,
-                data: { classes: [], roster: [], assignments: [], submissions: [], modules: [], announcements: [], hiddenTerms: [], lessonProgress: [], moduleCompletions: [], materials: [] }
+                data: { classes: [], roster: [], assignments: [], submissions: [], modules: [], announcements: [], hiddenTerms: [], lessonProgress: [], moduleCompletions: [], materials: [], competencies: [], attempts: [] }
             });
         }
 
@@ -123,7 +128,7 @@ export async function getOverview(req, res) {
 
         const [assignments] = await pool.query(
             `SELECT assignment_id, class_id, module_id, title, description, due_date, allow_late, max_points,
-                    grading_period, competency, status, assigned_at, created_at
+                    grading_period, competency, submission_type, status, assigned_at, created_at
              FROM assignments
              WHERE class_id IN (?) AND status <> 'archived'
              ORDER BY due_date, assignment_id`,
@@ -133,13 +138,47 @@ export async function getOverview(req, res) {
         const assignmentIds = assignments.map((item) => item.assignment_id);
         const [submissions] = assignmentIds.length
             ? await pool.query(
-                `SELECT submission_id, assignment_id, student_id, file_name, file_path,
-                        submission_text, status, score, feedback, submitted_at, late, checked_at
+                `SELECT submission_id, assignment_id, student_id, file_name, file_path, file_size,
+                        submission_text, status, attempts, score, feedback, submitted_at, late, checked_at, teacher_viewed_at
                  FROM submissions
                  WHERE assignment_id IN (?) AND status <> 'draft'`,
                 [assignmentIds]
             )
             : [[]];
+
+        // Earlier attempts of these submissions (kept when a student submits again).
+        const submissionIds = submissions.map((row) => row.submission_id);
+        const [attempts] = submissionIds.length
+            ? await pool.query(
+                `SELECT submission_id, attempt_no, submission_text, file_name, file_size, submitted_at, late
+                 FROM submission_attempts
+                 WHERE submission_id IN (?)
+                 ORDER BY submission_id, attempt_no`,
+                [submissionIds]
+            )
+            : [[]];
+
+        // Older submissions were saved without their size: read it from the
+        // file once and keep it.
+        for (const row of submissions) {
+            if (!row.file_path || row.file_size !== null) continue;
+            const fullPath = resolveUpload(row.file_path);
+            const stat = fullPath ? await fs.stat(fullPath).catch(() => null) : null;
+            if (!stat) continue;
+            row.file_size = stat.size;
+            await pool.query("UPDATE submissions SET file_size = ? WHERE submission_id = ?", [stat.size, row.submission_id]);
+        }
+
+        // Learning competencies already used in these subjects (by any
+        // teacher), for the assignment form's list.
+        const [competencies] = await pool.query(
+            `SELECT DISTINCT subject_id, competency
+             FROM assignments
+             WHERE subject_id IN (SELECT subject_id FROM classes WHERE class_id IN (?))
+               AND competency IS NOT NULL AND competency <> '' AND status <> 'archived'
+             ORDER BY competency`,
+            [classIds]
+        );
 
         const [modules] = await pool.query(
             `SELECT module_id, class_id, title, description, lessons, position, grading_period, published, status,
@@ -211,7 +250,7 @@ export async function getOverview(req, res) {
 
         res.status(200).json({
             success: true,
-            data: { classes, roster, assignments, submissions, modules, archivedModules, lessons, announcements, hiddenTerms, lessonProgress, moduleCompletions, materials }
+            data: { classes, roster, assignments, submissions, modules, archivedModules, lessons, announcements, hiddenTerms, lessonProgress, moduleCompletions, materials, competencies, attempts }
         });
 
     } catch (error) {
@@ -282,6 +321,19 @@ async function inTransaction(work) {
 }
 
 
+// "Minerals & Rocks" and "minerals and rocks" are one competency: a name that
+// matches one already used in the subject takes that spelling.
+const competencyKey = (name) => String(name ?? "").toLowerCase().replace(/&/g, " and ").replace(/\s+/g, " ").trim();
+async function subjectCompetency(subjectId, raw) {
+    const name = String(raw ?? "").replace(/\s+/g, " ").trim().slice(0, 150);
+    if (!name) return null;
+    const [rows] = await pool.query(
+        "SELECT DISTINCT competency FROM assignments WHERE subject_id = ? AND competency IS NOT NULL",
+        [subjectId]
+    );
+    return rows.find((row) => competencyKey(row.competency) === competencyKey(name))?.competency ?? name;
+}
+
 // CREATE ASSIGNMENT in one of the teacher's classes.
 // body: title, description, due_date, max_points, grading_period, competency,
 //       module_id (optional: the module it belongs to; its term is used),
@@ -296,6 +348,7 @@ export async function createAssignment(req, res) {
             || (give && new Date(req.body.due_date).getTime() <= Date.now() ? "The deadline must be later than now." : "");
         if (problem) return badRequest(res, problem);
         const title = req.body.title.trim();
+        const competency = await subjectCompetency(classRecord.subject_id, req.body.competency);
 
         let moduleRecord = null;
         if (req.body.module_id) {
@@ -318,8 +371,8 @@ export async function createAssignment(req, res) {
 
             const [result] = await connection.query(
                 `INSERT INTO assignments
-                    (subject_id, class_id, module_id, created_by, title, description, due_date, allow_late, max_points, grading_period, competency, assigned_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    (subject_id, class_id, module_id, created_by, title, description, due_date, allow_late, max_points, grading_period, competency, submission_type, assigned_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     classRecord.subject_id,
                     classRecord.class_id,
@@ -331,7 +384,8 @@ export async function createAssignment(req, res) {
                     req.body.allow_late === false ? 0 : 1,
                     Number(req.body.max_points ?? 100),
                     moduleRecord?.grading_period ?? (req.body.grading_period || gradingPeriods[0]),
-                    req.body.competency?.trim() || null,
+                    competency,
+                    req.body.submission_type || "text_file",
                     give ? new Date() : null
                 ]
             );
@@ -400,7 +454,8 @@ export async function updateAssignment(req, res) {
         await inTransaction(async (connection) => {
             await connection.query(
                 `UPDATE assignments
-                 SET title = ?, description = ?, due_date = ?, allow_late = ?, max_points = ?, grading_period = ?, competency = ?
+                 SET title = ?, description = ?, due_date = ?, allow_late = ?, max_points = ?, grading_period = ?, competency = ?,
+                     submission_type = COALESCE(?, submission_type)
                  WHERE assignment_id = ?`,
                 [
                     title,
@@ -409,7 +464,8 @@ export async function updateAssignment(req, res) {
                     req.body.allow_late === false ? 0 : 1,
                     maxPoints,
                     gradingPeriod,
-                    req.body.competency?.trim() || null,
+                    await subjectCompetency(assignment.subject_id, req.body.competency),
+                    req.body.submission_type || null,
                     assignment.assignment_id
                 ]
             );

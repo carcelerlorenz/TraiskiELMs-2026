@@ -5,6 +5,7 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   ClipboardList,
@@ -29,7 +30,9 @@ import {
 import { useTeacherData } from "../../contexts/teacherData";
 import { gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { formatSchoolDate } from "../../utils/dateTime";
-import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHandout, openModuleMaterial } from "../../utils/sharedApi";
+import { gradeTotals, gradingRuleText, workStatus } from "../../utils/grading";
+import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHandout, openModuleMaterial, submissionAttemptLimit, submissionParts, submissionTypeLabels } from "../../utils/sharedApi";
+import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import { lessonIcons } from "../student/lessonIcons";
 import TeacherLessonView from "./TeacherLessonView";
 import PrintAttendanceButton from "./AttendanceSheet";
@@ -44,6 +47,9 @@ import { formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import UserAvatar from "../../components/UserAvatar";
+import { competencyKey } from "../../utils/mastery";
+import { plural } from "../../utils/plural";
+import { NoFile, SubmittedFile, WrittenAnswer } from "../../components/SubmissionParts";
 
 const tabs = [
   "Overview",
@@ -76,6 +82,8 @@ function ClassWorkspace({
   sectionId,
   initialTab = "Overview",
   initialAssignmentId = null,
+  initialStudentId = null,
+  onReturnToGradebook,
   onBack,
 }) {
   const teacherData = useTeacherData();
@@ -87,10 +95,11 @@ function ClassWorkspace({
   const [activeTab, setActiveTab] = useState(initialTab);
   const [selectedAssignmentId, setSelectedAssignmentId] =
     useState(initialAssignmentId);
-  const [selectedSubmissionId, setSelectedSubmissionId] = useState(null);
+  const [selectedSubmissionId, setSelectedSubmissionId] = useState(initialStudentId);
   const [submissionFilter, setSubmissionFilter] = useState(null);
-  // Grading opened from the Students or Grades tab goes back there.
-  const [reviewFrom, setReviewFrom] = useState(null);
+  // Grading opened from the Students or Grades tab (or the Gradebook page)
+  // goes back there.
+  const [reviewFrom, setReviewFrom] = useState(initialStudentId ? "Gradebook" : null);
 
   const selectedAssignment = assignments.find(
     (assignment) => assignment.id === selectedAssignmentId,
@@ -153,6 +162,9 @@ function ClassWorkspace({
     );
   } else if (activeTab === "Assignments") {
     if (selectedAssignment && selectedSubmission) {
+      // Previous / Next student, in the submission list's order.
+      const reviewOrder = selectedAssignment.submissions;
+      const reviewIndex = reviewOrder.findIndex((item) => item.id === selectedSubmission.id);
       workspaceContent = (
         <SubmissionReview
           key={`${selectedAssignment.id}-${selectedSubmission.id}`}
@@ -160,8 +172,15 @@ function ClassWorkspace({
           submission={selectedSubmission}
           subject={subject}
           section={section}
-          backLabel={reviewFrom ? `Back to ${reviewFrom}` : "Back to Submission List"}
+          backLabel={reviewFrom ? `Back to ${reviewFrom}` : "Back to Submissions"}
+          position={{ index: reviewIndex + 1, total: reviewOrder.length }}
+          onPrev={reviewIndex > 0 ? () => setSelectedSubmissionId(reviewOrder[reviewIndex - 1].id) : null}
+          onNext={reviewIndex < reviewOrder.length - 1 ? () => setSelectedSubmissionId(reviewOrder[reviewIndex + 1].id) : null}
           onBack={() => {
+            if (reviewFrom === "Gradebook") {
+              onReturnToGradebook?.();
+              return;
+            }
             setSelectedSubmissionId(null);
             if (reviewFrom) {
               setSelectedAssignmentId(null);
@@ -489,18 +508,17 @@ function StudentsPanel({ assignments, subject, section, onOpenSubmission }) {
         record: assignment.submissions.find((submission) => submission.id === id),
       }))
       .filter((item) => item.record);
-    const graded = work.filter((item) => item.record.grade !== null && item.record.grade !== undefined);
-    // Percent of points earned on graded work, like the Gradebook (raw points
-    // cannot be averaged when activities have different totals).
-    const earned = graded.reduce((total, item) => total + item.record.grade, 0);
-    const possible = graded.reduce((total, item) => total + item.assignment.maxPoints, 0);
+    // The Gradebook's rule (utils/grading): percent of points, missing work as 0.
+    const { percent } = gradeTotals(
+      work.map((item) => ({ status: workStatus(item.record), score: item.record.grade, maxScore: item.assignment.maxPoints })),
+    );
     return {
       id,
       name,
       lrn,
       work,
       missing: work.filter((item) => item.record.status === "Missing"),
-      average: possible ? Math.round((earned / possible) * 100) : null,
+      average: percent,
     };
   });
   const visibleStudents = students.filter(
@@ -531,7 +549,7 @@ function StudentsPanel({ assignments, subject, section, onOpenSubmission }) {
       </div>
       <dl className="grid gap-x-6 gap-y-1 border-b border-stone-100 bg-stone-50/60 px-5 py-3 text-xs text-stone-600 sm:grid-cols-2">
         <div><dt className="inline font-bold text-school-red">Missing:</dt> <dd className="inline">deadline passed and nothing handed in</dd></div>
-        <div><dt className="inline font-bold text-stone-800">Average:</dt> <dd className="inline">percent of points earned on graded work</dd></div>
+        <div><dt className="inline font-bold text-stone-800">Average:</dt> <dd className="inline">{gradingRuleText.replace(/^Average = /, "")}</dd></div>
       </dl>
 
       <div className="overflow-x-auto">
@@ -1442,7 +1460,7 @@ function AnnouncementsPanel({ announcements, subject, section, subjects, actions
                 >
                   <input type="checkbox" checked={picked} onChange={() => toggleSection(item.id)} className="h-4 w-4 accent-school-red" />
                   {item.name}
-                  <span className="text-xs font-normal text-stone-500">{item.students} students</span>
+                  <span className="text-xs font-normal text-stone-500">{plural(item.students, "student")}</span>
                 </label>
               );
             })}
@@ -1613,7 +1631,7 @@ function AssignmentList({ assignments, premade, subject, section, classOptions, 
                     <div key={item.id} className="flex flex-wrap items-center gap-3 border-b border-stone-200 px-3 py-2.5 last:border-0">
                       <span className="min-w-0 flex-1">
                         <b className="block text-sm text-stone-900">{item.title}</b>
-                        <span className="text-xs text-stone-500">{[moduleLabel(item.moduleId), `${item.maxPoints} points`].filter(Boolean).join(" • ")}</span>
+                        <span className="text-xs text-stone-500">{[moduleLabel(item.moduleId), plural(item.maxPoints, "point")].filter(Boolean).join(" • ")}</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1">
                         <button type="button" onClick={() => setGivingAssignment(item)} className="flex items-center gap-1.5 rounded-lg bg-school-red px-3 py-1.5 text-xs font-semibold text-white hover:bg-school-red-dark">
@@ -1778,6 +1796,13 @@ const isFutureDeadline = (value) => new Date(`${value}:00+08:00`).getTime() > Da
 // no deadline until they are given.
 function AssignmentForm({ assignment, subject, section, classOptions, modulesFor, initialModuleId = null, onClose, onSave }) {
   const isNew = !assignment.id;
+  // The subject's competencies, so the same one is not typed two ways
+  // ("Minerals & Rocks" / "Minerals and Rocks").
+  const competencyOptions = useTeacherData().getSubjectCompetencies(subject.id);
+  const matchingCompetency = (name) => competencyOptions.find((option) => competencyKey(option) === competencyKey(name)) ?? null;
+  const [addingCompetency, setAddingCompetency] = useState(
+    () => Boolean(assignment.competency) && !matchingCompetency(assignment.competency),
+  );
   const [form, setForm] = useState({
     classId: section.id,
     moduleId: initialModuleId ? String(initialModuleId) : "",
@@ -1788,6 +1813,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     maxPoints: String(assignment.maxPoints ?? 100),
     gradingPeriod: assignment.gradingPeriod ?? gradingPeriods[0],
     competency: assignment.competency ?? "",
+    submissionType: assignment.submissionType ?? "text_file",
     allowLate: assignment.allowLate ?? true,
   });
   const [baseline] = useState(() => JSON.stringify(form));
@@ -1814,6 +1840,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     try {
       await onSave({
         ...form,
+        competency: matchingCompetency(form.competency) ?? form.competency.replace(/\s+/g, " ").trim(),
         dueDate: needsDue ? form.dueDate : "",
         gradingPeriod: module ? module.gradingPeriod : form.gradingPeriod,
       });
@@ -1890,7 +1917,45 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
             <select value={form.gradingPeriod} onChange={update("gradingPeriod")} className={adminFieldClass}>{gradingPeriods.map((period) => <option key={period}>{period}</option>)}</select>
           )}
         </label>
-        <label className="text-sm font-semibold text-stone-700">Learning competency<input maxLength={150} value={form.competency} onChange={update("competency")} className={adminFieldClass} placeholder="Used for the mastery report" /></label>
+        <label className="text-sm font-semibold text-stone-700">
+          Students hand in
+          <select value={form.submissionType} onChange={update("submissionType")} className={adminFieldClass}>
+            {Object.entries(submissionTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
+          Learning competency <span className="font-normal text-stone-500">(used for Mastery)</span>
+          {addingCompetency ? (
+            <span className="flex gap-2">
+              <input maxLength={150} autoFocus value={form.competency} onChange={update("competency")} className={adminFieldClass} placeholder="New competency, e.g. Graphing functions" />
+              {competencyOptions.length > 0 && (
+                <button type="button" onClick={() => { setAddingCompetency(false); setForm((current) => ({ ...current, competency: "" })); }} className="mt-1.5 shrink-0 rounded-xl border border-stone-200 px-3 text-sm font-semibold text-stone-700 hover:bg-stone-50">
+                  Choose from list
+                </button>
+              )}
+            </span>
+          ) : (
+            <select
+              value={matchingCompetency(form.competency) ?? ""}
+              onChange={(event) => {
+                if (event.target.value === "__new") {
+                  setAddingCompetency(true);
+                  setForm((current) => ({ ...current, competency: "" }));
+                } else {
+                  setForm((current) => ({ ...current, competency: event.target.value }));
+                }
+              }}
+              className={adminFieldClass}
+            >
+              <option value="">No competency (not counted in Mastery)</option>
+              {competencyOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+              <option value="__new">+ Add new competency…</option>
+            </select>
+          )}
+          {addingCompetency && matchingCompetency(form.competency) && (
+            <span className="mt-1 block text-xs font-normal text-stone-500">Already in the list as “{matchingCompetency(form.competency)}”; that one will be used.</span>
+          )}
+        </label>
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red sm:col-span-2">{error}</p>}
       </div>
     </AdminModal>
@@ -1962,7 +2027,7 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
           <LateWorkOption checked={allowLate} onChange={setAllowLate} />
         </div>
         <p className="text-sm text-stone-500">
-          The {section.students} students in {section.name} will see it right away and get a notification. Its activity page appears in the module, and the grading table on that page matches the points.
+          {section.students === 1 ? "The 1 student" : `The ${section.students} students`} in {section.name} will see it right away and get a notification. Its activity page appears in the module, and the grading table on that page matches the points.
         </p>
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
       </div>
@@ -1981,6 +2046,8 @@ function SubmissionList({
 }) {
   const [messaging, setMessaging] = useState(null);
   const [notice, setNotice] = useState("");
+  const [fileError, setFileError] = useState("");
+  const [viewing, setViewing] = useState(null);
   const summary = [
     ["Submitted", assignment.submitted, "bg-stone-100 text-stone-900"],
     ["Missing", assignment.missing, "bg-red-50 text-school-red"],
@@ -2013,6 +2080,7 @@ function SubmissionList({
         </p>
       </div>
       {notice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner></div>}
+      {fileError && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner type="error" onDismiss={() => setFileError("")}>{fileError}</FeedbackBanner></div>}
 
       <div className="grid grid-cols-2 gap-3 border-b border-stone-100 p-4 sm:grid-cols-5 sm:p-5">
         {summary.map(([label, value, style]) => (
@@ -2040,6 +2108,7 @@ function SubmissionList({
           <span className="text-right">Grade</span>
           <span />
         </div>
+        <span className="w-24 py-3 text-center">File</span>
       </div>
       <div className="divide-y divide-stone-100">
         {visibleSubmissions.map((submission) => {
@@ -2082,6 +2151,33 @@ function SubmissionList({
               </span>
               <ChevronRight className="h-4 w-4 text-stone-300 group-hover:text-school-red" />
             </button>
+            <span className="flex w-24 shrink-0 items-center justify-center gap-1">
+              {submission.fileName && submission.submissionId && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setViewing(submission)}
+                    aria-label={`View ${submission.name}'s file`}
+                    title={`View ${submission.fileName}`}
+                    className="grid h-9 w-9 place-items-center rounded-lg text-stone-400 hover:bg-amber-50 hover:text-school-red"
+                  >
+                    <Eye className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFileError("");
+                      downloadSubmissionFile(submission.submissionId, submission.fileName).catch((error) => setFileError(error.message));
+                    }}
+                    aria-label={`Download ${submission.name}'s file`}
+                    title={`Download ${submission.fileName}`}
+                    className="grid h-9 w-9 place-items-center rounded-lg text-stone-400 hover:bg-amber-50 hover:text-school-red"
+                  >
+                    <Download className="h-5 w-5" />
+                  </button>
+                </>
+              )}
+            </span>
             <button
               type="button"
               onClick={() => setMessaging({ recipients: [submission], reminder: submission.status === "Missing" || submission.status === "Not submitted" })}
@@ -2095,6 +2191,14 @@ function SubmissionList({
           );
         })}
       </div>
+      {viewing && (
+        <SubmissionFileViewer
+          submissionId={viewing.submissionId}
+          fileName={viewing.fileName}
+          studentName={viewing.name}
+          onClose={() => setViewing(null)}
+        />
+      )}
       {messaging && (
         <MessageStudentsDialog
           recipients={messaging.recipients}
@@ -2182,6 +2286,9 @@ function SubmissionReview({
   backLabel,
   onBack,
   onSave,
+  position,
+  onPrev,
+  onNext,
 }) {
   const turnedIn = !["Missing", "Not submitted"].includes(submission.status);
   const [score, setScore] = useState(submission.grade?.toString() ?? "");
@@ -2191,9 +2298,11 @@ function SubmissionReview({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [confirmingGrade, setConfirmingGrade] = useState(false);
-  const [confirmingBack, setConfirmingBack] = useState(false);
+  // Leaving with an unsaved grade (Back, Previous or Next) asks first.
+  const [pendingLeave, setPendingLeave] = useState(null);
   const [messaging, setMessaging] = useState(false);
   const [messageNotice, setMessageNotice] = useState("");
+  const [fullScreenFile, setFullScreenFile] = useState(null);
   const hasUnsavedGrade =
     score !== (submission.grade?.toString() ?? "") ||
     feedback !== (submission.feedback ?? "");
@@ -2204,6 +2313,13 @@ function SubmissionReview({
     Number.isFinite(numericScore) &&
     numericScore >= 0 &&
     numericScore <= assignment.maxPoints;
+  const type = assignment.submissionType ?? "text_file";
+  const { showsText, showsFile } = submissionParts(type, Boolean(submission.text?.trim()), Boolean(submission.fileName));
+  const previousAttempts = submission.previousAttempts ?? [];
+  const leave = (action) => {
+    if (hasUnsavedGrade) setPendingLeave(() => action);
+    else action();
+  };
 
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -2235,33 +2351,51 @@ function SubmissionReview({
     }
   };
 
+  const navButton =
+    "inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-700 hover:bg-amber-50 hover:text-school-red disabled:cursor-not-allowed disabled:opacity-40";
+
   return (
     <div>
       <div className="border-b border-stone-100 px-5 py-4 sm:px-6">
-        <button
-          type="button"
-          onClick={() => {
-            if (hasUnsavedGrade) setConfirmingBack(true);
-            else onBack();
-          }}
-          className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          {backLabel}
-        </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => leave(onBack)}
+            className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            {backLabel}
+          </button>
+          {position && position.total > 1 && (
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={!onPrev} onClick={() => leave(onPrev)} className={navButton}>
+                <ChevronLeft className="h-4 w-4" /> Previous student
+              </button>
+              <span className="text-sm tabular-nums text-stone-500">{position.index} of {position.total}</span>
+              <button type="button" disabled={!onNext} onClick={() => leave(onNext)} className={navButton}>
+                Next student <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
         <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-school-red">
           Student Submission
         </p>
-        <h2 className="mt-1 text-2xl font-semibold text-stone-900">
-          {assignment.title}
-        </h2>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-2xl font-semibold text-stone-900">
+            {assignment.title}
+          </h2>
+          <span className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700" title="What students may hand in for this assignment">
+            Accepts: {submissionTypeLabels[type].toLowerCase()}
+          </span>
+        </div>
         <p className="mt-1 text-sm text-stone-500">
           {subject.name} / {section.name}
         </p>
       </div>
 
       <div className="grid grid-cols-1 gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <article className="space-y-5 rounded-xl border border-stone-200 bg-white p-5">
+        <article className="min-w-0 space-y-5 rounded-xl border border-stone-200 bg-white p-5">
           <div className="flex items-center gap-3">
             <UserAvatar userId={submission.id} name={submission.name} className="h-12 w-12 bg-school-red text-xs font-black text-white" />
             <div>
@@ -2297,7 +2431,7 @@ function SubmissionReview({
             />
           )}
 
-          <dl className="grid grid-cols-1 gap-3 rounded-xl bg-stone-50 p-4 sm:grid-cols-3">
+          <dl className="grid grid-cols-2 gap-3 rounded-xl bg-stone-50 p-4 xl:grid-cols-4">
             <SubmissionDetail label="Status">
               <span
                 className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[submission.status]}`}
@@ -2307,52 +2441,90 @@ function SubmissionReview({
             </SubmissionDetail>
             <SubmissionDetail label="Submitted">
               {submission.submittedAt}
+              {submission.isLate && <span className="block text-xs font-bold text-school-red">Submitted late</span>}
+            </SubmissionDetail>
+            <SubmissionDetail label="Attempt">
+              {turnedIn && submission.attempts > 0
+                ? `Attempt ${submission.attempts} of ${submissionAttemptLimit}`
+                : "-"}
             </SubmissionDetail>
             <SubmissionDetail label="Maximum points">
               {assignment.maxPoints}
             </SubmissionDetail>
           </dl>
 
-          <div>
+          <div className="space-y-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">
               Submitted work
             </p>
-            <div className="mt-2 flex items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 p-4">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-red-50 text-school-red">
-                <FileText className="h-5 w-5" />
-              </span>
-              <span className="min-w-0">
-                <b className="block truncate text-sm text-stone-900">
-                  {turnedIn
-                    ? submission.fileName || (submission.text ? "Written response" : "No file attached")
-                    : "Nothing handed in yet"}
-                </b>
-                <span className="text-xs text-stone-500">
-                  {turnedIn
-                    ? submission.text || "Student attachment"
-                    : "You can still record a score, for example for work handed in on paper."}
-                </span>
-              </span>
-              {submission.fileName && submission.submissionId && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadSubmissionFile(submission.submissionId, submission.fileName).catch((error) =>
-                      setSaveError(error.message),
-                    )
-                  }
-                  className="ml-auto shrink-0 rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-school-red hover:bg-red-50"
-                >
-                  Download
-                </button>
-              )}
-            </div>
+            {!turnedIn ? (
+              <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50 p-4">
+                <b className="block text-sm text-stone-900">Nothing handed in yet</b>
+                <span className="text-xs text-stone-500">You can still record a score, for example for work handed in on paper.</span>
+              </div>
+            ) : (
+              <>
+                {showsText && <WrittenAnswer text={submission.text} />}
+                {showsFile && (
+                  submission.fileName && submission.submissionId ? (
+                    <SubmittedFile
+                      submissionId={submission.submissionId}
+                      fileName={submission.fileName}
+                      fileSize={submission.fileSize}
+                      onFullScreen={() => setFullScreenFile({ fileName: submission.fileName, fileSize: submission.fileSize })}
+                      onError={setSaveError}
+                    />
+                  ) : (
+                    <NoFile />
+                  )
+                )}
+              </>
+            )}
+            {previousAttempts.length > 0 && (
+              <details className="rounded-xl border border-stone-200 bg-white">
+                <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-school-red">
+                  View previous attempts ({previousAttempts.length})
+                </summary>
+                <div className="space-y-4 border-t border-stone-100 p-4">
+                  {previousAttempts.map((attempt) => (
+                    <div key={attempt.attemptNo} className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+                        Attempt {attempt.attemptNo} · Submitted {attempt.submittedAt}
+                        {attempt.late && <span className="text-school-red"> · Submitted late</span>}
+                      </p>
+                      {(attempt.text || !attempt.fileName) && <WrittenAnswer text={attempt.text} />}
+                      {attempt.fileName && (
+                        <SubmittedFile
+                          submissionId={submission.submissionId}
+                          attemptNo={attempt.attemptNo}
+                          fileName={attempt.fileName}
+                          fileSize={attempt.fileSize}
+                          preview={false}
+                          onFullScreen={() => setFullScreenFile({ attemptNo: attempt.attemptNo, fileName: attempt.fileName, fileSize: attempt.fileSize })}
+                          onError={setSaveError}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
           </div>
+          {fullScreenFile && (
+            <SubmissionFileViewer
+              submissionId={submission.submissionId}
+              attemptNo={fullScreenFile.attemptNo ?? null}
+              fileName={fullScreenFile.fileName}
+              fileSize={fullScreenFile.fileSize}
+              studentName={submission.name}
+              onClose={() => setFullScreenFile(null)}
+            />
+          )}
         </article>
 
         <form
           onSubmit={handleSubmit}
-          className="rounded-xl border border-stone-200 bg-stone-50 p-5"
+          className="rounded-xl border border-stone-200 bg-stone-50 p-5 lg:sticky lg:top-4 lg:self-start"
         >
           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
             Grade submission
@@ -2448,14 +2620,18 @@ function SubmissionReview({
         onConfirm={confirmGradeSave}
       />
       <ConfirmDialog
-        open={confirmingBack}
+        open={Boolean(pendingLeave)}
         title="Discard unsaved changes?"
-        message="You have unsaved changes. If you go back now, your changes will be lost."
+        message="You have an unsaved score or feedback. If you leave this student now, your changes will be lost."
         confirmLabel="Discard changes"
         cancelLabel="Stay on page"
         variant="warning"
-        onCancel={() => setConfirmingBack(false)}
-        onConfirm={onBack}
+        onCancel={() => setPendingLeave(null)}
+        onConfirm={() => {
+          const action = pendingLeave;
+          setPendingLeave(null);
+          action?.();
+        }}
       />
     </div>
   );
@@ -2511,13 +2687,10 @@ function GradesTable({ assignments, subject, section, onOpenAssignment, onOpenSu
               const records = assignments.map((assignment) =>
                 assignment.submissions.find((submission) => submission.id === student.user_id) ?? null,
               );
-              // Percent of points earned on graded work, like the Gradebook.
-              const earned = records.reduce((total, record) => total + (record?.grade ?? 0), 0);
-              const possible = records.reduce(
-                (total, record, index) => total + (record?.grade == null ? 0 : assignments[index].maxPoints),
-                0,
-              );
-              const average = possible ? Math.round((earned / possible) * 100) : null;
+              // The Gradebook's rule (utils/grading): percent of points, missing work as 0.
+              const average = gradeTotals(
+                records.map((record, index) => ({ status: workStatus(record), score: record?.grade ?? null, maxScore: assignments[index].maxPoints })),
+              ).percent;
 
               return (
                 <tr key={student.user_id} className="hover:bg-amber-50/50">

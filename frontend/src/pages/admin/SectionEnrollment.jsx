@@ -3,6 +3,7 @@ import { useState } from "react";
 import { AdminEmptyState, AdminModal, adminPrimaryButton, adminSecondaryButton } from "../../components/admin/AdminUI";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import UserAvatar from "../../components/UserAvatar";
+import { plural } from "../../utils/plural";
 
 
 // The admin's section view: everyone in a section (e.g. STEM 11-A) and adding
@@ -83,7 +84,7 @@ export default function SectionEnrollment({ store, section, onClose }) {
               onClick={() => enroll(selected, `${selected.length} ${selected.length === 1 ? "student was" : "students were"} enrolled in all ${classCount} ${section.name} classes.`)}
               className={adminPrimaryButton}
             >
-              {saving ? "Enrolling..." : selected.length ? `Enroll ${selected.length} in all ${classCount} classes` : "Choose students to enroll"}
+              {saving ? "Enrolling..." : selected.length ? `Enroll ${selected.length} in ${classCount === 1 ? "the 1 class" : `all ${classCount} classes`}` : "Choose students to enroll"}
             </button>
           </>
         }
@@ -109,7 +110,7 @@ export default function SectionEnrollment({ store, section, onClose }) {
                     </span>
                     {classesIn < classCount && (
                       <button type="button" disabled={saving} onClick={() => enroll([student.id], `${student.name} is now in all ${classCount} ${section.name} classes.`)} className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100">
-                        In {classesIn} of {classCount} classes · Add to all
+                        In {classesIn} of {plural(classCount, "class", "classes")} · Add to all
                       </button>
                     )}
                     <button type="button" onClick={() => setRemoving(student)} aria-label={`Remove ${student.name} from ${section.name}`} title="Remove from section" className="grid h-8 w-8 place-items-center rounded-lg text-stone-400 hover:bg-red-50 hover:text-school-red">

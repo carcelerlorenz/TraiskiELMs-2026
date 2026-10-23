@@ -443,7 +443,7 @@ function Comment({ comment, discussion, isTeacher, reported, onApprove, onHelpfu
   return (
     <div className="mb-3 flex gap-3">
       <UserAvatar userId={comment.authorId} name={comment.author} className="h-8 w-8 bg-stone-700 text-xs font-black text-white" />
-      <div className={`min-w-0 rounded-xl px-3 py-2 shadow-sm ${comment.approvedBy ? "border border-emerald-200 bg-emerald-50/60" : "bg-white"}`}>
+      <div className={`min-w-0 rounded-xl px-3 py-2 shadow-sm ${comment.approvedBy ? "border border-emerald-600/30 border-l-4 border-l-emerald-600 bg-emerald-50" : "bg-white"}`}>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <p className="flex flex-wrap items-center gap-1.5 text-xs font-black text-stone-800">
             {comment.author}
@@ -452,22 +452,22 @@ function Comment({ comment, discussion, isTeacher, reported, onApprove, onHelpfu
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {isTeacher && (
-              <button type="button" onClick={() => onApprove(comment)} className={`flex items-center gap-1 text-xs font-bold ${comment.approvedBy ? "text-emerald-700 hover:text-school-red" : "text-stone-400 hover:text-emerald-700"}`}>
+              <button type="button" onClick={() => onApprove(comment)} className={`flex items-center gap-1 text-xs font-bold ${comment.approvedBy ? "text-emerald-700 hover:text-school-red" : "text-stone-500 hover:text-emerald-700"}`}>
                 <CheckCircle2 className="h-3 w-3" />{comment.approvedBy ? "Remove approval" : "Approve answer"}
               </button>
             )}
             {!isTeacher && discussion.mine && !comment.mine && (
-              <button type="button" onClick={() => onHelpful(comment)} className="flex items-center gap-1 text-xs font-bold text-stone-400 hover:text-emerald-700">
+              <button type="button" onClick={() => onHelpful(comment)} className="flex items-center gap-1 text-xs font-bold text-stone-500 hover:text-emerald-700">
                 <CheckCircle2 className="h-3 w-3" />{comment.helpful ? "Unmark" : "Mark helpful"}
               </button>
             )}
             {(isTeacher || comment.mine) && (
-              <button type="button" onClick={() => onDelete(discussion.id, comment)} className="flex items-center gap-1 text-xs font-bold text-stone-400 hover:text-school-red">
+              <button type="button" onClick={() => onDelete(discussion.id, comment)} className="flex items-center gap-1 text-xs font-bold text-stone-500 hover:text-school-red">
                 <Trash2 className="h-3 w-3" />{isTeacher && !comment.mine ? "Remove" : "Delete"}
               </button>
             )}
             {!isTeacher && (
-              <button type="button" disabled={reported} onClick={() => onReport({ key: reportKey, kind: "comment", label: `Comment by ${comment.author}`, discussionId: discussion.id, replyId: comment.id })} className="flex items-center gap-1 text-xs font-bold text-stone-400 hover:text-school-red disabled:text-emerald-600">
+              <button type="button" disabled={reported} onClick={() => onReport({ key: reportKey, kind: "comment", label: `Comment by ${comment.author}`, discussionId: discussion.id, replyId: comment.id })} className="flex items-center gap-1 text-xs font-bold text-stone-500 hover:text-school-red disabled:text-emerald-700">
                 <Flag className="h-3 w-3" />{reported ? "Reported" : "Report"}
               </button>
             )}
@@ -475,8 +475,8 @@ function Comment({ comment, discussion, isTeacher, reported, onApprove, onHelpfu
         </div>
         <p className="mt-1 text-sm text-stone-600">{comment.text}</p>
         {comment.approvedBy && (
-          <p className="mt-1.5 flex items-center gap-1 text-xs font-bold text-emerald-700">
-            <CheckCircle2 className="h-3.5 w-3.5" /> Approved by Teacher {comment.approvedBy}
+          <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-600/30">
+            <CheckCircle2 className="h-3.5 w-3.5" /> Teacher-approved answer · approved by {comment.approvedBy}
           </p>
         )}
         {comment.helpful && <p className="mt-1 text-xs font-bold text-stone-500">Marked helpful by the student who asked</p>}

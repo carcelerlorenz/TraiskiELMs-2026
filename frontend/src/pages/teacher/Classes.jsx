@@ -7,6 +7,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
+import { plural } from "../../utils/plural";
 
 function Classes({
   onOpenClass,
@@ -81,8 +82,7 @@ function Classes({
                   <span
                     className={`mt-1 block text-xs ${subject.id === item.id ? "text-red-100" : "text-stone-500"}`}
                   >
-                    {item.sections.length} sections • {item.studentCount}{" "}
-                    students
+                    {plural(item.sections.length, "section")} • {plural(item.studentCount, "student")}
                   </span>
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0" />
@@ -105,8 +105,7 @@ function Classes({
               </p>
               <h2 className="mt-1 text-2xl font-semibold">{subject.name}</h2>
               <p className="mt-1 text-sm text-white/80">
-                {subject.sections.length} sections • {subject.studentCount}{" "}
-                students • {subjectPending} to grade
+                {plural(subject.sections.length, "section")} • {plural(subject.studentCount, "student")} • {subjectPending} to grade
               </p>
             </div>
           </div>
@@ -160,7 +159,7 @@ function Classes({
               <div className="mt-4 space-y-3">
                 <Info
                   icon={UsersRound}
-                  title={`${section.students} students`}
+                  title={plural(section.students, "student")}
                   text="Currently enrolled"
                 />
                 <Info

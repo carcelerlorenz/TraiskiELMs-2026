@@ -5,6 +5,7 @@ import LessonBlocks from "../../components/LessonBlocks";
 import { FeedbackBanner } from "../../components/UIFeedback";
 import { teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { apiErrorMessage } from "../../utils/adminApi";
+import { plural } from "../../utils/plural";
 
 const kindLabels = { reading: "Lesson", activity: "Activity", quiz: "Quiz" };
 
@@ -64,7 +65,7 @@ function AssignmentPanel({ assignment, students, onGive, onOpenAssignment }) {
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">Pre-made assignment • not given yet</p>
           <p className="font-semibold text-stone-900">{assignment.title}</p>
-          <p className="text-sm text-stone-600">{assignment.maxPoints} points. Students cannot see this activity until you give it and set the deadline.</p>
+          <p className="text-sm text-stone-600">{plural(assignment.maxPoints, "point")}. Students cannot see this activity until you give it and set the deadline.</p>
         </div>
         <button type="button" onClick={() => onGive(assignment)} className="flex items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark">
           <Send className="h-4 w-4" />
@@ -82,7 +83,7 @@ function AssignmentPanel({ assignment, students, onGive, onOpenAssignment }) {
         <p className="text-sm text-stone-500">
           {[
             `Due ${assignment.due}`,
-            `${assignment.maxPoints} points`,
+            plural(assignment.maxPoints, "point"),
             `${assignment.submitted} of ${students} submitted`,
             assignment.adminStatus && assignment.adminStatus !== "visible" && "Hidden by an administrator",
           ].filter(Boolean).join(" • ")}

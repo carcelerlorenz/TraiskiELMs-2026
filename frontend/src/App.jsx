@@ -179,6 +179,9 @@ function App() {
     useState("Overview");
   const [selectedTeacherAssignmentId, setSelectedTeacherAssignmentId] =
     useState(null);
+  // A student's submission to open straight away (from the Gradebook).
+  const [selectedTeacherStudentId, setSelectedTeacherStudentId] =
+    useState(null);
   const [loadingMessage, setLoadingMessage] = useState(null);
   const [dirtySources, setDirtySources] = useState({});
   const [pendingNavigation, setPendingNavigation] = useState(null);
@@ -212,6 +215,7 @@ function App() {
         setSelectedTeacherClass(classContext);
         setSelectedTeacherClassTab(pendingRestore.teacherClassTab ?? "Overview");
         setSelectedTeacherAssignmentId(pendingRestore.teacherAssignmentId ?? null);
+        setSelectedTeacherStudentId(pendingRestore.teacherStudentId ?? null);
         setActivePage("Class Workspace");
       }
     } else {
@@ -419,6 +423,7 @@ function App() {
           setSelectedTeacherAssignmentId(
             destination.teacherAssignmentId ?? null,
           );
+          setSelectedTeacherStudentId(destination.teacherStudentId ?? null);
         } else {
           restoredPage = "Classes";
         }
@@ -612,11 +617,13 @@ function App() {
     section,
     tab = "Overview",
     assignmentId = null,
+    studentId = null,
   ) => requestNavigation(() => {
     showPortalLoading(`Getting ${section.name} ready`);
     setSelectedTeacherClass({ subject, section });
     setSelectedTeacherClassTab(tab);
     setSelectedTeacherAssignmentId(assignmentId);
+    setSelectedTeacherStudentId(studentId);
     setActivePage("Class Workspace");
     setSidebarOpen(false);
     pushPortalHistory("Class Workspace", {
@@ -624,6 +631,7 @@ function App() {
       teacherSectionId: section.id,
       teacherClassTab: tab,
       teacherAssignmentId: assignmentId,
+      teacherStudentId: studentId,
     });
   });
 
@@ -858,11 +866,13 @@ function App() {
             selectedTeacherClass &&
             findSection(selectedTeacherClass.subject.id, selectedTeacherClass.section.id) ? (
             <TeacherClassWorkspace
-              key={`${selectedTeacherClass.subject.id}:${selectedTeacherClass.section.id}:${selectedTeacherClassTab}:${selectedTeacherAssignmentId ?? "root"}`}
+              key={`${selectedTeacherClass.subject.id}:${selectedTeacherClass.section.id}:${selectedTeacherClassTab}:${selectedTeacherAssignmentId ?? "root"}:${selectedTeacherStudentId ?? ""}`}
               subjectId={selectedTeacherClass.subject.id}
               sectionId={selectedTeacherClass.section.id}
               initialTab={selectedTeacherClassTab}
               initialAssignmentId={selectedTeacherAssignmentId}
+              initialStudentId={selectedTeacherStudentId}
+              onReturnToGradebook={() => goToPage("Gradebook")}
               onBack={() => goToPage("Classes")}
             />
           ) : userRole === "teacher" && activePage === "Modules" ? (
@@ -878,9 +888,12 @@ function App() {
           ) : userRole === "teacher" && activePage === "Students" ? (
             <TeacherStudents onOpenClass={openTeacherClass} />
           ) : userRole === "teacher" && activePage === "Gradebook" ? (
-            <TeacherGradebook />
+            <TeacherGradebook
+              onOpenSubmission={(subject, section, assignmentId, studentId) =>
+                openTeacherClass(subject, section, "Assignments", assignmentId, studentId)}
+            />
           ) : userRole === "teacher" && activePage === "Mastery" ? (
-            <TeacherMastery />
+            <TeacherMastery onOpenClass={openTeacherClass} />
           ) : userRole === "teacher" && activePage === "Peer Learning" ? (
             <PeerLearningPage role="teacher" />
           ) : userRole === "teacher" && activePage === "Profile" ? (

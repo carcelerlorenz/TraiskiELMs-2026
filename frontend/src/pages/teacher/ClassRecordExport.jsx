@@ -4,17 +4,26 @@ import { FileSpreadsheet, Printer } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
 import { formatSchoolDate, getAcademicContext } from "../../utils/dateTime";
 import { buildXlsx, saveBlob } from "../../utils/xlsx";
+import { gradeTotals } from "../../utils/grading";
 
 // The class record of one section and grading period, in the order and
 // format a teacher hands in: learners by last name, each activity's score,
-// the total and the average.
+// the total and the average. Missing work counts as 0 (like the average);
+// work waiting for a grade or not due yet is named, not counted.
+const cellText = (cell) =>
+  cell.status === "graded" ? cell.score
+    : cell.status === "missing" ? 0
+      : cell.status === "ungraded" ? "Ungraded"
+        : cell.status === "notDue" ? "Not yet due"
+          : "";
+
 function classRecord(section, assessments, students, roster) {
   const lastNames = Object.fromEntries(roster.map((row) => [row.user_id, row]));
   const learners = students
     .map((student) => {
       const person = lastNames[student.id];
       const display = person?.lastName ? `${person.lastName.toUpperCase()}, ${person.firstName}` : student.name;
-      const total = student.scores.reduce((sum, score) => sum + (score ?? 0), 0);
+      const total = gradeTotals(student.cells.map((cell, index) => ({ ...cell, maxScore: assessments[index].maxScore }))).earned;
       return { ...student, display, total, sortKey: `${person?.lastName ?? student.name} ${person?.firstName ?? ""}` };
     })
     .sort((a, b) => a.sortKey.localeCompare(b.sortKey));
@@ -55,7 +64,7 @@ export default function ClassRecordExport({ subject, section, period, assessment
         index + 1,
         learner.lrn ?? "",
         learner.display,
-        ...learner.scores.map((score) => (score === null ? "" : score)),
+        ...learner.cells.map(cellText),
         learner.total,
         learner.average ?? "",
       ]),
@@ -120,7 +129,7 @@ export default function ClassRecordExport({ subject, section, period, assessment
                     <td className="attendance-no">{index + 1}</td>
                     <td className="attendance-lrn">{learner.lrn ?? ""}</td>
                     <td className="attendance-name">{learner.display}</td>
-                    {learner.scores.map((score, column) => <td key={assessments[column].id}>{score ?? ""}</td>)}
+                    {learner.cells.map((cell, column) => <td key={assessments[column].id}>{cellText(cell)}</td>)}
                     <td>{learner.total}</td>
                     <td>{learner.average === null ? "" : `${learner.average}%`}</td>
                   </tr>
@@ -128,7 +137,7 @@ export default function ClassRecordExport({ subject, section, period, assessment
               </tbody>
             </table>
             <footer>
-              <p className="attendance-legend">A blank score means the work has not been graded or was not submitted.</p>
+              <p className="attendance-legend">Missing work (deadline passed, nothing handed in) counts as 0. &quot;Ungraded&quot; and &quot;Not yet due&quot; work is not counted in the total or average until graded. A blank means the learner joined after the deadline.</p>
               <div className="attendance-signatures">
                 <div>
                   <span className="attendance-line">{teacherName}</span>

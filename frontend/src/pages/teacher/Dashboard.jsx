@@ -26,6 +26,7 @@ import {
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import DashboardSlides from "../../components/DashboardSlides";
 import { openAssignmentsOn } from "../../utils/teacherNav";
+import { plural } from "../../utils/plural";
 
 const statusStyle = {
   Ungraded: "bg-red-50 text-school-red",
@@ -401,8 +402,7 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
                       {subject.name}
                     </p>
                     <p className="mt-1 text-xs font-bold text-white/80">
-                      {subject.sections.length} sections •{" "}
-                      {subject.studentCount} students
+                      {plural(subject.sections.length, "section")} • {plural(subject.studentCount, "student")}
                     </p>
                   </div>
                 </div>

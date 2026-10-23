@@ -10,6 +10,7 @@ import {
 import { useTeacherData } from "../../contexts/teacherData";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import { formatSchoolDate, getAcademicContext, getSchoolDateParts } from "../../utils/dateTime";
+import { plural } from "../../utils/plural";
 
 const weekdayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const pad = (value) => String(value).padStart(2, "0");
@@ -140,7 +141,7 @@ export default function PrintAttendanceButton({ subject, section }) {
             )}
             <p className="text-sm text-stone-500">
               {roster.length
-                ? `${roster.length} students, listed alphabetically by last name.`
+                ? `${plural(roster.length, "student")}, listed alphabetically by last name.`
                 : "This class has no enrolled students yet."}
             </p>
           </div>

@@ -17,8 +17,6 @@ const subjectImage = (subjectId, name) =>
 
 const formatDue = (value) =>
   formatSchoolDate(new Date(value), { month: "short", day: "numeric", year: "numeric" });
-const formatShort = (value) =>
-  formatSchoolDate(new Date(value), { month: "short", day: "numeric" });
 
 const fullName = (first, last) => `${first ?? ""} ${last ?? ""}`.trim();
 
@@ -49,20 +47,11 @@ export const passingPercent = 75;
 // finished, work submitted, average of graded work and whether it is passing,
 // the next deadline, the competency to review and the last activity.
 function subjectReport(assignments, modules, progressByLesson) {
-  const graded = assignments.filter((item) => item.score !== null);
-  const possible = graded.reduce((sum, item) => sum + item.maxScore, 0);
-  const average = possible ? Math.round((graded.reduce((sum, item) => sum + item.score, 0) / possible) * 100) : null;
-
-  const byCompetency = {};
-  for (const item of graded) {
-    const entry = (byCompetency[item.competency] ??= { earned: 0, possible: 0 });
-    entry.earned += item.score;
-    entry.possible += item.maxScore;
-  }
-  const weakest = Object.entries(byCompetency)
-    .map(([name, { earned, possible: max }]) => ({ name, percent: max ? Math.round((earned / max) * 100) : 0 }))
-    .filter((item) => item.percent < passingPercent)
-    .sort((a, b) => a.percent - b.percent)[0] ?? null;
+  // The teacher's rule (utils/grading and utils/mastery): missing work counts
+  // as 0; ungraded and not-yet-due work is not counted.
+  const workItems = assignments.map((item) => ({ ...item, status: item.gradeStatus }));
+  const average = gradeTotals(workItems).percent;
+  const weakest = studentMastery(workItems).find((item) => item.percent !== null && item.percent < passingPercent) ?? null;
 
   const now = Date.now();
   const open = assignments.filter((item) => item.status === "To submit" || item.status === "Missing");
@@ -113,7 +102,7 @@ export function buildStudentData(overview) {
       id: row.assignment_id,
       classId: row.class_id,
       title: row.title,
-      start: formatShort(row.created_at),
+      start: formatDue(row.created_at),
       due: formatDue(row.due_date),
       dueDate: row.due_date,
       status: graded ? "Graded" : submitted ? "Submitted" : overdue ? "Missing" : "To submit",
@@ -122,10 +111,13 @@ export function buildStudentData(overview) {
       closed: overdue && !allowLate && !graded,
       score: graded && submission.score !== null ? Number(submission.score) : null,
       maxScore: row.max_points,
-      competency: row.competency || "General",
+      competency: row.competency ?? "",
+      // The grading rule's state (utils/grading): what counts toward averages.
+      gradeStatus: graded ? "graded" : submitted ? "ungraded" : overdue ? "missing" : "notDue",
       submittedAt: submitted || graded ? submission.submitted_at : null,
       feedback: graded ? submission.feedback ?? "" : "",
-      type: "File upload",
+      submissionType: row.submission_type ?? "text_file",
+      type: submissionTypeLabels[row.submission_type ?? "text_file"],
       instructions: row.description || "No instructions were added for this assignment.",
     };
   };
@@ -214,6 +206,9 @@ export function buildStudentData(overview) {
       teacherEmail: row.teacher_email ?? "",
       teacherOfficeHours: row.teacher_office_hours ?? "",
       teacherBio: row.teacher_bio ?? "",
+      coTeachers: (overview.coTeachers ?? [])
+        .filter((teacher) => teacher.class_id === row.class_id && teacher.user_id !== row.teacher_id)
+        .map((teacher) => ({ id: teacher.user_id, name: fullName(teacher.first_name, teacher.last_name), email: teacher.email ?? "" })),
       // Lessons finished when the subject has lesson pages, otherwise work submitted.
       progress: row.status !== "active"
         ? 100
@@ -238,6 +233,18 @@ export function buildStudentData(overview) {
     enrolledSubjects.map((subject) => [subject.code, subject.assignments]),
   );
 
+  const attemptsBySubmission = {};
+  for (const row of overview.attempts ?? []) {
+    (attemptsBySubmission[row.submission_id] ??= []).push({
+      attemptNo: row.attempt_no,
+      text: row.submission_text ?? "",
+      fileName: row.file_name ?? null,
+      fileSize: row.file_size ?? null,
+      submittedAt: row.submitted_at ? new Date(row.submitted_at).getTime() : null,
+      late: Boolean(row.late),
+    });
+  }
+
   // Keyed like the old localStorage record: `${subjectCode}:${assignmentId}`.
   const studentSubmissions = {};
   for (const subject of enrolledSubjects) {
@@ -249,9 +256,14 @@ export function buildStudentData(overview) {
         status: row.status === "checked" ? "Graded" : row.status === "pending" ? "Submitted for grading" : "Draft saved",
         attachmentName: row.file_name ?? "",
         fileSize: row.file_size ?? null,
+        viewedAt: row.teacher_viewed_at ? new Date(row.teacher_viewed_at).getTime() : null,
         text: row.submission_text ?? "",
         attempts: row.attempts,
         updatedAt: row.submitted_at ? new Date(row.submitted_at).getTime() : null,
+        late: Boolean(row.late),
+        gradedBy: row.status === "checked" ? row.graded_by_name ?? "" : "",
+        gradedAt: row.status === "checked" && row.checked_at ? new Date(row.checked_at).getTime() : null,
+        previousAttempts: attemptsBySubmission[row.submission_id] ?? [],
       };
     }
   }
@@ -378,7 +390,9 @@ export const emptyStudentOverview = {
   classmates: [],
 };
 
-import { maxUploadBytes, readFileAsDataUrl } from "./sharedApi";
+import { maxUploadBytes, readFileAsDataUrl, submissionTypeLabels } from "./sharedApi";
+import { gradeTotals } from "./grading";
+import { studentMastery } from "./mastery";
 
 export { maxUploadBytes };
 

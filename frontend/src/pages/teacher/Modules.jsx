@@ -5,6 +5,7 @@ import { EmptyState } from "../../components/UIFeedback";
 import { useTeacherData } from "../../contexts/teacherData";
 import { gradingPeriods } from "../../utils/teacherApi";
 import useRememberedState from "../../hooks/useRememberedState";
+import { plural } from "../../utils/plural";
 
 const allValue = "all";
 
@@ -164,7 +165,7 @@ function TeacherModules({ onOpenClass }) {
                 <div className="absolute bottom-4 left-5 right-5 text-white">
                   <h2 className="text-xl font-black">{subject.name}</h2>
                   <p className="mt-1 text-xs font-semibold text-white/80">
-                    {published} of {total} modules published
+                    {published} of {plural(total, "module")} published
                   </p>
                 </div>
               </div>

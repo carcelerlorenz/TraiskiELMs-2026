@@ -23,6 +23,7 @@ import useDialogAccessibility from "../../hooks/useDialogAccessibility";
 import { FeedbackBanner } from "../../components/UIFeedback";
 import AuthenticatorSetup from "../../components/AuthenticatorSetup";
 import { formatMobile, localMobile, toMobile } from "../../utils/phone";
+import { plural } from "../../utils/plural";
 
 const emptyProfile = { id: "", name: "", email: "", username: "", advisoryClass: "", phone: "", officeHours: "", bio: "", avatar: "" };
 
@@ -141,7 +142,7 @@ function TeacherProfile({ onOpenClass }) {
 
           <article className="rounded-2xl border border-stone-200 bg-white shadow-sm">
             <div className="border-b border-stone-100 px-5 py-4 sm:px-6"><p className="text-xs font-black uppercase tracking-wider text-school-red">Teaching load</p><h2 className="mt-1 text-xl font-black text-stone-900">Assigned subjects and sections</h2></div>
-            <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-2">{teacherSubjects.map((subject) => <article key={subject.id} className="overflow-hidden rounded-xl border border-stone-200"><div className="relative h-28 overflow-hidden"><img src={subject.image} alt="" className="h-full w-full object-cover" /><div className="absolute inset-0 bg-gradient-to-t from-black/90 to-transparent" /><div className="absolute bottom-3 left-4 right-4"><h3 className="font-black text-white">{subject.name}</h3><p className="mt-1 text-xs text-white/75">{subject.studentCount} enrollments across {subject.sections.length} sections</p></div></div><div className="space-y-2 p-3">{subject.sections.map((section) => <button key={section.id} type="button" onClick={() => onOpenClass(subject, section)} className="group flex w-full items-center justify-between rounded-lg bg-stone-50 px-3 py-2.5 text-left hover:bg-amber-50"><span><b className="block text-sm text-stone-800">{section.name}</b><span className="text-xs text-stone-500">{section.schedule}</span></span><ChevronRight className="h-4 w-4 text-stone-300 group-hover:text-school-red" /></button>)}</div></article>)}</div>
+            <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-2">{teacherSubjects.map((subject) => <article key={subject.id} className="overflow-hidden rounded-xl border border-stone-200"><div className="relative h-28 overflow-hidden"><img src={subject.image} alt="" className="h-full w-full object-cover" /><div className="absolute inset-0 bg-gradient-to-t from-black/90 to-transparent" /><div className="absolute bottom-3 left-4 right-4"><h3 className="font-black text-white">{subject.name}</h3><p className="mt-1 text-xs text-white/75">{plural(subject.studentCount, "enrollment")} across {plural(subject.sections.length, "section")}</p></div></div><div className="space-y-2 p-3">{subject.sections.map((section) => <button key={section.id} type="button" onClick={() => onOpenClass(subject, section)} className="group flex w-full items-center justify-between rounded-lg bg-stone-50 px-3 py-2.5 text-left hover:bg-amber-50"><span><b className="block text-sm text-stone-800">{section.name}</b><span className="text-xs text-stone-500">{section.schedule}</span></span><ChevronRight className="h-4 w-4 text-stone-300 group-hover:text-school-red" /></button>)}</div></article>)}</div>
           </article>
         </main>
 

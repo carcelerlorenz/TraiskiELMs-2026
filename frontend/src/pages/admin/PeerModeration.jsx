@@ -22,6 +22,7 @@ import {
 import usePaged from "../../hooks/usePaged";
 import TextWithLinks from "../../components/admin/TextWithLinks";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
+import { plural } from "../../utils/plural";
 
 function getOpenReports(post) {
   const postReports = (post.reportEntries ?? [])
@@ -400,7 +401,7 @@ function PeerModeration({ store }) {
                       <TextWithLinks text={post.body} />
                     </p>
                     <p className="mt-3 text-xs text-stone-400">
-                      {post.author} • {post.created} • {post.comments.length} comments
+                      {post.author} • {post.created} • {plural(post.comments.length, "comment")}
                     </p>
                     {openReports.length > 0 && (
                       <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3">
