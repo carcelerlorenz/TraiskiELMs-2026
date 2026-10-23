@@ -279,7 +279,7 @@ function Sidebar({
               <LogOut className="h-5 w-5" />
             </span>
 
-            <span>Log out</span>
+            <span>Sign out</span>
           </button>
         </div>
       </aside>

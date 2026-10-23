@@ -74,7 +74,7 @@ function NotificationsPage({
             </div>
             <h1 className="mt-2 text-2xl font-black sm:text-3xl">Notifications</h1>
             <p className="mt-2 text-sm text-red-100">
-              Assignments, grades, course updates, and school announcements in
+              Assignments, grades, subject updates, and school announcements in
               one place.
             </p>
           </div>

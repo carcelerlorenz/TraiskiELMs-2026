@@ -122,7 +122,7 @@ function TeacherHelpSupport({ onNavigate }) {
       <LegalLinks onNavigate={onNavigate} />
       <ConfirmDialog
         open={confirmingRequest}
-        title="Submit This Support Request?"
+        title="Submit this help request?"
         message={`Your ${form.priority.toLowerCase()} priority “${form.subject || "support"}” concern will be sent to the SRTVHS support team.`}
         confirmLabel="Submit request"
         processingLabel="Submitting..."

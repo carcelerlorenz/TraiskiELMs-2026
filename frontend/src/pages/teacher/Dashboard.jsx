@@ -532,7 +532,7 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
       </section>
       <ConfirmDialog
         open={confirmingAnnouncement}
-        title="Post This Announcement?"
+        title="Post this announcement?"
         message={`Your message will be published to ${announcementAudience}. Review the audience and message before continuing.`}
         confirmLabel="Post announcement"
         processingLabel="Posting..."

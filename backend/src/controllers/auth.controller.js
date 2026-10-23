@@ -325,7 +325,7 @@ export async function login(req, res) {
         if (!rawLogin || !rawPassword) {
             return res.status(400).json({
                 success: false,
-                message: "Username/Email and password are required."
+                message: "Enter your username or email and your password."
             });
         }
 

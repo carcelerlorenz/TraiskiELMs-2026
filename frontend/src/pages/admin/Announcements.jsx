@@ -73,7 +73,7 @@ function Announcements({ store }) {
       </section>
       <ConfirmDialog
         open={Boolean(pendingAnnouncement)}
-        title="Publish This Announcement?"
+        title="Publish this announcement?"
         message={pendingAnnouncement ? `“${pendingAnnouncement.title}” will be published to ${pendingAnnouncement.audience}.` : ""}
         confirmLabel="Publish announcement"
         processingLabel="Publishing..."

@@ -916,10 +916,10 @@ function App() {
       </main>
       <ConfirmDialog
         open={Boolean(pendingNavigation)}
-        title="Discard Unsaved Changes?"
+        title="Discard unsaved changes?"
         message="You have unsaved changes. If you leave this page, your changes will be lost."
-        confirmLabel="Discard Changes"
-        cancelLabel="Stay on Page"
+        confirmLabel="Discard changes"
+        cancelLabel="Stay on page"
         processingLabel="Leaving..."
         variant="warning"
         onCancel={() => setPendingNavigation(null)}

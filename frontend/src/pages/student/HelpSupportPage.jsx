@@ -67,7 +67,7 @@ const helpGuides = [
     text: "Protect your account and school information.",
     steps: [
       "Never share your school password or verification code.",
-      "Log out after using a shared computer.",
+      "Sign out after using a shared computer.",
       "Report unfamiliar account activity to the school administrator.",
     ],
   },
@@ -346,7 +346,7 @@ function HelpSupportPage({ onNavigate }) {
       <LegalLinks onNavigate={onNavigate} />
       <ConfirmDialog
         open={confirmingRequest}
-        title="Submit This Support Request?"
+        title="Submit this help request?"
         message={`Your “${form.subject || "support"}” concern will be sent to the SRTVHS support team under ${form.category}.`}
         confirmLabel="Submit request"
         processingLabel="Submitting..."

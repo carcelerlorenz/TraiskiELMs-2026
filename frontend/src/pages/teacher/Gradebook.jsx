@@ -427,7 +427,7 @@ function TeacherGradebook() {
       </section>
       <ConfirmDialog
         open={Boolean(pendingGradeSave)}
-        title="Save This Grade?"
+        title="Save this grade?"
         message={
           pendingGradeSave
             ? `Record ${pendingGradeSave.numericScore} out of ${pendingGradeSave.maxScore} for ${pendingGradeSave.studentName} in ${pendingGradeSave.assessmentName}? This will update the student's class record.`
@@ -441,10 +441,10 @@ function TeacherGradebook() {
       />
       <ConfirmDialog
         open={Boolean(pendingContextChange)}
-        title="Discard Unsaved Changes?"
+        title="Discard unsaved changes?"
         message="You have unsaved changes. If you leave this grade view, your changes will be lost."
-        confirmLabel="Discard Changes"
-        cancelLabel="Stay on Page"
+        confirmLabel="Discard changes"
+        cancelLabel="Stay on page"
         variant="warning"
         onCancel={() => setPendingContextChange(null)}
         onConfirm={() => {

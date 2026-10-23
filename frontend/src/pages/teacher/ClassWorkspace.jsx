@@ -2419,7 +2419,7 @@ function SubmissionReview({
             className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-3 text-sm font-semibold text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70"
           >
             <Save className="h-4 w-4" />
-            {saving ? "Saving grade..." : "Save Grade"}
+            {saving ? "Saving grade..." : "Save grade"}
           </button>
           {saved && (
             <FeedbackBanner className="mt-3" onDismiss={() => setSaved(false)}>
@@ -2439,7 +2439,7 @@ function SubmissionReview({
       </div>
       <ConfirmDialog
         open={confirmingGrade}
-        title="Save This Student's Grade?"
+        title="Save this student's grade?"
         message={`Record ${numericScore} out of ${assignment.maxPoints} for ${submission.name} in “${assignment.title}”? The student submission will be marked as graded.`}
         confirmLabel="Save grade"
         processingLabel="Saving grade..."
@@ -2449,10 +2449,10 @@ function SubmissionReview({
       />
       <ConfirmDialog
         open={confirmingBack}
-        title="Discard Unsaved Changes?"
+        title="Discard unsaved changes?"
         message="You have unsaved changes. If you go back now, your changes will be lost."
-        confirmLabel="Discard Changes"
-        cancelLabel="Stay on Page"
+        confirmLabel="Discard changes"
+        cancelLabel="Stay on page"
         variant="warning"
         onCancel={() => setConfirmingBack(false)}
         onConfirm={onBack}

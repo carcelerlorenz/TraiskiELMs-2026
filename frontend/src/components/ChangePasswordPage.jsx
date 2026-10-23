@@ -163,7 +163,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                       Account security
                     </p>
                     <h1 className="mt-1 text-3xl font-bold text-school-red sm:text-4xl">
-                      Create a New Password
+                      Create a new password
                     </h1>
                   </div>
                 </div>
@@ -174,7 +174,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
 
                 <form onSubmit={submit} className="mt-7 space-y-5">
                   <PasswordField
-                    label="New Password"
+                    label="New password"
                     value={form.password}
                     onChange={(event) => {
                       setSubmitted(false);
@@ -190,7 +190,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                   </div>
 
                   <PasswordField
-                    label="Confirm New Password"
+                    label="Confirm new password"
                     value={form.confirmPassword}
                     onChange={(event) => {
                       setSubmitted(false);
@@ -232,7 +232,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                     disabled={saving}
                     className="w-full rounded-xl bg-school-red px-5 py-4 text-base font-semibold text-white shadow-lg shadow-school-red/20 transition hover:-translate-y-0.5 hover:bg-school-red-dark"
                   >
-                    {saving ? "Saving password..." : "Change Password"}
+                    {saving ? "Saving password..." : "Change password"}
                   </button>
                 </form>
               </>

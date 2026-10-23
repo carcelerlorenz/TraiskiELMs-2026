@@ -51,6 +51,7 @@ function BlockedWords({ store, onNotice, onError }) {
   const [formError, setFormError] = useState("");
   const [showList, setShowList] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [unblocking, setUnblocking] = useState(null);
   const languages = [...new Set(["English", ...store.blockedWords.map((item) => item.language)])].sort();
   const byLanguage = languages.map((name) => [name, store.blockedWords.filter((item) => item.language === name)]);
 
@@ -153,6 +154,20 @@ function BlockedWords({ store, onNotice, onError }) {
         )}
         {formError && <p className="text-sm font-semibold text-school-red sm:col-span-3" role="alert">{formError}</p>}
       </form>
+      <ConfirmDialog
+        open={Boolean(unblocking)}
+        title={`Unblock “${unblocking?.word ?? ""}”?`}
+        message="It will show again in Peer Learning posts, comments and tags. You can block it again anytime."
+        confirmLabel="Unblock word"
+        processingLabel="Unblocking..."
+        variant="warning"
+        onCancel={() => setUnblocking(null)}
+        onConfirm={async () => {
+          const item = unblocking;
+          setUnblocking(null);
+          await save(() => store.actions.removeBlockedWord(item.id), `“${item.word}” is no longer blocked.`);
+        }}
+      />
       {showList && (
         <div className="mt-4 space-y-3 border-t border-stone-100 pt-4">
           {byLanguage.map(([name, items]) => (
@@ -165,7 +180,7 @@ function BlockedWords({ store, onNotice, onError }) {
                     <button
                       type="button"
                       disabled={saving}
-                      onClick={() => save(() => store.actions.removeBlockedWord(item.id), `“${item.word}” is no longer blocked.`)}
+                      onClick={() => setUnblocking(item)}
                       aria-label={`Unblock ${item.word}`}
                       className="grid h-6 w-6 place-items-center rounded-full text-stone-400 hover:bg-red-50 hover:text-school-red"
                     >

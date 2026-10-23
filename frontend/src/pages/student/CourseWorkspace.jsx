@@ -965,10 +965,10 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
       />
       <ConfirmDialog
         open={Boolean(pendingAssignment)}
-        title="Discard Unsaved Changes?"
+        title="Discard unsaved changes?"
         message="You have unsaved changes. If you open another assignment, your changes will be lost."
-        confirmLabel="Discard Changes"
-        cancelLabel="Stay on Page"
+        confirmLabel="Discard changes"
+        cancelLabel="Stay on page"
         variant="warning"
         onCancel={() => setPendingAssignment(null)}
         onConfirm={() => {
