@@ -163,7 +163,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
       {step === "who" && (
         <form onSubmit={start} className="space-y-5">
-          {header("Who are you?", "To recover your account, begin by entering your school email or username.")}
+          {header("Find your account", "Enter the school email or username you use to sign in to TraiSki.")}
           <label htmlFor="recover-identifier" className="block text-sm font-black text-[#292524]">
             Email or Username
             <input maxLength={100} id="recover-identifier" value={identifier} onChange={(event) => { setIdentifier(event.target.value); setError(""); }} placeholder="e.g. juan.delacruz@srtvhs.edu.ph" autoComplete="username" className={fieldClass} />
