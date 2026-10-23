@@ -1,4 +1,5 @@
-import { GraduationCap, Presentation } from "lucide-react";
+import { GraduationCap, Presentation, ShieldCheck } from "lucide-react";
+import { savedUserIsOwner } from "../../utils/savedUser";
 import { AdminModal, adminFieldClass, adminPrimaryButton, adminSecondaryButton } from "../../components/admin/AdminUI";
 import { schoolDomain, suggestUsername } from "../../utils/accountHelpers";
 import { accountErrors, notNameCharacters } from "../../utils/accountForm";
@@ -75,7 +76,7 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
         <section>
           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">1. Who is this?</p>
           <div className="mt-2 grid grid-cols-2 gap-3" role="radiogroup" aria-label="Role">
-            {[["Student", GraduationCap], ["Teacher", Presentation]].map(([role, Icon]) => (
+            {[["Student", GraduationCap], ["Teacher", Presentation], ...(savedUserIsOwner() ? [["Admin", ShieldCheck]] : [])].map(([role, Icon]) => (
               <button
                 key={role}
                 type="button"

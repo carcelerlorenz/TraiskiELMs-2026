@@ -93,6 +93,7 @@ export function toUser(row) {
     guardianContact: row.guardian_contact ?? "",
     mustChangePassword: Boolean(row.must_change_password),
     lockedUntil: row.locked_until ?? null,
+    isOwner: Boolean(row.is_owner),
     authenticatorLinked: Boolean(row.totp_enabled_at),
     passwordUpdatedAt: formatTimestamp(row.password_updated_at),
     lastActive: row.last_login_at ? formatTimestamp(row.last_login_at) : "Not signed in yet",

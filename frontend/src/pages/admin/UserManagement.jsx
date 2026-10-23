@@ -31,6 +31,7 @@ import AccountSecurityCard from "./AccountSecurityCard";
 import AccountForm from "./AccountForm";
 import { accountErrors, toAccountDraft } from "../../utils/accountForm";
 import { formatMobile } from "../../utils/phone";
+import { savedUserIsOwner } from "../../utils/savedUser";
 import UserAvatar from "../../components/UserAvatar";
 import { meetsPasswordRules, passwordRuleMessage } from "../../utils/passwordRules";
 
@@ -240,7 +241,7 @@ function UserManagement({ store }) {
       <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
         <AdminToolbar query={query} onQueryChange={setQuery} placeholder="Search name, ID, email, or class">
           <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
-            <option>All roles</option><option>Student</option><option>Teacher</option>
+            <option>All roles</option><option>Student</option><option>Teacher</option><option>Admin</option>
           </select>
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
             <option>All statuses</option><option>Active</option><option>Inactive</option>
@@ -257,16 +258,20 @@ function UserManagement({ store }) {
                 <UserAvatar userId={user.dbId} name={user.name} className="h-10 w-10 bg-school-red text-xs font-semibold text-white" />
                 <span className="min-w-0"><b className="block truncate text-sm font-semibold text-stone-800">{user.name}</b><span className="block truncate text-xs text-stone-500">{user.username || user.id} • {user.email}</span></span>
               </div>
-              <div><span className="mr-2 text-xs font-semibold text-stone-400 xl:hidden">Role</span><AdminStatusBadge value={user.role} /></div>
+              <div><span className="mr-2 text-xs font-semibold text-stone-400 xl:hidden">Role</span><AdminStatusBadge value={user.role} />{user.isOwner && <span className="ml-1"><AdminStatusBadge value="Owner" /></span>}</div>
               <div className="text-sm text-stone-600"><span className="font-semibold text-stone-800">{user.className}</span><span className="block text-xs text-stone-400">{user.assignment}</span></div>
               <span className="flex flex-wrap gap-1"><AdminStatusBadge value={user.status} />{user.lockedUntil && new Date(user.lockedUntil) > new Date() && <AdminStatusBadge value="Locked" />}</span>
-              <div className="flex flex-wrap justify-start gap-1.5 xl:justify-end">
-                <button type="button" onClick={() => setViewing(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`View ${user.name}`}><Eye className="h-4 w-4" /></button>
-                <button type="button" onClick={() => openEditor(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`Edit ${user.name}`}><Pencil className="h-4 w-4" /></button>
-                <button type="button" onClick={() => openPasswordReset(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`Reset password for ${user.name}`}><KeyRound className="h-4 w-4" /></button>
-                <button type="button" onClick={() => requestStatusChange(user)} className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold ${user.status === "Active" ? "bg-red-50 text-school-red hover:bg-red-100" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}`}><Power className="h-4 w-4" />{user.status === "Active" ? "Deactivate" : "Reactivate"}</button>
-                {user.status === "Inactive" && user.role !== "Admin" && <button type="button" onClick={() => requestDelete(user)} aria-label={`Delete ${user.name}`} className="flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-school-red hover:bg-red-100"><Trash2 className="h-4 w-4" />Delete</button>}
+              {user.role === "Admin" && !savedUserIsOwner() ? (
+                <p className="text-xs text-stone-400 xl:text-right">Managed by the System Owner</p>
+              ) : (
+                <div className="flex flex-wrap justify-start gap-1.5 xl:justify-end">
+                  <button type="button" onClick={() => setViewing(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`View ${user.name}`}><Eye className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => openEditor(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`Edit ${user.name}`}><Pencil className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => openPasswordReset(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`Reset password for ${user.name}`}><KeyRound className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => requestStatusChange(user)} className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold ${user.status === "Active" ? "bg-red-50 text-school-red hover:bg-red-100" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}`}><Power className="h-4 w-4" />{user.status === "Active" ? "Deactivate" : "Reactivate"}</button>
+                  {user.status === "Inactive" && user.role !== "Admin" && <button type="button" onClick={() => requestDelete(user)} aria-label={`Delete ${user.name}`} className="flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-school-red hover:bg-red-100"><Trash2 className="h-4 w-4" />Delete</button>}
               </div>
+              )}
             </article>
           ))}
         </div>

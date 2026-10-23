@@ -4,12 +4,16 @@ import crypto from "crypto";
 // password, "Can't access your account?", and passwords the admin types):
 // at least 8 characters with a capital letter, a small letter, a number and
 // a special character. The same list is in frontend/src/utils/passwordRules.js.
+// Easy words that make a password guessable; refused anywhere in a new password.
+const commonWords = ["password", "12345", "qwerty", "srtvhs", "traiski", "admin", "abc123", "iloveyou", "letmein"];
+
 export const passwordRules = [
     ["at least 8 characters", (value) => value.length >= 8],
     ["a capital letter", (value) => /[A-Z]/.test(value)],
     ["a small letter", (value) => /[a-z]/.test(value)],
     ["a number", (value) => /\d/.test(value)],
     ["a special character (like ! @ # ?)", (value) => /[^A-Za-z0-9\s]/.test(value)],
+    ["no easy word (like password, 12345, admin or the school's name)", (value) => !commonWords.some((word) => value.toLowerCase().includes(word))],
 ];
 
 // The message to show, or "" when the password is fine.

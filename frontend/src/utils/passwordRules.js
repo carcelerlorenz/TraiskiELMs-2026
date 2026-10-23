@@ -1,19 +1,21 @@
 // Password rule for every password a person chooses: at least 8 characters
 // with a capital letter, a small letter, a number and a special character.
 // The server checks the same list (backend/src/utils/passwordRules.js).
+// Easy words that make a password guessable; refused anywhere in a new password.
+const commonWords = ["password", "12345", "qwerty", "srtvhs", "traiski", "admin", "abc123", "iloveyou", "letmein"];
+
 export const passwordRules = [
   ["At least 8 characters", (value) => value.length >= 8],
   ["A capital letter (A-Z)", (value) => /[A-Z]/.test(value)],
   ["A small letter (a-z)", (value) => /[a-z]/.test(value)],
   ["A number (0-9)", (value) => /\d/.test(value)],
   ["A special character (like ! @ # ?)", (value) => /[^A-Za-z0-9\s]/.test(value)],
+  ["No easy word (password, 12345, admin, the school's name)", (value) => value.length > 0 && !commonWords.some((word) => value.toLowerCase().includes(word))],
 ];
 
 // (Also no space at the start or end, which copying often adds by mistake.)
 export const meetsPasswordRules = (value) => value === value.trim() && passwordRules.every(([, test]) => test(value));
 
-// Words people often build passwords from, which makes them easy to guess.
-const commonWords = ["password", "12345", "qwerty", "srtvhs", "traiski", "admin", "abc123", "iloveyou", "letmein"];
 
 // How hard the password is to guess, for the meter under the field:
 // weak (2 or fewer rules met), medium (some rules missing, or all met but
@@ -24,15 +26,12 @@ export function passwordStrength(value) {
   const met = passwordRules.filter(([, test]) => test(value)).length;
   if (met <= 2) return { level: "weak", hint: "Must contain:" };
   if (met < passwordRules.length) return { level: "medium", hint: "Must contain:" };
-  if (commonWords.some((word) => value.toLowerCase().includes(word))) {
-    return { level: "medium", hint: "Avoid common words like \"password\", \"12345\" or the school's name." };
-  }
   if (value.length < 12) return { level: "medium", hint: "Use 12 or more characters to make it strong." };
   return { level: "strong", hint: "" };
 }
 
 export const passwordRuleMessage =
-  "Use at least 8 characters with a capital letter, a small letter, a number and a special character (like ! @ # ?).";
+  "Use at least 8 characters with a capital letter, a small letter, a number and a special character (like ! @ # ?), and no easy word like \"password\" or the school's name.";
 
 // Temporary passwords the admin hands out: 10 characters that pass the rule,
 // without look-alikes (0/O, 1/l/I) so they can be read aloud or copied by hand.

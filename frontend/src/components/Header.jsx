@@ -15,7 +15,7 @@ import {
 import useCurrentTime from "../hooks/useCurrentTime";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import { formatRelativeTime } from "../utils/dateTime";
-import { savedUserName } from "../utils/savedUser";
+import { savedUserIsOwner, savedUserName } from "../utils/savedUser";
 
 function Header({
   onMenuClick,
@@ -37,7 +37,7 @@ function Header({
   const roleLabel = isAdmin ? "Administrator" : isTeacher ? "Teacher" : "Student";
   const displayName = identity?.name || savedUserName() || roleLabel;
   const displayMeta = identity?.detail || (isAdmin
-    ? "Portal Administration"
+    ? (savedUserIsOwner() ? "System Owner" : "Portal Administration")
     : isTeacher
       ? "Faculty"
       : "Student");

@@ -97,13 +97,14 @@ export const writeLimit = (req, res, next) => (isWrite(req) && !isLogin(req) ? w
 
 // Sign-in: only FAILED attempts count, so any number of students can sign in
 // correctly from one school network, while guessing passwords is stopped:
-// 3 wrong passwords lock the account for 5 minutes (the school's IT asked for
-// 3), and 300 wrong passwords from one IP address lock that network. The
+// 5 wrong passwords lock the account for 5 minutes (the group's choice: 3
+// was too strict for students), and 300 wrong tries from one IP address lock
+// that network. A name that matches no account only counts for the network. The
 // account is counted by what was typed and, once found, by the account
 // itself, so switching between username and email gives no extra tries.
 // "Can't access your account?" or an admin password reset unlocks it.
-export const loginMaxTries = 3;
-const loginLockMinutes = 5;
+export const loginMaxTries = 5;
+export const loginLockMinutes = 5;
 const waitText = (resetAt) => {
     // Capped: the database clock can run a few seconds ahead of this server's.
     const minutes = Math.min(loginLockMinutes, Math.max(1, Math.ceil((new Date(resetAt).getTime() - Date.now()) / minute)));
@@ -172,8 +173,10 @@ export async function loginLimit(req, res, next) {
     // The login handler calls this before answering "wrong password", so the
     // count is saved before the next attempt can arrive. Returns how many
     // tries are left on this account before it locks.
+    // userId null = no such account: only the network counts, so a mistyped
+    // username never locks anything.
     req.recordLoginFailure = async (userId) => {
-        const buckets = userId ? [...keys, userKey(userId)] : keys;
+        const buckets = userId ? [...keys, userKey(userId)] : keys.filter((key) => key.startsWith("login-ip:"));
         try {
             await pool.query(
                 `INSERT INTO login_failures (bucket, failures, reset_at) VALUES ?

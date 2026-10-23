@@ -271,6 +271,15 @@
     background-color: transparent !important;
   }
 
+  /* Sign-in screens (login, recovery, first password) always stay light. */
+  .dark .login-screen .bg-white {
+    background-color: #ffffff !important;
+  }
+
+  .dark .login-screen .bg-\[\#f5f0e9\] {
+    background: #f5f0e9 !important;
+  }
+
   .dark .login-screen .text-school-red {
     color: #861f2d !important;
   }

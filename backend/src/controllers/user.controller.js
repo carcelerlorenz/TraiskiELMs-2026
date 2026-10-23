@@ -6,6 +6,7 @@ import bcrypt from "bcrypt";
 import { logActivity } from "../utils/activityLog.js";
 import { forgetTrustedDevices } from "./auth.controller.js";
 import { normalizePhone } from "../utils/sms.js";
+import { isOwner } from "../middleware/owner.middleware.js";
 
 // Teaches (or co-teaches) active class `c`; for the subqueries below.
 const teachesClass = `c.status = 'active' AND (c.teacher_id = u.user_id
@@ -44,6 +45,7 @@ const userSelect = `
         p.password_updated_at,
         p.last_login_at,
         p.totp_enabled_at,
+        COALESCE(p.is_owner, 0) AS is_owner,
         (SELECT f.reset_at FROM login_failures f
          WHERE f.bucket = CONCAT('login-user:', u.user_id) AND f.failures >= ${loginMaxTries} AND f.reset_at > NOW()) AS locked_until
     FROM users u
@@ -181,7 +183,9 @@ async function saveProfile(userId, body) {
 // GET ALL USERS
 export async function getUsers(req, res) {
     try {
-        const [users] = await pool.query(`${userSelect} ORDER BY u.user_id DESC`);
+        // Only the System Owner sees the owner account.
+        const owner = await isOwner(req.user.user_id);
+        const [users] = await pool.query(`${userSelect} ${owner ? "" : "WHERE COALESCE(p.is_owner, 0) = 0"} ORDER BY u.user_id DESC`);
 
         res.status(200).json({
             success: true,
@@ -522,7 +526,7 @@ export async function deleteUser(req, res) {
 }
 
 
-// UNLOCK (admin): an account locked by 3 wrong passwords can sign in again at
+// UNLOCK (admin): an account locked by 5 wrong passwords can sign in again at
 // once, with the same password (e.g. the person remembered it).
 export async function unlockUser(req, res) {
     try {

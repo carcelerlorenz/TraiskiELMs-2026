@@ -3,7 +3,7 @@ import { Lock, ShieldCheck, Smartphone } from "lucide-react";
 import { adminSecondaryButton } from "../../components/admin/AdminUI";
 import { formatSchoolDate } from "../../utils/dateTime";
 
-// In the account profile: a lock from 3 wrong passwords (with Unlock) and the
+// In the account profile: a lock from 5 wrong passwords (with Unlock) and the
 // authenticator app (with Remove, for a lost or replaced phone).
 export default function AccountSecurityCard({ user, store }) {
   const [busy, setBusy] = useState("");
@@ -30,8 +30,8 @@ export default function AccountSecurityCard({ user, store }) {
         <Lock className={`h-5 w-5 shrink-0 ${locked ? "text-amber-700" : "text-stone-400"}`} />
         <p className="min-w-0 flex-1 text-sm text-stone-700">
           {locked
-            ? <>Locked after 3 wrong passwords until <b>{formatSchoolDate(new Date(user.lockedUntil), { hour: "numeric", minute: "2-digit" })}</b>. Unlock if the person remembers their password; reset it if they forgot.</>
-            : "Not locked. Accounts lock for 5 minutes after 3 wrong passwords."}
+            ? <>Locked after 5 wrong passwords until <b>{formatSchoolDate(new Date(user.lockedUntil), { hour: "numeric", minute: "2-digit" })}</b>. Unlock if the person remembers their password; reset it if they forgot.</>
+            : "Not locked. Accounts lock for 5 minutes after 5 wrong passwords."}
         </p>
         {locked && (
           <button type="button" disabled={Boolean(busy)} onClick={() => run("unlock", () => store.actions.unlockUser(user.id), "Account unlocked. They can sign in now.")} className={adminSecondaryButton}>

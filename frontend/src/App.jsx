@@ -81,6 +81,7 @@ const rolePages = {
     "Peer Moderation",
     "Help & Support",
     "Reports & Logs",
+    "System Settings",
     "Notifications",
   ]),
 };

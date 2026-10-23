@@ -15,6 +15,7 @@
     "seed:lessons": "node src/scripts/seedLessons.js",
     "seed:handout": "node src/scripts/seedHandout.js",
     "seed:photos": "node src/scripts/seedSamplePhotos.js",
+    "seed:owner": "node src/scripts/seedOwner.js",
     "sync:rubrics": "node src/scripts/syncRubrics.js",
     "backup": "node src/scripts/backup.js",
     "test": "node --test"

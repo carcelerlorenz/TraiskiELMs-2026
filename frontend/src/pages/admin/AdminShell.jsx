@@ -6,6 +6,8 @@ import ClassesSubjects from "./ClassesSubjects";
 import ContentMonitoring from "./ContentMonitoring";
 import Announcements from "./Announcements";
 import DashboardSlidesAdmin from "./DashboardSlidesAdmin";
+import SystemSettings from "./SystemSettings";
+import { savedUserIsOwner } from "../../utils/savedUser";
 import AdminHelpSupport from "./HelpSupport";
 import ReportsLogs from "./ReportsLogs";
 import PeerModeration from "./PeerModeration";
@@ -16,6 +18,7 @@ function AdminPage({ activePage, onNavigate, store }) {
   if (activePage === "Content Monitoring") return <ContentMonitoring store={store} />;
   if (activePage === "Announcements") return <Announcements store={store} />;
   if (activePage === "Dashboard Slides") return <DashboardSlidesAdmin />;
+  if (activePage === "System Settings" && savedUserIsOwner()) return <SystemSettings />;
   if (activePage === "Peer Moderation") return <PeerModeration store={store} />;
   if (activePage === "Help & Support") return <AdminHelpSupport store={store} onNavigate={onNavigate} />;
   if (activePage === "Reports & Logs") return <ReportsLogs store={store} />;

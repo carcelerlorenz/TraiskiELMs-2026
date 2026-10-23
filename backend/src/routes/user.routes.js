@@ -16,6 +16,7 @@ import {
 
 import { authenticateToken } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
+import { protectAdminAccounts } from "../middleware/owner.middleware.js";
 
 const router = express.Router();
 
@@ -42,6 +43,7 @@ router.post(
     "/",
     authenticateToken,
     requireRole("admin"),
+    protectAdminAccounts,
     createUser
 );
 
@@ -68,6 +70,7 @@ router.put(
     "/:id",
     authenticateToken,
     requireRole("admin"),
+    protectAdminAccounts,
     updateUser
 );
 
@@ -77,6 +80,7 @@ router.put(
     "/:id/photo",
     authenticateToken,
     requireRole("admin"),
+    protectAdminAccounts,
     setUserPhoto
 );
 
@@ -85,6 +89,7 @@ router.post(
     "/:id/unlock",
     authenticateToken,
     requireRole("admin"),
+    protectAdminAccounts,
     unlockUser
 );
 
@@ -93,6 +98,7 @@ router.post(
     "/:id/authenticator/remove",
     authenticateToken,
     requireRole("admin"),
+    protectAdminAccounts,
     removeUserAuthenticator
 );
 
@@ -101,6 +107,7 @@ router.post(
     "/:id/reset-password",
     authenticateToken,
     requireRole("admin"),
+    protectAdminAccounts,
     resetPassword
 );
 
@@ -110,6 +117,7 @@ router.delete(
     "/:id",
     authenticateToken,
     requireRole("admin"),
+    protectAdminAccounts,
     deleteUser
 );
 
@@ -118,6 +126,7 @@ router.put(
     "/:id/deactivate",
     authenticateToken,
     requireRole("admin"),
+    protectAdminAccounts,
     deactivateUser
 );
 

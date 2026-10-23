@@ -269,7 +269,7 @@ export async function verifySignInCode(req, res) {
 // Signs the user in on this device and answers with their account.
 async function finishSignIn(res, user, remember) {
     const [profiles] = await pool.query(
-        "SELECT must_change_password FROM user_profiles WHERE user_id = ?",
+        "SELECT must_change_password, is_owner FROM user_profiles WHERE user_id = ?",
         [user.user_id]
     );
     const mustChangePassword = Boolean(profiles[0]?.must_change_password);
@@ -296,18 +296,20 @@ async function finishSignIn(res, user, remember) {
                 email: user.email,
                 username: user.username,
                 role: user.role,
+                isOwner: Boolean(profiles[0]?.is_owner),
                 mustChangePassword
             }
         }
     });
 }
 
-// "Wrong password", with how many tries are left before the account locks
-// (the same answer for an unknown account, so it does not reveal which exist).
+// Wrong password on a real account, with how many tries are left before it
+// locks. (A username or email that matches no account gets its own message
+// and never locks anything; the group chose clear messages for students.)
 function wrongPasswordMessage(triesLeft) {
-    if (triesLeft === null || triesLeft === undefined) return "Incorrect email/username or password.";
-    if (triesLeft <= 0) return `Incorrect email/username or password. This account is now locked for 5 minutes. Use "Can't access your account?" or ask your school's TraiSki administrator to reset your password.`;
-    return `Incorrect email/username or password. ${triesLeft} ${triesLeft === 1 ? "try" : "tries"} left before this account is locked for 5 minutes.`;
+    if (triesLeft === null || triesLeft === undefined) return "Incorrect password.";
+    if (triesLeft <= 0) return `Incorrect password. This account is now locked for 5 minutes. Use "Can't access your account?" or ask your school's TraiSki administrator to reset your password.`;
+    return `Incorrect password. ${triesLeft} ${triesLeft === 1 ? "try" : "tries"} left before this account is locked for 5 minutes.`;
 }
 
 export async function login(req, res) {
@@ -348,10 +350,11 @@ export async function login(req, res) {
         if (users.length === 0) {
             await bcrypt.compare(rawPassword, unknownUserHash).catch(() => false);
             recordFailedLogin();
-            const triesLeft = await req.recordLoginFailure?.();
+            await req.recordLoginFailure?.(null);
             return res.status(401).json({
                 success: false,
-                message: wrongPasswordMessage(triesLeft)
+                code: "UNKNOWN_ACCOUNT",
+                message: "Incorrect username or email. No TraiSki account uses it; check the spelling."
             });
         }
 
@@ -371,7 +374,7 @@ export async function login(req, res) {
             recordFailedLogin();
             const triesLeft = await req.recordLoginFailure?.(user.user_id);
             // Shown to the admin in Reports & Logs (Security).
-            if (triesLeft === 0) await logActivity(req, "Account locked after 3 wrong passwords", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+            if (triesLeft === 0) await logActivity(req, "Account locked after 5 wrong passwords", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
             return res.status(401).json({
                 success: false,
                 message: wrongPasswordMessage(triesLeft)

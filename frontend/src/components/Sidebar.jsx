@@ -16,6 +16,7 @@ import {
   School,
   FileSearch,
   Megaphone,
+  Settings2,
   GalleryHorizontal,
   ShieldAlert,
   ScrollText,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import schoollogo from "../../PHOTO/optimized/logo.webp";
 import { useOptionalStudentData } from "../contexts/studentData";
+import { savedUserIsOwner } from "../utils/savedUser";
 
 const navigation = [
   ["Dashboard", LayoutDashboard],
@@ -56,6 +58,8 @@ const adminNavigation = [
   ["Peer Moderation", ShieldAlert, "Learning content"],
   ["Help & Support", CircleHelp, "Support and records"],
   ["Reports & Logs", ScrollText, "Support and records"],
+  // System Owner only (the server refuses everyone else too).
+  ["System Settings", Settings2, "Support and records", "owner"],
 ];
 
 function Sidebar({
@@ -69,7 +73,7 @@ function Sidebar({
   const enrolledSubjects = useOptionalStudentData()?.enrolledSubjects ?? [];
   const menuItems =
     role === "admin"
-      ? adminNavigation
+      ? adminNavigation.filter((item) => item[3] !== "owner" || savedUserIsOwner())
       : role === "teacher"
         ? teacherNavigation
         : navigation;
