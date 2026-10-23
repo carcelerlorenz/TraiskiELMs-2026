@@ -53,7 +53,7 @@ function TeacherAssignments({ onOpenClass }) {
         <div className="grid grid-cols-1 gap-3 border-b border-stone-100 p-4 md:grid-cols-[minmax(0,1fr)_260px]">
           <label className="flex items-center gap-3 rounded-xl bg-stone-100 px-4 py-3">
             <Search className="h-4 w-4 text-stone-400" />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search assignments or sections" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+            <input maxLength={100} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search assignments or sections" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
           </label>
           <select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} aria-label="Subject" className="rounded-xl border border-stone-200 bg-white px-3 py-3 text-sm font-bold text-stone-700">
             <option value="All">All subjects</option>

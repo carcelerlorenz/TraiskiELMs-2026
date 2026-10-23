@@ -20,7 +20,7 @@ function PhoneInput({ id, value, onChange, invalid }) {
   return (
     <span className={`mt-1.5 flex overflow-hidden rounded-xl border bg-white focus-within:border-school-red ${invalid ? "border-school-red" : "border-stone-200"}`}>
       <span className="grid place-items-center border-r border-stone-200 bg-stone-50 px-3 text-sm font-semibold text-stone-600">+63</span>
-      <input
+      <input maxLength={20}
         id={id}
         value={value}
         onChange={(event) => onChange(localMobile(event.target.value))}
@@ -55,7 +55,7 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
 
   const nameInput = (key, label, placeholder) => (
     <Field label={label} error={errors[key] || (draft[`${key}Stripped`] ? "Numbers and symbols are not allowed in names." : "")}>
-      <input value={draft[key]} onChange={(event) => changeName(key, event.target.value)} maxLength={100} placeholder={placeholder} className={adminFieldClass} autoComplete="off" />
+      <input maxLength={50} value={draft[key]} onChange={(event) => changeName(key, event.target.value)} maxLength={100} placeholder={placeholder} className={adminFieldClass} autoComplete="off" />
     </Field>
   );
 
@@ -99,11 +99,11 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
           <p className="mt-1.5 text-xs text-stone-500">Letters only, as written on school records. Two-word names are fine (Ma. Clara, Dela Cruz).</p>
           {draft.role === "Student" ? (
             <Field label="LRN" hint="(optional, 12 digits)" error={errors.lrn} className="mt-4">
-              <input value={draft.lrn} onChange={(event) => set({ lrn: event.target.value.replace(/\D/g, "").slice(0, 12) })} inputMode="numeric" placeholder="e.g. 136512090001" className={adminFieldClass} autoComplete="off" />
+              <input maxLength={12} value={draft.lrn} onChange={(event) => set({ lrn: event.target.value.replace(/\D/g, "").slice(0, 12) })} inputMode="numeric" placeholder="e.g. 136512090001" className={adminFieldClass} autoComplete="off" />
             </Field>
           ) : (
             <Field label="Advisory section" hint="(optional)" className="mt-4">
-              <input value={draft.advisory ?? ""} onChange={(event) => set({ advisory: event.target.value })} maxLength={100} placeholder="e.g. STEM 11-A Adviser" className={adminFieldClass} />
+              <input maxLength={60} value={draft.advisory ?? ""} onChange={(event) => set({ advisory: event.target.value })} maxLength={100} placeholder="e.g. STEM 11-A Adviser" className={adminFieldClass} />
             </Field>
           )}
         </section>
@@ -113,11 +113,11 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
           <p className="mt-1 text-xs text-stone-500">{isNew ? "Filled in from the name. Change them only if needed." : "What this person types to sign in."}</p>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Username" error={errors.username}>
-              <input value={draft.username} onChange={(event) => changeUsername(event.target.value.replace(/\s/g, ""))} className={adminFieldClass} autoComplete="off" />
+              <input maxLength={30} value={draft.username} onChange={(event) => changeUsername(event.target.value.replace(/\s/g, ""))} className={adminFieldClass} autoComplete="off" />
             </Field>
             <Field label="School email" error={errors.emailName} className="sm:col-span-2">
               <span className={`mt-1.5 flex overflow-hidden rounded-xl border bg-white focus-within:border-school-red ${errors.emailName ? "border-school-red" : "border-stone-200"}`}>
-                <input value={draft.emailName} onChange={(event) => set({ emailName: event.target.value.replace(/[\s@]/g, "") })} className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm text-stone-900 outline-none" autoComplete="off" />
+                <input maxLength={30} value={draft.emailName} onChange={(event) => set({ emailName: event.target.value.replace(/[\s@]/g, "") })} className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm text-stone-900 outline-none" autoComplete="off" />
                 <span className="grid place-items-center border-l border-stone-200 bg-stone-50 px-3 text-sm text-stone-500">@{schoolDomain}</span>
               </span>
             </Field>
@@ -136,25 +136,28 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
           </div>
         </section>
 
-        {draft.role === "Student" && (
-          <details className="rounded-2xl border border-stone-200 p-4" open={Boolean(draft.contactNumber || draft.guardianName || draft.guardianContact || draft.address || errors.contactNumber || errors.guardianContact || errors.guardianName)}>
-            <summary className="cursor-pointer select-none text-xs font-semibold uppercase tracking-wider text-school-red">4. Contact details (optional)</summary>
-            <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Mobile number" error={errors.contactNumber}>
-                <PhoneInput id="account-contact" value={draft.contactNumber} onChange={(contactNumber) => set({ contactNumber })} invalid={Boolean(errors.contactNumber)} />
-              </Field>
-              <Field label="Guardian's name" error={errors.guardianName || (draft.guardianNameStripped ? "Numbers and symbols are not allowed in names." : "")}>
-                <input value={draft.guardianName} onChange={(event) => { const raw = event.target.value; const value = raw.replace(notNameCharacters, ""); set({ guardianName: value, guardianNameStripped: value !== raw }); }} maxLength={150} placeholder="e.g. Maria Dela Cruz" className={adminFieldClass} />
-              </Field>
-              <Field label="Guardian's mobile number" error={errors.guardianContact}>
-                <PhoneInput id="account-guardian-contact" value={draft.guardianContact} onChange={(guardianContact) => set({ guardianContact })} invalid={Boolean(errors.guardianContact)} />
-              </Field>
-              <Field label="Home address" className="sm:col-span-2">
-                <textarea rows="2" value={draft.address} onChange={(event) => set({ address: event.target.value })} maxLength={300} placeholder="e.g. 123 Rizal St., Brgy. San Rafael" className={`${adminFieldClass} resize-none`} />
-              </Field>
-            </div>
-          </details>
-        )}
+        {/* The school needs a way to reach every student (and their guardian) and teacher. */}
+        <section className="rounded-2xl border border-stone-200 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">4. Contact details</p>
+          <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Mobile number" error={errors.contactNumber}>
+              <PhoneInput id="account-contact" value={draft.contactNumber} onChange={(contactNumber) => set({ contactNumber })} invalid={Boolean(errors.contactNumber)} />
+            </Field>
+            {draft.role === "Student" && (
+              <>
+                <Field label="Guardian's name" error={errors.guardianName || (draft.guardianNameStripped ? "Numbers and symbols are not allowed in names." : "")}>
+                  <input maxLength={100} value={draft.guardianName} onChange={(event) => { const raw = event.target.value; const value = raw.replace(notNameCharacters, ""); set({ guardianName: value, guardianNameStripped: value !== raw }); }} placeholder="e.g. Maria Dela Cruz" className={adminFieldClass} />
+                </Field>
+                <Field label="Guardian's mobile number" error={errors.guardianContact}>
+                  <PhoneInput id="account-guardian-contact" value={draft.guardianContact} onChange={(guardianContact) => set({ guardianContact })} invalid={Boolean(errors.guardianContact)} />
+                </Field>
+                <Field label="Home address" error={errors.address} className="sm:col-span-2">
+                  <textarea maxLength={200} rows="2" value={draft.address} onChange={(event) => set({ address: event.target.value })} placeholder="e.g. 123 Rizal St., Brgy. San Rafael" className={`${adminFieldClass} resize-none`} />
+                </Field>
+              </>
+            )}
+          </div>
+        </section>
 
         <p className="rounded-xl bg-stone-50 px-3 py-2.5 text-xs text-stone-600">
           {draft.role === "Teacher" ? "Classes and subjects come from the classes this teacher is assigned to" : "Section and subjects come from the classes this student is enrolled in"} under <b className="text-stone-800">Classes &amp; Subjects</b>.

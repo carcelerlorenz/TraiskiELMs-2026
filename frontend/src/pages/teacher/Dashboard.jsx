@@ -509,7 +509,7 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
                     ))}
                   </select>
                 )}
-                <textarea
+                <textarea maxLength={2000}
                   value={message}
                   onChange={(event) => setMessage(event.target.value)}
                   rows="3"

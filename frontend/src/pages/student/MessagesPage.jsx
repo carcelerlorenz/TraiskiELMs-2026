@@ -461,7 +461,7 @@ function MessagesPage({ role = "student", onActivity }) {
             </div>
             <label className="mx-5 mt-4 flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 text-stone-500">
               <Search className="h-4 w-4" />
-              <input value={contactSearch} onChange={(event) => setContactSearch(event.target.value)} placeholder="Search your teachers and classmates" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+              <input maxLength={100} value={contactSearch} onChange={(event) => setContactSearch(event.target.value)} placeholder="Search your teachers and classmates" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
             </label>
             <div className="mt-3 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
               {visibleContacts.map((contact) => (
@@ -517,7 +517,7 @@ function MessagesPage({ role = "student", onActivity }) {
                 <span className="text-sm font-bold text-stone-700">
                   Group name
                 </span>
-                <input
+                <input maxLength={60}
                   value={groupName}
                   onChange={(event) => setGroupName(event.target.value)}
                   placeholder="e.g. Oral Communication — STEM 11-A"
@@ -588,7 +588,7 @@ function MessagesPage({ role = "student", onActivity }) {
           <div className="border-b border-stone-100 p-4">
             <label className="flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 text-stone-500">
               <Search className="h-4 w-4" />
-              <input
+              <input maxLength={100}
                 aria-label="Search conversations"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -820,7 +820,7 @@ function MessagesPage({ role = "student", onActivity }) {
 
           <div className="border-t border-stone-100 bg-white p-2.5 sm:p-4">
             <div className="flex items-end gap-2 rounded-2xl border border-stone-200 p-2 focus-within:border-school-red/50">
-              <textarea
+              <textarea maxLength={2000}
                 aria-label="Message"
                 value={draft}
                 disabled={selectedSettings.blocked}

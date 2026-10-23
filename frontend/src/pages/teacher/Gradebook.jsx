@@ -261,7 +261,7 @@ function TeacherGradebook() {
             <label className="flex min-w-0 items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 sm:w-64">
               <Search className="h-4 w-4 shrink-0 text-stone-400" />
               <span className="sr-only">Search student</span>
-              <input
+              <input maxLength={100}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search student"

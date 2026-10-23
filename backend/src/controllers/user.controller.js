@@ -51,12 +51,20 @@ const userSelect = `
 
 const schoolDomain = "srtvhs.edu.ph";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const usernamePattern = /^[A-Za-z0-9._@-]{3,100}$/;
+const usernamePattern = /^[A-Za-z0-9._@-]{3,30}$/;
 // Names: letters (ñ and accents too), spaces, hyphens, periods and
 // apostrophes, starting with a letter. No numbers or other symbols.
 const namePattern = /^\p{L}[\p{L}\p{M} .'-]*$/u;
-export const nameProblem = (label, value) =>
-    namePattern.test(value) ? "" : `${label} can only have letters, spaces, hyphens (-), periods (.) and apostrophes ('). Remove numbers and symbols.`;
+// Also refuses names that are not real, like "ssssss": the same letter 3
+// times in a row, or a word of 4+ letters with no vowel ("Ng" is fine).
+export function nameProblem(label, value) {
+    if (!namePattern.test(value)) return `${label} can only have letters, spaces, hyphens (-), periods (.) and apostrophes ('). Remove numbers and symbols.`;
+    const plain = value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    if (/(\p{L})\1\1/u.test(plain) || plain.split(/[\s.'-]+/).some((word) => word.length >= 4 && !/[aeiouy]/.test(word))) {
+        return `${label} doesn't look like a real name. Check the spelling.`;
+    }
+    return "";
+}
 
 // Checks the account fields shared by create and update; returns a message or "".
 // strict = false for a status-only change (deactivate/reactivate), so an older
@@ -67,15 +75,15 @@ function accountProblem({ first_name, last_name, email, username }, strict = tru
     const mail = String(email ?? "").trim();
     if (!first) return "Enter the first name.";
     if (!last) return "Enter the last name.";
-    if (first.length > 100 || last.length > 100) return "Names must be 100 characters or fewer.";
+    if (first.length > 50 || last.length > 50) return "First and last name must be 50 characters or fewer each.";
     if (strict) {
         const badName = nameProblem("The first name", first) || nameProblem("The last name", last);
         if (badName) return badName;
     }
-    if (!emailPattern.test(mail) || mail.length > 150) return `Enter a valid email address (for example name@${schoolDomain}).`;
+    if (!emailPattern.test(mail) || mail.length > 60) return `Enter a valid email address (for example name@${schoolDomain}).`;
     if (strict && !mail.toLowerCase().endsWith(`@${schoolDomain}`)) return `Use the school email address, ending in @${schoolDomain}.`;
     if (!usernamePattern.test(String(username ?? "").trim())) {
-        return "Username must be 3 to 100 characters with no spaces: letters, numbers, dots, dashes, underscores or @.";
+        return "Username must be 3 to 30 characters with no spaces: letters, numbers, dots, dashes, underscores or @.";
     }
     return "";
 }
@@ -117,6 +125,11 @@ async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
 // 09XXXXXXXXX whatever the admin typed, e.g. +63 917 123 4567) and a
 // guardian name with letters only. Fixes body in place; returns a message or "".
 function profileProblem(body) {
+    // Required: a mobile number for everyone; guardian and address for students.
+    const isStudent = body.role === "student";
+    const required = isStudent ? [["contact_number", "the mobile number"], ["guardian_contact", "the guardian's mobile number"], ["guardian_name", "the guardian's name"], ["address", "the home address"]] : [["contact_number", "the mobile number"]];
+    const missing = required.filter(([key]) => !String(body[key] ?? "").trim()).map(([, label]) => label);
+    if (missing.length) return `Enter ${missing.join(", ")}.`;
     for (const [key, label] of [["contact_number", "The contact number"], ["guardian_contact", "The guardian's contact number"]]) {
         const value = String(body[key] ?? "").trim();
         if (!value) { body[key] = ""; continue; }
@@ -125,6 +138,9 @@ function profileProblem(body) {
         body[key] = phone;
     }
     const guardian = String(body.guardian_name ?? "").trim();
+    if (guardian.length > 100) return "The guardian's name must be 100 characters or fewer.";
+    if (String(body.address ?? "").trim().length > 200) return "The home address must be 200 characters or fewer.";
+    if (String(body.class_name ?? "").trim().length > 60) return "The advisory section must be 60 characters or fewer.";
     if (guardian) {
         const bad = nameProblem("The guardian's name", guardian);
         if (bad) return bad;
@@ -361,7 +377,7 @@ async function checkImportRows(input) {
         if (row.username) {
             if (usedUsernames.has(row.username.toLowerCase())) return fail(`The username ${row.username} is already used.`);
         } else {
-            const base = `${usernamePart(row.first_name)}.${usernamePart(row.last_name)}`;
+            const base = `${usernamePart(row.first_name)}.${usernamePart(row.last_name)}`.slice(0, 27);
             if (base.length < 3) return fail("Add a username: the name has no letters to make one from.");
             row.username = base;
             for (let n = 2; usedUsernames.has(row.username) || usedEmails.has(`${row.username}@${schoolDomain}`); n += 1) {
@@ -457,6 +473,51 @@ export async function importUsers(req, res) {
         res.status(500).json({ success: false, message: "The accounts could not be imported. Nothing was saved." });
     } finally {
         connection.release();
+    }
+}
+
+
+// DELETE (admin): only an inactive student or teacher account with no school
+// records (a typo or test account). Anyone with classes, work, grades,
+// posts or messages is kept and stays deactivated, so records are never lost.
+const schoolRecords = [
+    ["class enrollments", "SELECT COUNT(*) AS n FROM class_enrollments WHERE student_id = ?"],
+    ["submitted work", "SELECT COUNT(*) AS n FROM submissions WHERE student_id = ?"],
+    ["lesson progress", "SELECT COUNT(*) AS n FROM lesson_progress WHERE student_id = ?"],
+    ["classes taught", "SELECT COUNT(*) AS n FROM classes WHERE teacher_id = ?"],
+    ["co-taught classes", "SELECT COUNT(*) AS n FROM class_co_teachers WHERE teacher_id = ?"],
+    ["assignments", "SELECT COUNT(*) AS n FROM assignments WHERE created_by = ?"],
+    ["announcements", "SELECT COUNT(*) AS n FROM announcements WHERE created_by = ?"],
+    ["Peer Learning posts", "SELECT COUNT(*) AS n FROM discussions WHERE created_by = ?"],
+    ["Peer Learning comments", "SELECT COUNT(*) AS n FROM discussion_replies WHERE user_id = ?"],
+    ["messages", "SELECT COUNT(*) AS n FROM chat_messages WHERE sender_id = ?"],
+    ["help requests", "SELECT COUNT(*) AS n FROM support_concerns WHERE requester_id = ?"],
+];
+
+export async function deleteUser(req, res) {
+    try {
+        const [[user]] = await pool.query("SELECT user_id, username, first_name, last_name, role, status FROM users WHERE user_id = ?", [req.params.id]);
+        if (!user) return res.status(404).json({ success: false, message: "User not found." });
+        if (user.role === "admin") return res.status(400).json({ success: false, message: "Administrator accounts cannot be deleted." });
+        if (user.status !== "inactive") return res.status(400).json({ success: false, message: "Deactivate the account first, then delete it." });
+        const found = [];
+        for (const [label, sql] of schoolRecords) {
+            const [[row]] = await pool.query(sql, [user.user_id]);
+            if (Number(row.n)) found.push(label);
+        }
+        if (found.length) {
+            return res.status(409).json({
+                success: false,
+                message: `${user.first_name} ${user.last_name} has school records (${found.join(", ")}), so the account is kept. It stays deactivated and cannot sign in.`
+            });
+        }
+        await pool.query("DELETE FROM users WHERE user_id = ?", [user.user_id]);
+        await logActivity(req, "Account deleted", `${user.first_name} ${user.last_name} (${user.username})`, "User");
+        res.json({ success: true, message: "Account deleted." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Delete user error:", error);
+        res.status(500).json({ success: false, message: "Failed to delete the account." });
     }
 }
 

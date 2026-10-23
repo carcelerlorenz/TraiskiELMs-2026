@@ -41,7 +41,7 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
   const field = (id, label, key, autoComplete) => (
     <label htmlFor={id} className="block text-sm font-semibold text-stone-700">
       {label}
-      <input
+      <input maxLength={128}
         id={id}
         type={show ? "text" : "password"}
         autoComplete={autoComplete}

@@ -7,7 +7,7 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { recordFailedLogin } from "../utils/usageMonitor.js";
 import { clearSessionCookie, deviceCookieName, readCookie, setDeviceCookie, setSessionCookie } from "../utils/session.js";
-import { normalizePhone, phoneHint, sendSms, smsDemoMode } from "../utils/sms.js";
+import { normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
 const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
@@ -44,9 +44,9 @@ async function startSession(res, user, remember) {
 // SIGN_IN_CODES in .env: "sms" (the default) texts a code after the password;
 // "off" signs in with the password alone.
 const signInCodesOn = (process.env.SIGN_IN_CODES ?? "sms").toLowerCase() !== "off";
-// SIGN_IN_TRUST_DAYS in .env: after a correct code, skip the code on that
-// device for this many days (0, the default, asks on every sign-in). Fewer
-// codes means fewer paid SMS.
+// SIGN_IN_TRUST_DAYS in .env: after a correct code, a person may tick
+// "Remember this device" to skip the code on that device for this many days
+// (0, the default, asks on every sign-in). Fewer codes means fewer paid SMS.
 const trustDays = Math.max(0, Math.min(90, Number.parseInt(process.env.SIGN_IN_TRUST_DAYS ?? "0", 10) || 0));
 const hashDeviceSecret = (secret) => crypto.createHash("sha256").update(String(secret)).digest("hex");
 
@@ -109,7 +109,7 @@ async function sendSignInCode(challenge, phone) {
          WHERE challenge_id = ?`,
         [phone, hashCode(challenge.challenge_id, code), challenge.challenge_id]
     );
-    await sendSms(phone, `${code} is your TraiSki sign-in code. It expires in ${codeLifetimeMinutes} minutes. Do not share it with anyone.`);
+    await sendSms(phone, `{otp} is your TraiSki sign-in code. It expires in ${codeLifetimeMinutes} minutes. Do not share it with anyone.`, code);
     return code;
 }
 
@@ -122,6 +122,7 @@ function codeStepResponse(challenge, phone, code) {
         needs_phone: !phone,
         phone_hint: phone ? phoneHint(phone) : null,
         resend_after: phone ? resendWaitSeconds : 0,
+        trust_days: trustDays,
         demo: showDemoCode,
         ...(showDemoCode && code ? { demo_code: code } : {})
     };
@@ -142,6 +143,7 @@ async function startSignInChallenge(res, user, remember) {
             code = await sendSignInCode(challenge, phone);
         } catch (error) {
             if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
+            if (error instanceof SmsError) { console.error(error.message); return res.status(502).json({ success: false, message: "We could not send the text message right now. Please try again in a minute, or ask your school's TraiSki administrator." }); }
             throw error;
         }
     }
@@ -190,6 +192,7 @@ export async function setSignInPhone(req, res) {
         res.json({ success: true, message: `We sent a code to ${phoneHint(phone)}.`, data: codeStepResponse(challenge, phone, code) });
     } catch (error) {
         if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
+        if (error instanceof SmsError) { console.error(error.message); return res.status(502).json({ success: false, message: "We could not send the text message right now. Please try again in a minute, or ask your school's TraiSki administrator." }); }
         if (dbErrorResponse(res, error)) return;
         console.error("Sign-in phone error:", error);
         res.status(500).json({ success: false, message: "The code could not be sent. Please try again." });
@@ -209,6 +212,7 @@ export async function resendSignInCode(req, res) {
         res.json({ success: true, message: `We sent a new code to ${phoneHint(challenge.phone)}.`, data: codeStepResponse(challenge, challenge.phone, code) });
     } catch (error) {
         if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
+        if (error instanceof SmsError) { console.error(error.message); return res.status(502).json({ success: false, message: "We could not send the text message right now. Please try again in a minute, or ask your school's TraiSki administrator." }); }
         if (dbErrorResponse(res, error)) return;
         console.error("Resend sign-in code error:", error);
         res.status(500).json({ success: false, message: "The code could not be sent. Please try again." });
@@ -252,7 +256,8 @@ export async function verifySignInCode(req, res) {
             "SELECT user_id, first_name, last_name, email, username, role FROM users WHERE user_id = ?",
             [challenge.user_id]
         );
-        await trustThisDevice(res, user.user_id);
+        // Only when the person ticked "Remember this device" (not on a shared computer).
+        if (req.body.remember_device === true) await trustThisDevice(res, user.user_id);
         return await finishSignIn(res, user, Boolean(challenge.remember));
     } catch (error) {
         if (dbErrorResponse(res, error)) return;

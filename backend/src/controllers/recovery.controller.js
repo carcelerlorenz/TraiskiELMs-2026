@@ -5,7 +5,7 @@ import { passwordProblem } from "../utils/passwordRules.js";
 import { clearLoginLock } from "../middleware/rateLimit.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
-import { normalizePhone, phoneHint, sendSms, smsDemoMode } from "../utils/sms.js";
+import { normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 import { forgetTrustedDevices } from "./auth.controller.js";
 import { matchingStep } from "../utils/totp.js";
 
@@ -46,7 +46,7 @@ async function sendCode(challenge) {
          WHERE challenge_id = ?`,
         [hashCode(challenge.challenge_id, code), challenge.challenge_id]
     );
-    await sendSms(challenge.phone, `${code} is your TraiSki code to reset your password. It expires in ${codeLifetimeMinutes} minutes. If you did not ask for it, ignore this message.`);
+    await sendSms(challenge.phone, `{otp} is your TraiSki code to reset your password. It expires in ${codeLifetimeMinutes} minutes. If you did not ask for it, ignore this message.`, code);
     return code;
 }
 
@@ -135,6 +135,7 @@ export async function textRecoveryCode(req, res) {
         res.json({ success: true, message: `We sent a code to ${phoneHint(challenge.phone)}.`, data: codeResponse(challenge, code) });
     } catch (error) {
         if (error instanceof SendLimit) return fail(res, 429, error.message);
+        if (error instanceof SmsError) { console.error(error.message); return fail(res, 502, "We could not send the text message right now. Please try again in a minute."); }
         if (dbErrorResponse(res, error)) return;
         console.error("Text recovery code error:", error);
         fail(res, 500, "Could not send a code. Please try again.");
@@ -153,6 +154,7 @@ export async function resendRecoveryCode(req, res) {
         res.json({ success: true, message: `We sent a new code to ${phoneHint(challenge.phone)}.`, data: codeResponse(challenge, code) });
     } catch (error) {
         if (error instanceof SendLimit) return fail(res, 429, error.message);
+        if (error instanceof SmsError) { console.error(error.message); return fail(res, 502, "We could not send the text message right now. Please try again in a minute."); }
         if (dbErrorResponse(res, error)) return;
         console.error("Resend recovery code error:", error);
         fail(res, 500, "Could not send a code. Please try again.");

@@ -28,7 +28,7 @@ function PasswordField({
         className={`mt-2 flex items-center gap-3 rounded-xl border bg-white px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${invalid ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
       >
         <LockKeyhole className="h-5 w-5 shrink-0 text-[#a8a29e]" />
-        <input
+        <input maxLength={128}
           type={visible ? "text" : "password"}
           value={value}
           onChange={onChange}

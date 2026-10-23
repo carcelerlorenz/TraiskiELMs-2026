@@ -79,7 +79,7 @@ function TeacherModules({ onOpenClass }) {
       <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
         <label className="flex items-center gap-3 rounded-xl border border-stone-200 bg-white px-4 py-2.5">
           <Search className="h-5 w-5 shrink-0 text-stone-400" />
-          <input
+          <input maxLength={100}
             id="module-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}

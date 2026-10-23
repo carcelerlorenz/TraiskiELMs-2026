@@ -183,7 +183,7 @@ function TeacherProfile({ onOpenClass }) {
 
               <label className="block text-sm font-bold text-stone-700">
                 Contact number
-                <input
+                <input maxLength={20}
                   value={draft.phone}
                   onChange={(event) =>
                     setDraft((current) => ({
@@ -196,7 +196,7 @@ function TeacherProfile({ onOpenClass }) {
               </label>
               <label className="block text-sm font-bold text-stone-700">
                 Consultation hours
-                <input
+                <input maxLength={100}
                   value={draft.officeHours}
                   onChange={(event) =>
                     setDraft((current) => ({
@@ -209,7 +209,7 @@ function TeacherProfile({ onOpenClass }) {
               </label>
               <label className="block text-sm font-bold text-stone-700">
                 Professional bio
-                <textarea
+                <textarea maxLength={500}
                   rows="4"
                   value={draft.bio}
                   onChange={(event) =>

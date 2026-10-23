@@ -13,7 +13,8 @@ const usernamePart = (text) =>
 
 // first.last, with 2, 3... added when another account already uses it.
 export function suggestUsername(firstName, lastName, takenUsernames) {
-  const base = `${usernamePart(firstName)}.${usernamePart(lastName)}`;
+  // Up to 27 letters, leaving room for a number (usernames are at most 30).
+  const base = `${usernamePart(firstName)}.${usernamePart(lastName)}`.slice(0, 27);
   if (base.length < 3) return "";
   const taken = new Set([...takenUsernames].map((name) => String(name).toLowerCase()));
   let username = base;

@@ -73,7 +73,7 @@ export default function SectionCreator({ store, sectionName = "", onClose, onCre
         {!adding && (
           <label className="block text-sm font-semibold text-stone-700">
             Section name
-            <input value={name} onChange={(event) => setName(event.target.value)} className={adminFieldClass} placeholder="e.g. STEM 12-Aristotle" />
+            <input maxLength={50} value={name} onChange={(event) => setName(event.target.value)} className={adminFieldClass} placeholder="e.g. STEM 12-Aristotle" />
           </label>
         )}
         <p className="text-sm text-stone-600">
@@ -82,7 +82,7 @@ export default function SectionCreator({ store, sectionName = "", onClose, onCre
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="flex flex-1 items-center gap-2 rounded-xl border border-stone-200 px-3">
             <Search className="h-4 w-4 text-stone-400" />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search subjects" aria-label="Search subjects" className="w-full bg-transparent py-2.5 text-sm outline-none" />
+            <input maxLength={100} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search subjects" aria-label="Search subjects" className="w-full bg-transparent py-2.5 text-sm outline-none" />
           </div>
           <select value={level} onChange={(event) => setLevel(event.target.value)} aria-label="Grade level" className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
             {levels.map((item) => <option key={item}>{item}</option>)}
@@ -107,7 +107,7 @@ export default function SectionCreator({ store, sectionName = "", onClose, onCre
                       <option value="">Teacher to be assigned</option>
                       {teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}
                     </select>
-                    <input value={row.schedule} onChange={(event) => setField(subject.id, "schedule", event.target.value)} aria-label={`Schedule for ${subject.name}`} placeholder="Schedule (optional), e.g. Mon & Wed • 9:30 AM" className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
+                    <input maxLength={100} value={row.schedule} onChange={(event) => setField(subject.id, "schedule", event.target.value)} aria-label={`Schedule for ${subject.name}`} placeholder="Schedule (optional), e.g. Mon & Wed • 9:30 AM" className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm" />
                   </div>
                 )}
               </div>

@@ -159,7 +159,7 @@ function HelpSupportPage({ onNavigate }) {
             </h2>
             <label className="mt-4 flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 text-stone-500">
               <Search className="h-4 w-4" />
-              <input
+              <input maxLength={100}
                 aria-label="Search help topics"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -298,7 +298,7 @@ function HelpSupportPage({ onNavigate }) {
             </label>
             <label className="block text-sm font-bold text-stone-700">
               Subject
-              <input
+              <input maxLength={150}
                 value={form.subject}
                 onChange={(event) =>
                   setForm((current) => ({
@@ -312,7 +312,7 @@ function HelpSupportPage({ onNavigate }) {
             </label>
             <label className="block text-sm font-bold text-stone-700">
               Details
-              <textarea
+              <textarea maxLength={2000}
                 value={form.message}
                 onChange={(event) =>
                   setForm((current) => ({

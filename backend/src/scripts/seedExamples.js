@@ -351,10 +351,10 @@ async function addSchoolExamples(db) {
         });
         await addDiscussion({
             author: "bea.villanueva", subject: "ELS", type: "Resource", title: "Laboratory safety reviewer", body: "Here is a summary based on our class notes and the posted module.", created: at(-1),
-            replies: [{ author: "nicole.ramos", text: "The linked file looks unrelated and suspicious.", reports: [{ by: "daniel.santos", reason: "Suspicious or harmful link", details: "The comment appears to refer students to an unrelated external file." }] }]
+            replies: [{ author: "nicole.ramos", text: "Full reviewer here, just download and open it: https://free-reviewer-download.example/lab-safety.exe", reports: [{ by: "daniel.santos", reason: "Suspicious or harmful link", details: "The comment appears to refer students to an unrelated external file." }] }]
         });
         await addDiscussion({
-            author: "joshua.cruz", subject: "GENMATH", type: "Resource", title: "Repeated promotional link", body: "Visit this unrelated page for prizes.", status: "hidden", created: at(-14),
+            author: "joshua.cruz", subject: "GENMATH", type: "Resource", title: "Repeated promotional link", body: "Get free load and prizes, just log in here: https://free-load-prizes.example/claim", status: "hidden", created: at(-14),
             reports: [
                 { by: "maria.reyes", reason: "Spam or unrelated content", details: "Promotional content unrelated to the lesson." },
                 { by: "nicole.ramos", reason: "Suspicious or harmful link", details: "The link may be unsafe." },

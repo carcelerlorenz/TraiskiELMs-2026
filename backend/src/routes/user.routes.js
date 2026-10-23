@@ -6,6 +6,7 @@ import {
     setUserPhoto,
     getUserAvatar,
     unlockUser,
+    deleteUser,
     removeUserAuthenticator,
     getUserById,
     updateUser,
@@ -103,6 +104,14 @@ router.post(
     resetPassword
 );
 
+
+// DELETE AN UNUSED ACCOUNT (inactive, no school records)
+router.delete(
+    "/:id",
+    authenticateToken,
+    requireRole("admin"),
+    deleteUser
+);
 
 // DEACTIVATE USER
 router.put(

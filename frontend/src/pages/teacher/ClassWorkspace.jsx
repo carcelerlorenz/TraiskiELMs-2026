@@ -519,7 +519,7 @@ function StudentsPanel({ assignments, subject, section, onOpenSubmission }) {
       <div className="flex flex-col gap-3 border-b border-stone-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 sm:max-w-md">
           <Search className="h-4 w-4 shrink-0 text-stone-400" />
-          <input
+          <input maxLength={100}
             type="search"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
@@ -1321,10 +1321,10 @@ function ModuleForm({ module, subject, section, onClose, onSave }) {
       footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : "Save module"}</button></>}
     >
       <div className="space-y-4">
-        <label className="block text-sm font-semibold text-stone-700">Title<input value={form.title} onChange={update("title")} className={adminFieldClass} placeholder="e.g. Functions and Their Graphs" /></label>
-        <label className="block text-sm font-semibold text-stone-700">Description<textarea rows="3" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students will learn" /></label>
+        <label className="block text-sm font-semibold text-stone-700">Title<input maxLength={150} value={form.title} onChange={update("title")} className={adminFieldClass} placeholder="e.g. Functions and Their Graphs" /></label>
+        <label className="block text-sm font-semibold text-stone-700">Description<textarea maxLength={3000} rows="3" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students will learn" /></label>
         <label className="block text-sm font-semibold text-stone-700">Grading period<select value={form.gradingPeriod} onChange={update("gradingPeriod")} className={adminFieldClass}>{gradingPeriods.map((period) => <option key={period}>{period}</option>)}</select></label>
-        <label className="block text-sm font-semibold text-stone-700">Lessons <span className="font-normal text-stone-500">(one per line)</span><textarea rows="5" value={form.lessons} onChange={update("lessons")} className={`${adminFieldClass} resize-none`} placeholder={"1.1 Lesson Guide\n1.2 Learning Activity"} /></label>
+        <label className="block text-sm font-semibold text-stone-700">Lessons <span className="font-normal text-stone-500">(one per line)</span><textarea maxLength={5000} rows="5" value={form.lessons} onChange={update("lessons")} className={`${adminFieldClass} resize-none`} placeholder={"1.1 Lesson Guide\n1.2 Learning Activity"} /></label>
         {!module.id && <label className="flex items-center gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-700"><input type="checkbox" checked={form.published} onChange={update("published")} className="h-4 w-4 accent-school-red" />Publish now so students can see it</label>}
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
       </div>
@@ -1454,7 +1454,7 @@ function AnnouncementsPanel({ announcements, subject, section, subjects, actions
           >
             Title
           </label>
-          <input
+          <input maxLength={150}
             id="announcement-title"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
@@ -1467,7 +1467,7 @@ function AnnouncementsPanel({ announcements, subject, section, subjects, actions
           >
             Message
           </label>
-          <textarea
+          <textarea maxLength={2000}
             id="announcement-message"
             rows="5"
             value={message}
@@ -1860,7 +1860,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
           <p className="rounded-xl bg-stone-50 px-3 py-2.5 text-sm text-stone-600 sm:col-span-2">In Module {module.number}: {module.title}</p>
         )}
         <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Title<input value={form.title} onChange={update("title")} maxLength={200} className={adminFieldClass} placeholder="e.g. Speech Outline" /></label>
-        <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Instructions<textarea rows="4" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students need to do and submit" /></label>
+        <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Instructions<textarea maxLength={3000} rows="4" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students need to do and submit" /></label>
         {isNew && (
           <label className="flex items-start gap-3 rounded-xl border border-stone-200 px-3 py-2.5 text-sm text-stone-700 sm:col-span-2">
             <input type="checkbox" checked={form.give} onChange={(event) => setForm((current) => ({ ...current, give: event.target.checked }))} className="mt-0.5 h-4 w-4 accent-school-red" />
@@ -1890,7 +1890,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
             <select value={form.gradingPeriod} onChange={update("gradingPeriod")} className={adminFieldClass}>{gradingPeriods.map((period) => <option key={period}>{period}</option>)}</select>
           )}
         </label>
-        <label className="text-sm font-semibold text-stone-700">Learning competency<input value={form.competency} onChange={update("competency")} className={adminFieldClass} placeholder="Used for the mastery report" /></label>
+        <label className="text-sm font-semibold text-stone-700">Learning competency<input maxLength={150} value={form.competency} onChange={update("competency")} className={adminFieldClass} placeholder="Used for the mastery report" /></label>
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red sm:col-span-2">{error}</p>}
       </div>
     </AdminModal>
@@ -2155,7 +2155,7 @@ function MessageStudentsDialog({ recipients, reminder, assignment, subject, sect
         )}
         <label className="block text-sm font-semibold text-stone-700">
           Message
-          <textarea rows="5" value={text} onChange={(event) => setText(event.target.value)} maxLength={2000} className={`${adminFieldClass} resize-none`} />
+          <textarea maxLength={2000} rows="5" value={text} onChange={(event) => setText(event.target.value)} maxLength={2000} className={`${adminFieldClass} resize-none`} />
         </label>
         <p className="text-xs text-stone-500">Each student gets it as a direct message in Messages{recipients.length > 1 ? "; they do not see who else received it" : ""}.</p>
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
@@ -2400,7 +2400,7 @@ function SubmissionReview({
             Feedback{" "}
             <span className="font-normal text-stone-500">(optional)</span>
           </label>
-          <textarea
+          <textarea maxLength={1000}
             id="submission-feedback"
             rows="5"
             value={feedback}

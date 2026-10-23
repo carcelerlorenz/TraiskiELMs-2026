@@ -132,7 +132,7 @@ export default function SectionEnrollment({ store, section, onClose }) {
             </div>
             <div className="mt-2 flex items-center gap-2 rounded-xl border border-stone-200 px-3">
               <Search className="h-4 w-4 text-stone-400" />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search students" aria-label="Search students" className="w-full bg-transparent py-2.5 text-sm outline-none" />
+              <input maxLength={100} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search students" aria-label="Search students" className="w-full bg-transparent py-2.5 text-sm outline-none" />
             </div>
             {candidates.length > 0 && (
               <button type="button" onClick={toggleAllShown} className="mt-2 text-xs font-semibold text-school-red hover:underline">

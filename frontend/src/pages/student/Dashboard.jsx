@@ -285,7 +285,7 @@ function Dashboard({
             </div>
             <label className="flex w-full items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 sm:w-64">
               <Search className="h-4 w-4 shrink-0 text-stone-400" />
-              <input
+              <input maxLength={100}
                 id="course-search"
                 type="search"
                 value={courseQuery}

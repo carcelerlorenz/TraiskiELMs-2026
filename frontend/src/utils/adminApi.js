@@ -287,6 +287,7 @@ export const adminRequests = {
   removeFromSection: (section, studentIds) =>
     API.post("/classes/sections/remove", { section, student_ids: studentIds.map(userIdFromKey) }),
   unlockUser: (user) => API.post(`/users/${user.dbId}/unlock`),
+  deleteUser: (user) => API.delete(`/users/${user.dbId}`),
   removeAuthenticator: (user) => API.post(`/users/${user.dbId}/authenticator/remove`),
   resetPassword: (user, password, forceChange) =>
     API.post(`/users/${user.dbId}/reset-password`, {

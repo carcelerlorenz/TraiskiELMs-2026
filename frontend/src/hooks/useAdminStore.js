@@ -62,6 +62,8 @@ export default function useAdminStore() {
     const find = (name, id) => stateRef.current[name].find((item) => item.id === id);
 
     return {
+      deleteUser: (userId) =>
+        run(() => adminRequests.deleteUser(find("users", userId)), ["users"], "Could not delete the account."),
       unlockUser: (userId) =>
         run(() => adminRequests.unlockUser(find("users", userId)), ["users"], "Could not unlock the account."),
       removeAuthenticator: (userId) =>

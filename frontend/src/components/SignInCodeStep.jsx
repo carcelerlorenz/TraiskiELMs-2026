@@ -14,6 +14,8 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   const [step, setStep] = useState(initialStep);
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
+  // Saves texts: no code on this device for the next 30 days. Untick on a shared computer.
+  const [rememberDevice, setRememberDevice] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -74,7 +76,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
       setError("Enter the 6-digit code.");
       return;
     }
-    const answer = await call("/auth/login/verify", { code });
+    const answer = await call("/auth/login/verify", { code, remember_device: Boolean(step.trust_days) && rememberDevice });
     if (answer?.data?.user) await onSignedIn(answer.data.user);
   };
 
@@ -104,7 +106,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
           </div>
           <label htmlFor="sign-in-phone" className="block text-sm font-black text-[#292524]">
             Mobile number
-            <input
+            <input maxLength={20}
               id="sign-in-phone"
               type="tel"
               inputMode="tel"
@@ -153,6 +155,15 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
               className={`${fieldClass} text-center font-mono text-2xl tracking-[0.5em]`}
             />
           </label>
+          {step.trust_days > 0 && (
+            <label className="flex items-start gap-3 text-sm text-[#44403c]">
+              <input type="checkbox" checked={rememberDevice} onChange={(event) => setRememberDevice(event.target.checked)} className="mt-0.5 h-4 w-4 accent-school-red" />
+              <span>
+                <b className="text-[#292524]">Remember this device for {step.trust_days} days</b>
+                <span className="block text-xs text-[#78716c]">No code needed here until then. Untick on a shared or school computer.</span>
+              </span>
+            </label>
+          )}
           {info && !error && <p className="text-sm font-semibold text-[#166534]">{info}</p>}
           {error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
           <button type="submit" disabled={busy} className={primaryButton}>

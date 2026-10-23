@@ -187,7 +187,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                   className={`mt-2 flex items-center gap-3 rounded-xl border bg-[#ffffff] px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${errorField === "account" ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
                 >
                   <Mail className="h-5 w-5 text-[#a8a29e]" />
-                  <input
+                  <input maxLength={100}
                     value={form.account}
                     onChange={(event) => {
                       setError("");
@@ -210,7 +210,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                   className={`mt-2 flex items-center gap-3 rounded-xl border bg-[#ffffff] px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${errorField === "password" ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
                 >
                   <LockKeyhole className="h-5 w-5 text-[#a8a29e]" />
-                  <input
+                  <input maxLength={128}
                     type={showPassword ? "text" : "password"}
                     value={form.password}
                     onChange={(event) => {

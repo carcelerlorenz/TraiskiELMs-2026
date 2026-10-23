@@ -1,6 +1,7 @@
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
+import { notifyUsers } from "../utils/notify.js";
 import { clearBlockedWords } from "../utils/profanity.js";
 
 const contentTables = {
@@ -229,9 +230,48 @@ export async function getDiscussionsForModeration(req, res) {
 }
 
 
+// After a moderation decision, the people who reported it hear the outcome
+// (never who else reported it), and the author hears when their post or
+// comment is hidden or archived, and why. Notifications open Peer Learning.
+const peerNote = (userIds, title, message) =>
+    notifyUsers(userIds, { title, message, category: "Community", page: "Peer Learning" });
+const shortTitle = (text, max = 60) => `"${text.length > max ? `${text.slice(0, max - 1)}…` : text}"`;
+
+async function openReports(where, params) {
+    const [rows] = await pool.query(
+        `SELECT reported_by, reason FROM discussion_reports WHERE ${where} AND status <> 'resolved'`,
+        params
+    );
+    return { reporters: [...new Set(rows.map((row) => row.reported_by))], reasons: [...new Set(rows.map((row) => row.reason))] };
+}
+
+async function tellOutcome({ reporters, reasons }, { what, title, authorId, status, wasRemoved }) {
+    const removed = status === "hidden" || status === "archived";
+    if (reporters.length) {
+        await peerNote(
+            reporters,
+            "Your report was reviewed",
+            removed
+                ? `Thank you. We reviewed your report in ${shortTitle(title)} and removed the ${what} from Peer Learning.`
+                : `Thank you. We reviewed your report in ${shortTitle(title)}. It follows the Peer Learning rules, so it stays visible.`
+        );
+    }
+    if (authorId && removed) {
+        await peerNote(
+            [authorId],
+            `Your ${what} was hidden`,
+            `Your ${what} in ${shortTitle(title)} was hidden by the school's moderator${reasons.length ? ` after it was reported for: ${reasons.join(", ").toLowerCase()}` : ""}. Please follow the Peer Learning rules.`
+        );
+    }
+    if (authorId && status === "visible" && wasRemoved) {
+        await peerNote([authorId], `Your ${what} is visible again`, `Your ${what} in ${shortTitle(title)} was reviewed and is visible again.`);
+    }
+}
+
 // MODERATE A DISCUSSION
-// visible: restore and resolve its reports; hidden/archived: change visibility;
-// resolved: close its reports without changing visibility.
+// visible: restore and resolve its reports; hidden/archived: change visibility
+// and close its reports (action taken); resolved: close the reports on the
+// post and its comments without changing visibility.
 export async function moderateDiscussion(req, res) {
     try {
         const { id } = req.params;
@@ -244,7 +284,7 @@ export async function moderateDiscussion(req, res) {
             });
         }
 
-        const [rows] = await pool.query("SELECT title FROM discussions WHERE discussion_id = ?", [id]);
+        const [rows] = await pool.query("SELECT title, created_by, status FROM discussions WHERE discussion_id = ?", [id]);
 
         if (rows.length === 0) {
             return res.status(404).json({
@@ -252,6 +292,12 @@ export async function moderateDiscussion(req, res) {
                 message: "Discussion not found."
             });
         }
+        // "Resolve all reports" also covers the reports on the post's comments.
+        const reportScope = status === "resolved"
+            ? "(discussion_id = ? OR reply_id IN (SELECT reply_id FROM discussion_replies WHERE discussion_id = ?))"
+            : "discussion_id = ? AND reply_id IS NULL";
+        const scopeParams = status === "resolved" ? [id, id] : [id];
+        const reports = await openReports(reportScope, scopeParams);
 
         if (status !== "resolved") {
             await pool.query(
@@ -260,13 +306,11 @@ export async function moderateDiscussion(req, res) {
             );
         }
 
-        if (status === "visible" || status === "resolved") {
-            await pool.query(
-                `UPDATE discussion_reports SET status = 'resolved'
-                 WHERE discussion_id = ? AND reply_id IS NULL AND status <> 'resolved'`,
-                [id]
-            );
-        }
+        await pool.query(
+            `UPDATE discussion_reports SET status = 'resolved' WHERE ${reportScope} AND status <> 'resolved'`,
+            scopeParams
+        );
+        await tellOutcome(reports, { what: "post", title: rows[0].title, authorId: rows[0].created_by, status, wasRemoved: rows[0].status !== "active" });
 
         await logActivity(
             req,
@@ -306,7 +350,7 @@ export async function moderateReply(req, res) {
         }
 
         const [rows] = await pool.query(
-            `SELECT d.title, CONCAT(u.first_name, ' ', u.last_name) AS author_name
+            `SELECT d.title, r.user_id AS author_id, r.status AS reply_status, CONCAT(u.first_name, ' ', u.last_name) AS author_name
              FROM discussion_replies r
              JOIN discussions d ON d.discussion_id = r.discussion_id
              LEFT JOIN users u ON u.user_id = r.user_id
@@ -321,18 +365,19 @@ export async function moderateReply(req, res) {
             });
         }
 
+        const reports = await openReports("reply_id = ?", [id]);
         // Restoring clears who removed it; hiding or archiving records this admin.
         await pool.query(
             "UPDATE discussion_replies SET status = ?, removed_by = ?, removed_at = ? WHERE reply_id = ?",
             status === "visible" ? ["active", null, null, id] : [status, req.user.user_id, new Date(), id]
         );
 
-        if (status === "visible") {
-            await pool.query(
-                "UPDATE discussion_reports SET status = 'resolved' WHERE reply_id = ? AND status <> 'resolved'",
-                [id]
-            );
-        }
+        // Every decision (restore, hide, archive) closes the comment's reports.
+        await pool.query(
+            "UPDATE discussion_reports SET status = 'resolved' WHERE reply_id = ? AND status <> 'resolved'",
+            [id]
+        );
+        await tellOutcome(reports, { what: "comment", title: rows[0].title, authorId: rows[0].author_id, status, wasRemoved: rows[0].reply_status !== "active" });
 
         await logActivity(
             req,

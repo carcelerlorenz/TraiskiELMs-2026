@@ -138,7 +138,7 @@ function SetupDialog({ onClose, onLinked }) {
         </li>
         <li>
           <b className="text-stone-900">3. Type the 6-digit code</b> the app now shows for TraiSki.
-          <input
+          <input maxLength={6}
             value={code}
             onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
             inputMode="numeric"
@@ -181,7 +181,7 @@ function RemoveDialog({ onClose, onRemoved }) {
       <p className="text-sm text-stone-600">You will no longer be able to use the app's code to get back into your account. Type your password to confirm.</p>
       <label className="mt-4 block text-sm font-semibold text-stone-700">
         Password
-        <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" className={adminFieldClass} />
+        <input maxLength={128} type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" className={adminFieldClass} />
       </label>
       {error && <p className="mt-4 rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
     </AdminModal>

@@ -366,7 +366,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
               {modules.length > 1 && (
                 <label className="flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5">
                   <Search className="h-4 w-4 shrink-0 text-stone-400" />
-                  <input
+                  <input maxLength={100}
                     id="module-search"
                     type="search"
                     value={moduleQuery}

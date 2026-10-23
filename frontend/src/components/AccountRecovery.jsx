@@ -166,7 +166,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
           {header("Who are you?", "To recover your account, begin by entering your school email or username.")}
           <label htmlFor="recover-identifier" className="block text-sm font-black text-[#292524]">
             Email or Username
-            <input id="recover-identifier" value={identifier} onChange={(event) => { setIdentifier(event.target.value); setError(""); }} placeholder="e.g. juan.delacruz@srtvhs.edu.ph" autoComplete="username" className={fieldClass} />
+            <input maxLength={100} id="recover-identifier" value={identifier} onChange={(event) => { setIdentifier(event.target.value); setError(""); }} placeholder="e.g. juan.delacruz@srtvhs.edu.ph" autoComplete="username" className={fieldClass} />
           </label>
           {errorBox}
           <div className="flex items-center gap-4">
@@ -210,7 +210,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
                 Mobile number
                 <span className="mt-2 flex overflow-hidden rounded-xl border border-[#d6d3d1] bg-[#ffffff] focus-within:border-school-red focus-within:ring-2 focus-within:ring-school-red/10">
                   <span className="grid place-items-center border-r border-[#d6d3d1] bg-[#f5f5f4] px-3 text-base font-bold text-[#57534e]">+63</span>
-                  <input id="recover-phone" value={phone} onChange={(event) => { setPhone(localMobile(event.target.value)); setError(""); }} inputMode="numeric" autoComplete="off" placeholder="917 123 4567" className="min-w-0 flex-1 bg-transparent px-4 py-3.5 text-base text-[#292524] outline-none" />
+                  <input maxLength={20} id="recover-phone" value={phone} onChange={(event) => { setPhone(localMobile(event.target.value)); setError(""); }} inputMode="numeric" autoComplete="off" placeholder="917 123 4567" className="min-w-0 flex-1 bg-transparent px-4 py-3.5 text-base text-[#292524] outline-none" />
                 </span>
               </label>
               {errorBox}
@@ -263,7 +263,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
           <label htmlFor="recover-password" className="block text-sm font-black text-[#292524]">
             New password
             <span className="relative block">
-              <input id="recover-password" type={showPassword ? "text" : "password"} value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} autoComplete="new-password" className={`${fieldClass} pr-12`} />
+              <input maxLength={128} id="recover-password" type={showPassword ? "text" : "password"} value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} autoComplete="new-password" className={`${fieldClass} pr-12`} />
               <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute right-3 top-1/2 mt-1 -translate-y-1/2 text-school-red">
                 {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>
@@ -272,7 +272,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
           <PasswordChecklist value={password} />
           <label htmlFor="recover-confirm" className="block text-sm font-black text-[#292524]">
             Confirm new password
-            <input id="recover-confirm" type={showPassword ? "text" : "password"} value={confirm} onChange={(event) => { setConfirm(event.target.value); setError(""); }} autoComplete="new-password" className={fieldClass} />
+            <input maxLength={128} id="recover-confirm" type={showPassword ? "text" : "password"} value={confirm} onChange={(event) => { setConfirm(event.target.value); setError(""); }} autoComplete="new-password" className={fieldClass} />
           </label>
           {errorBox}
           <div className="flex items-center gap-4">

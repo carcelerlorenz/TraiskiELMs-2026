@@ -223,7 +223,7 @@ function SlideForm({ slide, onClose, onSaved }) {
           </label>
           <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
             Link for "Learn more" <span className="font-normal text-stone-500">(optional, like the school's Facebook post)</span>
-            <input value={form.link} inputMode="url" onChange={(event) => set({ link: event.target.value })} placeholder="https://www.facebook.com/..." className={adminFieldClass} />
+            <input maxLength={500} value={form.link} inputMode="url" onChange={(event) => set({ link: event.target.value })} placeholder="https://www.facebook.com/..." className={adminFieldClass} />
           </label>
           <div className="text-sm font-semibold text-stone-700 sm:col-span-2">
             Picture <span className="font-normal text-stone-500">(optional; a wide photo works best, JPG, PNG or WebP under 2 MB)</span>

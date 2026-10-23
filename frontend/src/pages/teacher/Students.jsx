@@ -74,7 +74,7 @@ function TeacherStudents({ onOpenClass }) {
           </select>
           <label className="flex items-center gap-3 rounded-xl bg-stone-100 px-4 py-3">
             <Search className="h-4 w-4 text-stone-400" />
-            <input
+            <input maxLength={100}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search student name"
