@@ -171,8 +171,8 @@ export function toAnnouncement(row) {
   };
 }
 
-const concernStatus = { open: "Open", in_progress: "In Progress", resolved: "Resolved" };
-const concernStatusValue = { Open: "open", "In Progress": "in_progress", Resolved: "resolved" };
+const concernStatus = { open: "Open", in_progress: "In progress", resolved: "Resolved" };
+const concernStatusValue = { Open: "open", "In progress": "in_progress", Resolved: "resolved" };
 
 export function toConcern(row) {
   return {

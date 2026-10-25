@@ -157,7 +157,7 @@ function ClassesSubjects({ store }) {
 
   return (
     <div className="space-y-5">
-      <AdminPageHeader eyebrow="Academic structure" title="Class and Subject Management" description="Maintain subjects and sections, assign faculty, and manage class enrollment while keeping academic records organized." action={<button type="button" onClick={tab === "Subjects" ? openNewSubject : tab === "Sections" ? () => setCreatingSection({ name: "" }) : openNewClass} className="flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-school-red shadow-sm hover:bg-amber-50"><Plus className="h-4 w-4" />Create {tab === "Subjects" ? "subject" : tab === "Sections" ? "section" : "class"}</button>} />
+      <AdminPageHeader eyebrow="Academic structure" title="Class and Subject Management" description="Maintain subjects and sections, assign teachers, and manage class enrollment while keeping academic records organized." action={<button type="button" onClick={tab === "Subjects" ? openNewSubject : tab === "Sections" ? () => setCreatingSection({ name: "" }) : openNewClass} className="flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-school-red shadow-sm hover:bg-amber-50"><Plus className="h-4 w-4" />Create {tab === "Subjects" ? "subject" : tab === "Sections" ? "section" : "class"}</button>} />
       {notice && <FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner>}
       {errorNotice && <FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner>}
 

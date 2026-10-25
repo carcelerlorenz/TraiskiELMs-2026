@@ -28,11 +28,11 @@ function AdminDashboard({ store, onNavigate }) {
     (item) => item.status !== "Resolved",
   ).length;
   const stats = [
-    ["Student Accounts", students.length, UsersRound, "User Management"],
-    ["Teacher Accounts", teachers.length, GraduationCap, "User Management"],
-    ["Subjects / Classes", `${store.subjects.length} / ${store.classes.length}`, School, "Classes & Subjects"],
-    ["Active Modules", activeModules, BookOpen, "Content Monitoring"],
-    ["Pending Concerns", pendingConcerns, CircleHelp, "Help & Support"],
+    ["Student accounts", students.length, UsersRound, "User Management"],
+    ["Teacher accounts", teachers.length, GraduationCap, "User Management"],
+    ["Subjects / classes", `${store.subjects.length} / ${store.classes.length}`, School, "Classes & Subjects"],
+    ["Active modules", activeModules, BookOpen, "Content Monitoring"],
+    ["Open help requests", pendingConcerns, CircleHelp, "Help & Support"],
   ];
   const quickActions = [
     ["Add user account", "Create a student or teacher account", UserPlus, "User Management"],
@@ -45,7 +45,7 @@ function AdminDashboard({ store, onNavigate }) {
   // with nothing waiting are left out.
   const isActive = (user) => user.status === "Active";
   const attention = [
-    [pendingConcerns, "support concern to answer", "support concerns to answer", CircleHelp, "Help & Support", "Answer"],
+    [pendingConcerns, "help request to answer", "help requests to answer", CircleHelp, "Help & Support", "Answer"],
     [store.peerPosts.filter((post) => post.reports > 0 || post.comments.some((comment) => (comment.reportEntries ?? []).some((report) => report.status !== "Resolved"))).length,
       "reported Peer Learning discussion", "reported Peer Learning discussions", ShieldCheck, "Peer Moderation", "Check"],
     [store.content.filter((item) => item.status === "Hidden").length, "hidden module or assignment to review", "hidden modules or assignments to review", EyeOff, "Content Monitoring", "Review"],

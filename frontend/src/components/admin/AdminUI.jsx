@@ -13,7 +13,7 @@ const badgeStyles = {
   Inactive: "bg-stone-100 text-stone-600",
   Hidden: "bg-amber-100 text-amber-800",
   Locked: "bg-amber-100 text-amber-800",
-  "In Progress": "bg-amber-100 text-amber-800",
+  "In progress": "bg-amber-100 text-amber-800",
   Open: "bg-red-50 text-school-red",
   Reported: "bg-red-50 text-school-red",
   Archived: "bg-violet-50 text-violet-700",

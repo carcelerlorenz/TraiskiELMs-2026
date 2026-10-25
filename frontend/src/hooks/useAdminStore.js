@@ -130,7 +130,7 @@ export default function useAdminStore() {
         run(
           () => adminRequests.updateConcern(find("concerns", concernId), status),
           ["concerns"],
-          "Could not update the support concern.",
+          "Could not update the help request.",
         ),
       moderatePost: (postId, status) =>
         run(() => adminRequests.moderatePost(postId, status), ["peerPosts"], "Could not update the discussion."),

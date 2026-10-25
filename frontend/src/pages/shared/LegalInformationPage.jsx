@@ -34,7 +34,7 @@ const legalDocuments = {
           "Name, school email, username, account role, and account status",
           "Grade level, strand, section, enrolled classes, assigned subjects, and teacher assignments",
           "Grades, assessment results, assignments, submissions, attendance-related class records, and learning progress",
-          "Messages, Peer Learning posts and replies, announcements, notifications, and support concerns",
+          "Messages, Peer Learning posts and replies, announcements, notifications, and help requests",
           "Profile photo and other information a user chooses or is authorized to provide",
           "Basic activity and system records needed for account security, troubleshooting, and administrative review",
         ],
@@ -60,7 +60,7 @@ const legalDocuments = {
       {
         title: "Who May Access Information",
         paragraphs: [
-          "Access should be limited according to a person's authorized school role and legitimate need. Students may access their own permitted records and class content. Teachers may access information needed for their assigned classes. Authorized administrators may manage accounts, classes, support concerns, reports, and moderated content.",
+          "Access should be limited according to a person's authorized school role and legitimate need. Students may access their own permitted records and class content. Teachers may access information needed for their assigned classes. Authorized administrators may manage accounts, classes, help requests, reports, and moderated content.",
           "Information may also be disclosed when the school is required or permitted to do so under applicable law, regulation, or a valid official process. The final list of authorized offices and service providers is to be supplied by the school administration.",
         ],
       },
@@ -102,7 +102,7 @@ const legalDocuments = {
         paragraphs: [
           `School privacy contact or responsible office: ${schoolPlaceholder}`,
           `Official email, telephone number, and office address: ${schoolPlaceholder}`,
-          "Users may also submit a support concern through TraiSki for routing to the appropriate authorized school office once the production support process is available.",
+          "Users may also send a help request through TraiSki. It goes to the school's TraiSki administrator, who passes it to the right school office when needed.",
         ],
       },
     ],

@@ -53,17 +53,17 @@ function AdminHelpSupport({ store, onNavigate }) {
 
   return (
     <div className="space-y-5">
-      <AdminPageHeader eyebrow="Service desk" title="Help and Support" description="Review concerns submitted by students and teachers, inspect details, and move each ticket through a clear support workflow." />
+      <AdminPageHeader eyebrow="Service desk" title="Help & Support" description="Review help requests from students and teachers, read the details, and move each request from Open to In progress to Resolved." />
       {notice && <FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner>}
       {errorNotice && <FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner>}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <AdminStatCard label="Open" value={count("Open")} icon={CircleHelp} />
-        <AdminStatCard label="In progress" value={count("In Progress")} icon={MessageCircle} />
+        <AdminStatCard label="In progress" value={count("In progress")} icon={MessageCircle} />
         <AdminStatCard label="Resolved" value={count("Resolved")} icon={CircleHelp} />
       </section>
       <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
         <AdminToolbar query={query} onQueryChange={setQuery} placeholder="Search concern ID, requester, category, or subject">
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700"><option>All statuses</option><option>Open</option><option>In Progress</option><option>Resolved</option></select>
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700"><option>All statuses</option><option>Open</option><option>In progress</option><option>Resolved</option></select>
         </AdminToolbar>
         <div className="hidden grid-cols-[110px_minmax(170px,1fr)_120px_100px_120px_210px] bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400 xl:grid"><span>Ticket</span><span>Requester / Concern</span><span>Category</span><span>Priority</span><span>Status</span><span className="text-right">Update</span></div>
         <div className="divide-y divide-stone-100">
@@ -76,22 +76,22 @@ function AdminHelpSupport({ store, onNavigate }) {
               <AdminStatusBadge value={item.status} />
               <div className="flex flex-wrap justify-start gap-1.5 xl:justify-end">
                 <button type="button" onClick={() => setSelected(item)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`View ${item.id}`}><Eye className="h-4 w-4" /></button>
-                {["Open", "In Progress", "Resolved"].filter((status) => status !== item.status).slice(0, 2).map((status) => <button key={status} type="button" onClick={() => requestUpdate(item, status)} className="rounded-lg border border-stone-200 px-2.5 py-2 text-xs font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red">{status}</button>)}
+                {["Open", "In progress", "Resolved"].filter((status) => status !== item.status).slice(0, 2).map((status) => <button key={status} type="button" onClick={() => requestUpdate(item, status)} className="rounded-lg border border-stone-200 px-2.5 py-2 text-xs font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red">{status}</button>)}
               </div>
             </article>
           ))}
         </div>
-        {!visible.length && <AdminEmptyState icon={CircleHelp} title={store.concerns.length ? "No concerns match these filters" : "No support concerns yet"} text={store.concerns.length ? "Clear the search or choose a different status." : "New student and teacher support requests will appear here."} />}
+        {!visible.length && <AdminEmptyState icon={CircleHelp} title={store.concerns.length ? "No help requests match these filters" : "No help requests yet"} text={store.concerns.length ? "Clear the search or choose a different status." : "New student and teacher support requests will appear here."} />}
       </section>
       <LegalLinks onNavigate={onNavigate} />
       {selected && (
-        <AdminModal eyebrow="Support concern" title={`${selected.id} • ${selected.subject}`} onClose={() => setSelected(null)} footer={<>{selected.status !== "In Progress" && <button type="button" onClick={() => requestUpdate(selected, "In Progress")} className="rounded-xl bg-amber-100 px-4 py-2.5 text-sm font-semibold text-amber-800">Mark in progress</button>}{selected.status !== "Resolved" && <button type="button" onClick={() => requestUpdate(selected, "Resolved")} className={adminPrimaryButton}>Resolve concern</button>}</>}>
+        <AdminModal eyebrow="Help request" title={`${selected.id} • ${selected.subject}`} onClose={() => setSelected(null)} footer={<>{selected.status !== "In progress" && <button type="button" onClick={() => requestUpdate(selected, "In progress")} className="rounded-xl bg-amber-100 px-4 py-2.5 text-sm font-semibold text-amber-800">Mark in progress</button>}{selected.status !== "Resolved" && <button type="button" onClick={() => requestUpdate(selected, "Resolved")} className={adminPrimaryButton}>Resolve concern</button>}</>}>
           <div className="flex flex-wrap gap-2"><AdminStatusBadge value={selected.role} /><AdminStatusBadge value={selected.priority} /><AdminStatusBadge value={selected.status} /></div>
           <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2"><div className="rounded-xl bg-stone-50 p-4"><dt className="text-xs font-semibold uppercase tracking-wide text-stone-400">Requester</dt><dd className="mt-1 font-semibold text-stone-800">{selected.requester}</dd></div><div className="rounded-xl bg-stone-50 p-4"><dt className="text-xs font-semibold uppercase tracking-wide text-stone-400">Category</dt><dd className="mt-1 font-semibold text-stone-800">{selected.category}</dd></div></dl>
           <div className="mt-4 rounded-xl border border-stone-200 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-stone-400">Details</p><p className="mt-2 text-sm leading-6 text-stone-600">{selected.details}</p><p className="mt-3 text-xs text-stone-400">Submitted {selected.created}</p></div>
         </AdminModal>
       )}
-      <ConfirmDialog open={Boolean(pendingResolution)} title={pendingResolution ? `Resolve ${pendingResolution.id}?` : ""} message="This will close the support concern and mark it as completed. You can reopen it later if more help is needed." confirmLabel="Resolve concern" processingLabel="Resolving..." variant="success" onCancel={() => setPendingResolution(null)} onConfirm={async () => { await update(pendingResolution, "Resolved"); setPendingResolution(null); }} />
+      <ConfirmDialog open={Boolean(pendingResolution)} title={pendingResolution ? `Resolve ${pendingResolution.id}?` : ""} message="This closes the help request and marks it as done. You can reopen it later if more help is needed." confirmLabel="Resolve request" processingLabel="Resolving..." variant="success" onCancel={() => setPendingResolution(null)} onConfirm={async () => { await update(pendingResolution, "Resolved"); setPendingResolution(null); }} />
     </div>
   );
 }
