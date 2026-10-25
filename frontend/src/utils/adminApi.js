@@ -1,5 +1,5 @@
 import API from "./api";
-import { formatSchoolDate } from "./dateTime";
+import { formatDateTime } from "./dateTime";
 import { localMobile, toMobile } from "./phone";
 import { schoolDomain } from "./accountHelpers";
 
@@ -11,12 +11,7 @@ const capitalize = (value = "") =>
 
 export function formatTimestamp(value) {
   if (!value) return "Never";
-  return formatSchoolDate(new Date(value), {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDateTime(value);
 }
 
 // Turns an axios error into a message the admin can act on.

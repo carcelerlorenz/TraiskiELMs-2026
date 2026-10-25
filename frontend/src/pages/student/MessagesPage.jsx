@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import useVisibleInterval from "../../hooks/useVisibleInterval";
-import { formatRelativeTime } from "../../utils/dateTime";
+import { formatDate, formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
 import { apiErrorMessage, messageRequests } from "../../utils/sharedApi";
 import UserAvatar from "../../components/UserAvatar";
@@ -50,7 +50,7 @@ const shortTime = (value) => {
   const sameDay = date.toDateString() === new Date().toDateString();
   return sameDay
     ? date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
-    : date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    : formatDate(date);
 };
 
 function toConversation(row, contactsById) {

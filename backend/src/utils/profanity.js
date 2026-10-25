@@ -25,10 +25,13 @@ const escape = (char) => char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // "shit" -> letters may repeat (shiiit), be split by . - _ ~ (s.h.i.t) or,
 // after the first, be a * (sh*t). Also matches it spelled out "s h i t".
-function wordPattern(word) {
+// With anyVowel, a vowel after the first letter may be any vowel
+// (putangina -> putangena, potangena).
+function wordPattern(word, anyVowel = false) {
     const letters = [...word];
+    const one = (letter) => (anyVowel && /[aeiou]/.test(letter) ? "[aeiou]" : escape(letter));
     const compact = letters
-        .map((letter, i) => (i === 0 ? `${escape(letter)}+` : `(?:${escape(letter)}+|\\*)`))
+        .map((letter, i) => (i === 0 ? `${escape(letter)}+` : `(?:${one(letter)}+|\\*)`))
         .join("[._\\-~]?");
     if (letters.length < 3) return compact;
     return `(?:${compact}|${letters.map(escape).join(" ")})`;
@@ -43,7 +46,9 @@ function entryPattern(entry, language) {
     const words = raw.replace(/^\*|\*$/g, "").split(/[\s-]+/).filter(Boolean);
     if (!words.length) return null;
 
-    const body = words.map(wordPattern).join("[\\s._\\-]+");
+    // Long Filipino words are often typed with other vowels; short ones are
+    // not, so they keep exact vowels ("tinginan" must stay readable).
+    const body = words.map((word) => wordPattern(word, language === "Filipino" && word.length >= 8)).join("[\\s._\\-]+");
     const before = anyStart ? `${notWordChar}[\\p{L}\\p{N}]*` : notWordChar;
     const after = anyEnd ? "[\\p{L}\\p{N}]*" : language === "English" ? englishSuffix : "";
     return `${before}${body}${after}${endOfWord}`;

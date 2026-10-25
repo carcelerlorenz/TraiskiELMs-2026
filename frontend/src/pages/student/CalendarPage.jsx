@@ -50,7 +50,7 @@ function CalendarPage({ initialSelectedDate, onBack }) {
             Schedule
           </p>
           <h1 className="mt-1 text-2xl font-bold text-stone-900 sm:text-3xl">
-            Academic Calendar
+            Academic calendar
           </h1>
         </div>
       </section>

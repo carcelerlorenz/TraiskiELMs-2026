@@ -22,12 +22,12 @@ const reportReasons = [
 ];
 
 // Section shown next to an author: the student's section from their class
-// enrollments, or "Faculty".
+// enrollments, or "Teacher".
 const authorSection = `IF(u.role = 'student', COALESCE(
     (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
      FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
      WHERE e.student_id = u.user_id AND c.status = 'active'),
-    'Student'), 'Faculty')`;
+    'Student'), 'Teacher')`;
 
 // True when the user (?, ?, ?) teaches or is enrolled in subject s.subject_id
 // through an active class.

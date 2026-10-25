@@ -24,6 +24,19 @@ test("clean text is left exactly as written", () => {
     assert.deepEqual(maskWith(matcher, "Great answer, thank you."), { text: "Great answer, thank you.", filtered: false });
 });
 
+test("long Filipino words are caught with other vowels; short ones stay exact", () => {
+    const filipino = buildMatcher([
+        { word: "putangina*", language: "Filipino" },
+        { word: "tangina*", language: "Filipino" },
+        { word: "bilatan", language: "Bisaya" },
+    ]);
+    assert.equal(maskWith(filipino, "Putangena, ang hirap!").filtered, true);
+    assert.equal(maskWith(filipino, "potangena").filtered, true);
+    assert.equal(maskWith(filipino, "putanginamo").filtered, true);
+    assert.equal(maskWith(filipino, "Tinginan mo ang sagot.").filtered, false);
+    assert.equal(maskWith(filipino, "Balatan ang saging.").filtered, false);
+});
+
 test("an empty blocked-words list filters nothing", () => {
     assert.equal(buildMatcher([]), null);
     assert.deepEqual(maskWith(null, "anything"), { text: "anything", filtered: false });

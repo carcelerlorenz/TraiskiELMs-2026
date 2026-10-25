@@ -13,14 +13,7 @@ import { savedUserFirstName } from "../../utils/savedUser";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import useRememberedState from "../../hooks/useRememberedState";
-import {
-  formatSchoolDate,
-  getAcademicContext,
-  getGreeting,
-  getMonthMeta,
-  getSchoolDateParts,
-  shiftMonth,
-} from "../../utils/dateTime";
+import { formatDate, formatSchoolDate, getAcademicContext, getGreeting, getMonthMeta, getSchoolDateParts, shiftMonth } from "../../utils/dateTime";
 import DashboardSlides from "../../components/DashboardSlides";
 
 // Unsubmitted work (before or after its deadline), per subject, soonest due
@@ -58,7 +51,7 @@ function getDeadlineGroups(enrolledSubjects, courseAssignments, now) {
         ? "Today"
         : key === tomorrow
           ? "Tomorrow"
-          : task.due.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+          : formatDate(task.due);
     const group = groups.find((item) => item.key === key) ?? groups[groups.push({ key, label, past: key < today, tasks: [] }) - 1];
     group.tasks.push(task);
   }
@@ -203,7 +196,7 @@ function Dashboard({
               </p>
 
               <h2 className="mt-1 text-xl font-semibold text-stone-900">
-                My Subjects
+                My subjects
               </h2>
 
               <p className="mt-1 text-sm text-stone-500">

@@ -26,7 +26,7 @@ import { maxAttempts, studentStatusLabel } from "../../utils/studentApi";
 import { downloadFile, moduleHandoutPath, moduleMaterialPath } from "../../utils/sharedApi";
 import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import useCurrentTime from "../../hooks/useCurrentTime";
-import { formatRelativeTime, formatSchoolDate } from "../../utils/dateTime";
+import { formatDate, formatRelativeTime, formatSchoolDate } from "../../utils/dateTime";
 import LessonView from "./LessonView";
 import { lessonIcons } from "./lessonIcons";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
@@ -498,7 +498,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                                   {module.lessons.map((lesson) => {
                                     const LessonIcon = lessonIcons[lesson.kind] ?? FileText;
                                     const submitted = lesson.submittedAt
-                                      ? formatSchoolDate(new Date(lesson.submittedAt), { month: "short", day: "numeric" })
+                                      ? formatDate(lesson.submittedAt)
                                       : "";
                                     return (
                                       <button
@@ -966,7 +966,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                 <dt className="text-stone-500">Enrolled</dt>
                 <dd className="font-bold text-stone-800">
                   {activeSubject.enrolledAt
-                    ? new Date(activeSubject.enrolledAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                    ? formatDate(activeSubject.enrolledAt)
                     : "—"}
                 </dd>
               </div>

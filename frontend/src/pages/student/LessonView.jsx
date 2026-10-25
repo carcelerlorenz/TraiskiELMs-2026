@@ -16,7 +16,7 @@ import { useStudentData } from "../../contexts/studentData";
 import { studentRequests, studentStatusLabel } from "../../utils/studentApi";
 import { apiErrorMessage } from "../../utils/adminApi";
 import { FeedbackBanner } from "../../components/UIFeedback";
-import { formatSchoolDate } from "../../utils/dateTime";
+import { formatDateTime } from "../../utils/dateTime";
 import { holdAwake } from "../../hooks/useIdleSignOut";
 
 // A linked assignment's status, due date and score, with a way to open it.
@@ -46,7 +46,7 @@ function AssignmentCard({ assignment, onOpenAssignment }) {
 }
 
 const formatDeadline = (value) =>
-  formatSchoolDate(new Date(value), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  formatDateTime(value);
 
 // mm:ss (or h:mm:ss) left.
 function formatClock(ms) {

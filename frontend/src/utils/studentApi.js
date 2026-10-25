@@ -1,5 +1,5 @@
 import API from "./api";
-import { formatSchoolDate, getSchoolDateParts, parsePortalDate } from "./dateTime";
+import { formatDate, getSchoolDateParts, parsePortalDate } from "./dateTime";
 import { eventKindLabels } from "./calendarEvents";
 import { enrolledSubjects as sampleSubjects } from "../data/courseData";
 
@@ -15,8 +15,7 @@ const subjectImages = Object.fromEntries(
 const subjectImage = (subjectId, name) =>
   subjectImages[name.toLowerCase()] ?? sampleSubjects[subjectId % sampleSubjects.length].image;
 
-const formatDue = (value) =>
-  formatSchoolDate(new Date(value), { month: "short", day: "numeric", year: "numeric" });
+const formatDue = formatDate;
 
 const fullName = (first, last) => `${first ?? ""} ${last ?? ""}`.trim();
 

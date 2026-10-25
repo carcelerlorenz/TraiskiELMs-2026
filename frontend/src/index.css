@@ -17,7 +17,9 @@
      light grey text is dark enough to read on white. */
   --text-xs: 0.8125rem;
   --text-xs--line-height: calc(1.125 / 0.8125);
-  --color-stone-400: #857c76;
+  /* Darker than Tailwind's grays so small labels pass WCAG AA (4.5:1) on white and the page background. */
+  --color-stone-400: #736b65;
+  --color-stone-500: #6b635e;
 }
 
 @layer base {

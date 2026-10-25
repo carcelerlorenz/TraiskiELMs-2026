@@ -155,7 +155,7 @@ function HelpSupportPage({ onNavigate }) {
         <div className="space-y-5">
           <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
             <h2 className="text-xl font-black text-stone-900">
-              Frequently Asked Questions
+              Frequently asked questions
             </h2>
             <label className="mt-4 flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 text-stone-500">
               <Search className="h-4 w-4" />
@@ -263,7 +263,7 @@ function HelpSupportPage({ onNavigate }) {
               Still need help?
             </p>
             <h2 className="mt-1 text-xl font-black text-stone-900">
-              Contact Support
+              Contact support
             </h2>
           </div>
           <div className="space-y-4 p-5">

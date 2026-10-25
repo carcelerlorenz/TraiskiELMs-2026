@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
 import { gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
-import { formatSchoolDate } from "../../utils/dateTime";
+import { formatDateTime } from "../../utils/dateTime";
 import { gradeTotals, gradingRuleText, workStatus } from "../../utils/grading";
 import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHandout, openModuleMaterial, submissionAttemptLimit, submissionParts, submissionTypeLabels } from "../../utils/sharedApi";
 import SubmissionFileViewer from "../../components/SubmissionFileViewer";
@@ -727,7 +727,7 @@ function ModuleProgress({ progress, open, onToggle }) {
                   <td className="py-2">
                     <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${progressStyles[student.status]}`}>
                       {student.status === "Finished"
-                        ? `Finished ${formatSchoolDate(new Date(student.finishedAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+                        ? `Finished ${formatDateTime(student.finishedAt)}`
                         : student.status}
                     </span>
                   </td>
@@ -1166,7 +1166,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
                                   `${item.questionCount} questions`,
                                   item.timeLimitMinutes && `${item.timeLimitMinutes} min`,
                                   item.maxAttempts && `${item.maxAttempts} ${item.maxAttempts === 1 ? "attempt" : "attempts"}`,
-                                  item.dueAt && `Due ${formatSchoolDate(new Date(item.dueAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`,
+                                  item.dueAt && `Due ${formatDateTime(item.dueAt)}`,
                                 ].filter(Boolean).join(" • ")}
                               </span>
                             )}

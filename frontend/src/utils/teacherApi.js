@@ -1,5 +1,5 @@
 import API from "./api";
-import { formatSchoolDate, schoolTimeZone } from "./dateTime";
+import { formatDate, formatDateTime, schoolTimeZone } from "./dateTime";
 import { enrolledSubjects } from "../data/courseData";
 import { apiErrorMessage } from "./adminApi";
 import { readFileAsDataUrl } from "./sharedApi";
@@ -32,16 +32,7 @@ function subjectImage(subjectId, name) {
   );
 }
 
-const formatDue = (value) =>
-  formatSchoolDate(new Date(value), { month: "short", day: "numeric", year: "numeric" });
-
-const formatDateTime = (value) =>
-  formatSchoolDate(new Date(value), {
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+const formatDue = formatDate;
 
 // yyyy-mm-ddThh:mm in school time, for <input type="datetime-local">.
 export function toDateTimeInput(value) {

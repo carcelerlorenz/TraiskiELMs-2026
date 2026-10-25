@@ -85,7 +85,7 @@ function StudentProfile({ onNavigate }) {
                 About the student
               </p>
               <h2 className="mt-1 text-xl font-semibold text-stone-900">
-                Student Information
+                Student information
               </h2>
             </div>
             <dl className="grid grid-cols-1 gap-px bg-stone-100 sm:grid-cols-2">

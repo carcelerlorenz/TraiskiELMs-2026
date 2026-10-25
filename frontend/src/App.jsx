@@ -146,7 +146,7 @@ function readSavedPortalView(signIn) {
   // A refresh keeps the history entry; a copied link or a new tab only has the address.
   const view = window.history.state?.traiski
     ? window.history.state
-    : stateFromPath(window.location.pathname, signIn.role, [...(rolePages[signIn.role] ?? [])]);
+    : stateFromPath(window.location.pathname, signIn.role, [...(rolePages[signIn.role] ?? []), ...legalPageNames]);
   if (!view?.traiski || view.view !== "portal" || view.role !== signIn.role) return null;
   if (!rolePages[signIn.role]?.has(view.page) && !legalPageNames.has(view.page)) return null;
   return view;
@@ -566,7 +566,7 @@ function App() {
     setPendingPasswordAccount(null);
     setPublicLegalPage(null);
     // A copied link opened before logging in: go there now.
-    const target = stateFromPath(window.location.pathname, role, [...(rolePages[role] ?? [])]);
+    const target = stateFromPath(window.location.pathname, role, [...(rolePages[role] ?? []), ...legalPageNames]);
     if (target.page === "Modules") setSelectedCourseTab(target.courseTab ?? "Modules");
     if (target.page === "Class Workspace" || target.subjectCode) setPendingRestore(target);
     setActivePage(target.page === "Class Workspace" ? "Classes" : target.page);

@@ -54,6 +54,12 @@ export function formatSchoolDate(date = new Date(), options = {}) {
   }).format(date);
 }
 
+// The app's two formats: "Oct 25, 2026" and "Oct 25, 2026 · 11:59 PM".
+export const formatDate = (value) =>
+  formatSchoolDate(new Date(value), { month: "short", day: "numeric", year: "numeric" });
+export const formatDateTime = (value) =>
+  `${formatDate(value)} · ${formatSchoolDate(new Date(value), { hour: "numeric", minute: "2-digit" })}`;
+
 export function getSchoolCalendarDate(date = new Date()) {
   const { year, monthIndex, day } = getSchoolDateParts(date);
   return new Date(year, monthIndex, day);
@@ -100,10 +106,7 @@ export function formatRelativeTime(value, now = Date.now()) {
   if (hours < 24) return `${hours} hr${hours === 1 ? "" : "s"} ago`;
   const days = Math.floor(hours / 24);
   if (days < 7) return days === 1 ? "Yesterday" : `${days} days ago`;
-  return formatSchoolDate(new Date(Number(timestamp)), {
-    month: "short",
-    day: "numeric",
-  });
+  return formatDate(Number(timestamp));
 }
 
 export function getAcademicContext(date = new Date()) {

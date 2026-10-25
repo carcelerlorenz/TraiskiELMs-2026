@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { CalendarClock, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
-import { formatSchoolDate } from "../../utils/dateTime";
+import { formatDateTime } from "../../utils/dateTime";
 
 const dayMs = 24 * 60 * 60 * 1000;
 const dueSoonDays = 3;
@@ -9,7 +9,7 @@ const missingLookbackDays = 14;
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const formatDue = (time) =>
-  formatSchoolDate(new Date(time), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  formatDateTime(time);
 
 function waitingFor(time, now) {
   const days = Math.floor((now - time) / dayMs);
