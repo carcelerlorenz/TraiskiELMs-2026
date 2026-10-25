@@ -391,13 +391,14 @@ async function finishSignIn(res, user, remember) {
     });
 }
 
-// Wrong password on a real account, with how many tries are left before it
-// locks. (A username or email that matches no account gets its own message
-// and never locks anything; the group chose clear messages for students.)
+// The same message for a wrong password and an unknown account, so it does
+// not reveal which emails and usernames have accounts.
+const wrongLoginMessage = "Incorrect email, username or password.";
 function wrongPasswordMessage(triesLeft) {
-    if (triesLeft === null || triesLeft === undefined) return "Incorrect password.";
-    if (triesLeft <= 0) return `Incorrect password. This account is now locked for 5 minutes. Use "Can't access your account?" or ask your school's TraiSki administrator to reset your password.`;
-    return `Incorrect password. ${triesLeft} ${triesLeft === 1 ? "try" : "tries"} left before this account is locked for 5 minutes.`;
+    if (triesLeft !== null && triesLeft !== undefined && triesLeft <= 0) {
+        return `This account is now locked for 5 minutes. Use "Can't access your account?" or ask your school's TraiSki administrator to reset your password.`;
+    }
+    return wrongLoginMessage;
 }
 
 export async function login(req, res) {
@@ -441,22 +442,16 @@ export async function login(req, res) {
             await req.recordLoginFailure?.(null);
             return res.status(401).json({
                 success: false,
-                code: "UNKNOWN_ACCOUNT",
-                message: "Incorrect username or email. No TraiSki account uses it. Check the spelling."
+                message: wrongLoginMessage
             });
         }
 
         const user = users[0];
         if (await req.loginLocked?.(user.user_id)) return;
 
-        // Every stored password is a bcrypt hash. (A plain-text fallback used to
-        // accept the stored hash itself as a password; it was removed.)
-        // A password copied from a note or chat often brings a space or line
-        // break along; new passwords cannot start or end with one, so the
-        // password without them is tried too (still one attempt).
-        const trimmedPassword = rawPassword.replace(/\u00a0/g, " ").trim();
-        const passwordMatch = await bcrypt.compare(rawPassword, user.password).catch(() => false)
-            || (trimmedPassword !== rawPassword && await bcrypt.compare(trimmedPassword, user.password).catch(() => false));
+        // Every stored password is a bcrypt hash, and it must match exactly
+        // (spaces count as characters).
+        const passwordMatch = await bcrypt.compare(rawPassword, user.password).catch(() => false);
 
         if (!passwordMatch) {
             recordFailedLogin();

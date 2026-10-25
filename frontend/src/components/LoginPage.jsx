@@ -45,8 +45,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
     setSubmitting(true);
     try {
       const result = await Promise.resolve(onAuthenticate(form.account, form.password, form.remember));
-      
-      // Fixed crash check: Handles undefined or missing .ok properties gracefully
+
       const isSuccess = result && (result.ok || result.success || result.status === 200 || result.account);
 
       if (result?.twoStep) {
@@ -68,7 +67,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
       const authenticatedUser = result?.account || result?.user || result;
       await Promise.resolve(onLogin(authenticatedUser));
     } catch (err) {
-      setError(err?.response?.data?.message || err?.message || "Login failed. Please check your network.");
+      setError(err?.response?.data?.message || "Cannot connect to TraiSki right now. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -113,7 +112,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               </p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <span className="rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-bold backdrop-blur-sm">
-                  Courses & Modules
+                  Subjects & Modules
                 </span>
                 <span className="rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-bold backdrop-blur-sm">
                   Peer Learning
@@ -182,7 +181,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
             <>
             <form onSubmit={submitLogin} className="mt-6 space-y-5">
               <label className="block text-sm font-black text-[#292524]">
-                Email or Username
+                Email or username
                 <div
                   className={`mt-2 flex items-center gap-3 rounded-xl border bg-[#ffffff] px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${errorField === "account" ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
                 >
@@ -319,9 +318,8 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               </p>
             </div>
             <p className="mt-7 text-center text-sm text-[#6b625f]">
-              Having trouble logging in? Contact an authorized{" "}
-              <span className="font-black text-school-red">Administrator</span>
-              {" "}for account assistance.
+              Having trouble logging in? Contact your school&apos;s{" "}
+              <span className="font-black text-school-red">TraiSki administrator</span>.
             </p>
             <nav
               className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[#78716c]"

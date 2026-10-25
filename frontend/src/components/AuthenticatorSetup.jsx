@@ -37,7 +37,7 @@ export default function AuthenticatorSetup() {
           <p className="mt-1 text-sm leading-6 text-stone-600">
             {status?.enabled
               ? `Linked${status.enabled_at ? ` since ${formatSchoolDate(new Date(status.enabled_at), { month: "short", day: "numeric", year: "numeric" })}` : ""}. If you forget your password, you can get back in with the code from your app.`
-              : "Link Google Authenticator or Microsoft Authenticator. If you forget your password, the app's code gets you back in, even without load or signal."}
+              : "Link Google Authenticator or Microsoft Authenticator. If you forget your password, the app's code gets you back in, even without mobile load or signal."}
           </p>
         </div>
       </div>

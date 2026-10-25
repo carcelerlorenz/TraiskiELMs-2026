@@ -59,7 +59,11 @@ API.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.data?.code === 'SESSION_ENDED' && localStorage.getItem('user')) {
-      if (error.response.data.reason === 'OTHER_DEVICE') setSignOutNotice(error.response.data.message);
+      setSignOutNotice(
+        error.response.data.reason === 'OTHER_DEVICE'
+          ? error.response.data.message
+          : 'Your session has ended. Please log in again.',
+      );
       window.dispatchEvent(new Event(sessionEndedEvent));
     }
     return Promise.reject(error);
