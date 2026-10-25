@@ -857,7 +857,6 @@ function App() {
               <Dashboard
                 onNavigate={goToPage}
                 onOpenCalendar={openCalendar}
-                unreadMessages={unreadMessages}
               />
             )
           ) : activePage === "Messages" ? (

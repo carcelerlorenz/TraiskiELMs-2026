@@ -112,6 +112,7 @@ export function buildStudentData(overview) {
       score: graded && submission.score !== null ? Number(submission.score) : null,
       maxScore: row.max_points,
       competency: row.competency ?? "",
+      gradingPeriod: row.grading_period ?? "",
       // The grading rule's state (utils/grading): what counts toward averages.
       gradeStatus: graded ? "graded" : submitted ? "ungraded" : overdue ? "missing" : "notDue",
       submittedAt: submitted || graded ? submission.submitted_at : null,
@@ -206,9 +207,6 @@ export function buildStudentData(overview) {
       teacherEmail: row.teacher_email ?? "",
       teacherOfficeHours: row.teacher_office_hours ?? "",
       teacherBio: row.teacher_bio ?? "",
-      coTeachers: (overview.coTeachers ?? [])
-        .filter((teacher) => teacher.class_id === row.class_id && teacher.user_id !== row.teacher_id)
-        .map((teacher) => ({ id: teacher.user_id, name: fullName(teacher.first_name, teacher.last_name), email: teacher.email ?? "" })),
       // Lessons finished when the subject has lesson pages, otherwise work submitted.
       progress: row.status !== "active"
         ? 100

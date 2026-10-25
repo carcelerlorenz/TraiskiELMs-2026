@@ -83,7 +83,7 @@ function TeacherAssignments({ onOpenClass }) {
                     <span className="text-xs text-stone-500">{assignment.subject.name} • {assignment.section.name}</span>
                   </span>
                 </span>
-                <span className="flex items-center gap-1 text-sm text-stone-500"><Clock3 className="h-4 w-4" />Due {assignment.due}</span>
+                <span className="flex items-center gap-1 text-sm text-stone-500"><Clock3 className="h-4 w-4" />{assignment.gradingPeriod} • Due {assignment.due}</span>
                 <span>
                   <b className="block text-sm text-stone-800">{assignment.submitted} of {given} handed in</b>
                   <span className="mt-1 flex flex-wrap gap-1.5">

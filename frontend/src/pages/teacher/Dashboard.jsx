@@ -286,7 +286,7 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
                 />
               </button>
             </div>
-            <div className="h-1.5 bg-school-gold" />
+            <div className="absolute inset-x-0 bottom-0 h-1.5 bg-school-gold" />
           </section>
         }
       />

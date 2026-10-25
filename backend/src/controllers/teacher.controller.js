@@ -65,7 +65,7 @@ function validateAssignment(body, { needsDue = true } = {}) {
     if (!body.title?.trim()) return "Assignment title is required.";
     if (body.title.trim().length > 200) return "The title must be 200 characters or fewer.";
     if (needsDue && (!body.due_date || Number.isNaN(new Date(body.due_date).getTime()))) return "A valid due date is required.";
-    if (!Number.isInteger(maxPoints) || maxPoints < 1 || maxPoints > 1000) return "Points must be a whole number from 1 to 1000.";
+    if (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100) return "Points must be a whole number from 10 to 100.";
     if (body.grading_period && !gradingPeriods.includes(body.grading_period)) return "Choose a valid grading period.";
     if (body.submission_type && !submissionTypes.includes(body.submission_type)) return "Choose what students hand in.";
     return "";
@@ -523,8 +523,8 @@ export async function giveAssignment(req, res) {
         if (!req.body.due_date || Number.isNaN(dueDate.getTime())) return badRequest(res, "Choose the deadline date and time.");
         if (dueDate.getTime() <= Date.now()) return badRequest(res, "The deadline must be later than now.");
         const maxPoints = Number(req.body.max_points ?? assignment.max_points);
-        if (!Number.isInteger(maxPoints) || maxPoints < 1 || maxPoints > 1000) {
-            return badRequest(res, "Points must be a whole number from 1 to 1000.");
+        if (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100) {
+            return badRequest(res, "Points must be a whole number from 10 to 100.");
         }
 
         const [result] = await pool.query(

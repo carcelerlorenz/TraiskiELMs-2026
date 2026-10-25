@@ -71,7 +71,7 @@ export async function getOverview(req, res) {
 
         const [assignments] = await pool.query(
             `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.allow_late, a.max_points, a.created_at, a.competency,
-                    a.submission_type
+                    a.submission_type, a.grading_period
              FROM assignments a
              JOIN class_enrollments e ON e.class_id = a.class_id AND e.student_id = ?
              WHERE a.class_id IN (?) AND a.status = 'visible' AND a.assigned_at IS NOT NULL AND NOT ${excused}
@@ -102,16 +102,6 @@ export async function getOverview(req, res) {
                 [studentId]
             )
             : [[]];
-
-        // Co-teachers of the student's classes (the Teacher tab lists them).
-        const [coTeachers] = await pool.query(
-            `SELECT ct.class_id, u.user_id, u.first_name, u.last_name, u.email
-             FROM class_co_teachers ct
-             JOIN users u ON u.user_id = ct.teacher_id
-             WHERE ct.class_id IN (?) AND u.status = 'active'
-             ORDER BY u.last_name, u.first_name`,
-            [classIds]
-        );
 
         // Published modules, except those in a term the teacher has hidden.
         const [modules] = await pool.query(
@@ -196,8 +186,7 @@ export async function getOverview(req, res) {
                 materials,
                 announcements: [...classAnnouncements, ...schoolAnnouncements],
                 classmates,
-                attempts,
-                coTeachers
+                attempts
             }
         });
 

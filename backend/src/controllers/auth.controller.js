@@ -355,7 +355,7 @@ export async function login(req, res) {
             return res.status(401).json({
                 success: false,
                 code: "UNKNOWN_ACCOUNT",
-                message: "Incorrect username or email. No TraiSki account uses it; check the spelling."
+                message: "Incorrect username or email. No TraiSki account uses it. Check the spelling."
             });
         }
 

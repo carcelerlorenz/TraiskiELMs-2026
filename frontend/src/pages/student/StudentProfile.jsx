@@ -65,7 +65,7 @@ function StudentProfile({ onNavigate }) {
             </div>
             <h1 className="mt-3 text-3xl font-bold">{studentIdentity.name}</h1>
             <p className="mt-1 text-sm font-semibold text-red-100">
-              {studentIdentity.gradeLevel} • {studentIdentity.section} • School Year {academicContext.schoolYear}
+              School Year {academicContext.schoolYear}
             </p>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-red-100">
               Senior High School student at San Rafael Technological and
@@ -77,7 +77,7 @@ function StudentProfile({ onNavigate }) {
       </section>
 
 
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <section className="space-y-5">
         <div className="space-y-5">
           <article className="rounded-2xl border border-stone-200 bg-white shadow-sm">
             <div className="border-b border-stone-100 px-5 py-4 sm:px-6">
@@ -112,7 +112,8 @@ function StudentProfile({ onNavigate }) {
 
         </div>
 
-        <aside className="space-y-4">
+        {/* Side by side under the student information, all the same height. */}
+        <aside className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
             <div className="flex items-center gap-2">
               <UserRound className="h-5 w-5 text-school-red" />

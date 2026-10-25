@@ -605,7 +605,7 @@ function StudentsPanel({ assignments, subject, section, onOpenSubmission }) {
                               >
                                 <span className="min-w-0 flex-1">
                                   <b className="block truncate text-sm text-stone-800">{assignment.title}</b>
-                                  <span className="block text-xs text-stone-500">Due {assignment.due}</span>
+                                  <span className="block text-xs text-stone-500">{assignment.gradingPeriod} • Due {assignment.due}</span>
                                 </span>
                                 <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[record.status]}`}>
                                   {record.status}
@@ -1834,7 +1834,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     if (!form.title.trim()) return setError("Enter an assignment title.");
     if (needsDue && !form.dueDate) return setError("Choose a due date.");
     if (isNew && needsDue && !isFutureDeadline(form.dueDate)) return setError("The deadline must be later than now.");
-    if (!Number.isInteger(points) || points < 1 || points > 1000) return setError("Points must be a whole number from 1 to 1000.");
+    if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be a whole number from 10 to 100.");
     setSaving(true);
     setError("");
     try {
@@ -1908,11 +1908,14 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
         {needsDue && (
           <LateWorkOption checked={form.allowLate} onChange={(allowLate) => setForm((current) => ({ ...current, allowLate }))} />
         )}
-        <label className="text-sm font-semibold text-stone-700">Points<input type="number" min="1" max="1000" value={form.maxPoints} onChange={update("maxPoints")} className={adminFieldClass} /></label>
+        <label className="text-sm font-semibold text-stone-700">Points<input type="number" min="10" max="100" value={form.maxPoints} onChange={update("maxPoints")} className={adminFieldClass} /></label>
         <label className="text-sm font-semibold text-stone-700">
           Grading period
           {module ? (
-            <select value={module.gradingPeriod} disabled className={`${adminFieldClass} opacity-70`}><option>{module.gradingPeriod}</option></select>
+            <>
+              <select value={module.gradingPeriod} disabled className={`${adminFieldClass} opacity-70`}><option>{module.gradingPeriod}</option></select>
+              <span className="mt-1 block text-xs font-normal text-stone-500">Set by Module {module.number} ({module.gradingPeriod}). Activities follow their module&apos;s grading period.</span>
+            </>
           ) : (
             <select value={form.gradingPeriod} onChange={update("gradingPeriod")} className={adminFieldClass}>{gradingPeriods.map((period) => <option key={period}>{period}</option>)}</select>
           )}
@@ -1991,7 +1994,7 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
     const points = Number(maxPoints);
     if (!dueDate) return setError("Choose the deadline date and time.");
     if (!isFutureDeadline(dueDate)) return setError("The deadline must be later than now.");
-    if (!Number.isInteger(points) || points < 1 || points > 1000) return setError("Points must be a whole number from 1 to 1000.");
+    if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be a whole number from 10 to 100.");
     setSaving(true);
     setError("");
     try {
@@ -2022,7 +2025,7 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
           </label>
           <label className="text-sm font-semibold text-stone-700">
             Points
-            <input type="number" min="1" max="1000" value={maxPoints} onChange={(event) => setMaxPoints(event.target.value)} className={adminFieldClass} />
+            <input type="number" min="10" max="100" value={maxPoints} onChange={(event) => setMaxPoints(event.target.value)} className={adminFieldClass} />
           </label>
           <LateWorkOption checked={allowLate} onChange={setAllowLate} />
         </div>
@@ -2076,7 +2079,7 @@ function SubmissionList({
           {assignment.title}
         </h2>
         <p className="mt-1 text-sm text-stone-500">
-          {subject.name} / {section.name} • Due {assignment.due}{assignment.allowLate ? "" : " • No late work"}
+          {subject.name} / {section.name} • {assignment.gradingPeriod} • Due {assignment.due}{assignment.allowLate ? "" : " • No late work"}
         </p>
       </div>
       {notice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner></div>}

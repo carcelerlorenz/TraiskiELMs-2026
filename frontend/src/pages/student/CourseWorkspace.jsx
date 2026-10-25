@@ -752,6 +752,12 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       </p>
                       <dl className="mt-3 space-y-3 text-sm">
                         <div className="flex justify-between gap-2">
+                          <dt className="text-stone-500">Grading period</dt>
+                          <dd className="font-bold text-stone-800">
+                            {selectedAssignment.gradingPeriod || "-"}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2">
                           <dt className="text-stone-500">Accepts</dt>
                           <dd className="font-bold text-stone-800">
                             {selectedAssignment.type}
@@ -946,20 +952,6 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                   </button>
                 )}
               </div>
-              {activeSubject.coTeachers?.length > 0 && (
-                <div className="mt-4">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-school-red">Co-teachers</p>
-                  <p className="mt-1 text-sm text-stone-500">They also teach this class and may grade your work.</p>
-                  <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {activeSubject.coTeachers.map((teacher) => (
-                      <li key={teacher.id} className="rounded-xl border border-stone-200 px-3 py-2">
-                        <b className="block text-sm text-stone-900">{teacher.name}</b>
-                        {teacher.email && <span className="text-xs text-stone-500">{teacher.email}</span>}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
             </div>
           )}
         </main>

@@ -324,9 +324,12 @@ function Header({
             {displayName}
           </p>
 
-          <p className="mt-0.5 text-xs font-medium text-stone-500">
-            {displayMeta}
-          </p>
+          {/* Students: name only (the section is on their profile page). */}
+          {(isAdmin || isTeacher) && (
+            <p className="mt-0.5 text-xs font-medium text-stone-500">
+              {displayMeta}
+            </p>
+          )}
         </div>
 
         {/* Profile Menu */}
@@ -376,7 +379,9 @@ function Header({
                   <p className="truncate font-semibold text-stone-900">
                     {displayName}
                   </p>
-                  <p className="mt-0.5 text-xs text-stone-500">{displayMeta}</p>
+                  {(isAdmin || isTeacher) && (
+                    <p className="mt-0.5 text-xs text-stone-500">{displayMeta}</p>
+                  )}
                 </div>
               </div>
 

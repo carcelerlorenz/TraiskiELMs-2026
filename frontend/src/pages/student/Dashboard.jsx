@@ -10,12 +10,6 @@ import {
 import { useStudentData } from "../../contexts/studentData";
 import { gradeAndStrand } from "../../utils/studentApi";
 import { savedUserFirstName } from "../../utils/savedUser";
-import {
-  BookOpenIcon,
-  ChartIcon,
-  ClipboardCheckIcon,
-  MessageIcon,
-} from "../../components/PortalIcons";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import useRememberedState from "../../hooks/useRememberedState";
@@ -74,14 +68,12 @@ function getDeadlineGroups(enrolledSubjects, courseAssignments, now) {
 function Dashboard({
   onNavigate,
   onOpenCalendar,
-  unreadMessages = 0,
 }) {
   const {
     identity,
     enrolledSubjects,
     completedSubjects,
     courseAssignments,
-    studentSubmissions,
     calendarEvents,
   } = useStudentData();
   const taskGroups = [
@@ -125,48 +117,6 @@ function Dashboard({
       ),
     [calendarEvents],
   );
-  const allAssignments = Object.values(courseAssignments).flat();
-  // Work still to hand in, missing work included: the same count as To-do.
-  const pendingTasks = allAssignments.filter(
-    (assignment) => {
-      if (assignment.status !== "To submit" && assignment.status !== "Missing") return false;
-      const subject = enrolledSubjects.find((item) =>
-        (courseAssignments[item.code] ?? []).includes(assignment),
-      );
-      return (
-        studentSubmissions[`${subject?.code}:${assignment.id}`]?.status !==
-        "Submitted for grading"
-      );
-    },
-  ).length;
-  const overallProgress = enrolledSubjects.length
-    ? Math.round(
-        enrolledSubjects.reduce((total, subject) => total + subject.progress, 0) /
-          enrolledSubjects.length,
-      )
-    : 0;
-  const stats = [
-    {
-      value: enrolledSubjects.length,
-      label: "Enrolled Subjects",
-      Icon: BookOpenIcon,
-    },
-    {
-      value: pendingTasks,
-      label: "Pending Tasks",
-      Icon: ClipboardCheckIcon,
-    },
-    {
-      value: unreadMessages,
-      label: "Unread Messages",
-      Icon: MessageIcon,
-    },
-    {
-      value: `${overallProgress}%`,
-      label: "Overall Progress",
-      Icon: ChartIcon,
-    },
-  ];
   // Search by subject name, code or teacher.
   const courseSearch = courseQuery.trim().toLowerCase();
   const visibleSubjects = (courseTab === "enrolled" ? enrolledSubjects : completedSubjects).filter(
@@ -231,38 +181,15 @@ function Dashboard({
                     minute: "2-digit",
                     second: "2-digit",
                   })}{" "}
-                  • {academicContext.semester} • {identity.section}
+                  • {academicContext.semester}
                 </p>
               </div>
             </div>
 
-            <div className="h-1.5 bg-school-gold" />
+            <div className="absolute inset-x-0 bottom-0 h-1.5 bg-school-gold" />
           </section>
         }
       />
-
-      {/* Statistics */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((stat) => (
-          <article
-            key={stat.label}
-            className="group rounded-2xl border border-stone-200 bg-stone-50 p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-          >
-            <div className="flex items-center gap-4">
-              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-school-red">
-                <stat.Icon className="h-6 w-6" />
-              </div>
-
-              <div>
-                <p className="text-2xl font-bold text-stone-900">
-                  {stat.value}
-                </p>
-                <p className="text-sm text-stone-500">{stat.label}</p>
-              </div>
-            </div>
-          </article>
-        ))}
-      </section>
 
       {/* Courses + Right Sidebar */}
       {/* items-start: opening the To-do must not stretch the course cards. */}

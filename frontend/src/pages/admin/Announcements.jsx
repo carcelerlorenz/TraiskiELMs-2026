@@ -48,7 +48,7 @@ function Announcements({ store }) {
   return (
     <div className="space-y-5">
       <AdminPageHeader eyebrow="Portal communications" title="Announcements" description="Publish targeted portal updates for all users, a role, or a specific class, then review the announcement history." />
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
+      <section className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
         <article className="h-fit rounded-2xl border border-stone-200 bg-white shadow-sm">
           <header className="border-b border-stone-100 px-5 py-4"><p className="text-xs font-semibold uppercase tracking-wider text-school-red">New announcement</p><h2 className="mt-1 text-xl font-semibold text-stone-900">Compose update</h2></header>
           <div className="space-y-4 p-5">

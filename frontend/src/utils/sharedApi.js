@@ -38,7 +38,7 @@ export const calendarNoteRequests = {
 
 export const discussionRequests = {
   list: () => API.get("/discussions").then((response) => response.data.data),
-  // New posts in the user's subjects since they last opened Peer Learning.
+  // New posts (any subject) since the user last opened Peer Learning.
   activity: () => API.get("/discussions/activity").then((response) => response.data.data),
   markSeen: () => API.post("/discussions/seen"),
   create: (discussion) => API.post("/discussions", discussion),
