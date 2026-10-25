@@ -486,6 +486,8 @@ export async function getActivityLogs(req, res) {
                 l.target,
                 l.category,
                 l.created_at,
+                l.ip_address,
+                l.device,
                 COALESCE(CONCAT(u.first_name, ' ', u.last_name), 'System') AS actor_name
              FROM activity_logs l
              LEFT JOIN users u ON u.user_id = l.actor_id

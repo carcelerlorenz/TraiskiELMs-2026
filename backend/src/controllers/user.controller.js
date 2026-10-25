@@ -45,6 +45,8 @@ const userSelect = `
         COALESCE(p.must_change_password, 0) AS must_change_password,
         p.password_updated_at,
         p.last_login_at,
+        p.last_login_ip,
+        p.last_login_device,
         p.totp_enabled_at,
         COALESCE(p.is_owner, 0) AS is_owner,
         (SELECT f.reset_at FROM login_failures f

@@ -6,6 +6,7 @@ import bcrypt from "bcrypt";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { recordFailedLogin } from "../utils/usageMonitor.js";
+import { describeDevice, requestIp } from "../utils/device.js";
 import { clearSessionCookie, deviceCookieName, readCookie, setDeviceCookie, setSessionCookie } from "../utils/session.js";
 import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 import { emailEnabled, EmailError, sendEmail } from "../utils/email.js";
@@ -362,12 +363,15 @@ async function finishSignIn(res, user, remember) {
     );
     const mustChangePassword = Boolean(profiles[0]?.must_change_password);
 
+    const ip = requestIp(res.req);
+    const device = describeDevice(res.req.headers["user-agent"]);
     await pool.query(
-        `INSERT INTO user_profiles (user_id, last_login_at)
-         VALUES (?, NOW())
-         ON DUPLICATE KEY UPDATE last_login_at = NOW()`,
-        [user.user_id]
+        `INSERT INTO user_profiles (user_id, last_login_at, last_login_ip, last_login_device)
+         VALUES (?, NOW(), ?, ?)
+         ON DUPLICATE KEY UPDATE last_login_at = NOW(), last_login_ip = VALUES(last_login_ip), last_login_device = VALUES(last_login_device)`,
+        [user.user_id, ip, device]
     );
+    await logActivity(res.req, "Logged in", `${user.first_name} ${user.last_name} (${user.username})`, "Security", user.user_id);
 
     // The token goes in an httpOnly cookie (utils/session.js), never to
     // the page's scripts.

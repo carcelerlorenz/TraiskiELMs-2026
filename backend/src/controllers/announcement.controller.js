@@ -58,6 +58,10 @@ export const createAnnouncement = async (req, res) => {
   if (!title || !content) {
     return res.status(400).json({ success: false, message: 'Title and message are required.' });
   }
+  // Without a class, the audience must be one the portals show announcements to.
+  if (!classId && !['All users', 'Students', 'Teachers'].includes(audience)) {
+    return res.status(400).json({ success: false, message: 'Choose who sees it: All users, Students, Teachers, or a class.' });
+  }
 
   try {
     if (classId) {

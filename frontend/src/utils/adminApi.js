@@ -92,7 +92,9 @@ export function toUser(row) {
     isOwner: Boolean(row.is_owner),
     authenticatorLinked: Boolean(row.totp_enabled_at),
     passwordUpdatedAt: formatTimestamp(row.password_updated_at),
-    lastActive: row.last_login_at ? formatTimestamp(row.last_login_at) : "Not logged in yet",
+    lastActive: row.last_login_at
+      ? [formatTimestamp(row.last_login_at), row.last_login_device, row.last_login_ip].filter(Boolean).join(" · ")
+      : "Not logged in yet",
   };
 }
 
@@ -250,6 +252,8 @@ export function toLog(row) {
     actor: row.actor_name,
     timestamp: formatTimestamp(row.created_at),
     category: row.category,
+    // "Phone · Chrome on Android · 180.190.175.158" (older entries have none)
+    origin: [row.device, row.ip_address].filter(Boolean).join(" · "),
   };
 }
 

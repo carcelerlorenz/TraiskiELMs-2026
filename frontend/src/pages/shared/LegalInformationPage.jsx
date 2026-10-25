@@ -36,7 +36,7 @@ const legalDocuments = {
           "Grades, assessment results, assignments, submissions, attendance-related class records, and learning progress",
           "Messages, Peer Learning posts and replies, announcements, notifications, and help requests",
           "Profile photo and other information a user chooses or is authorized to provide",
-          "Basic activity and system records needed for account security, troubleshooting, and administrative review",
+          "Basic activity and system records needed for account security, troubleshooting, and administrative review, including the IP address and type of device (for example, \"Phone · Chrome on Android\") used to log in or make a change. Only the school's TraiSki administrators can see these records.",
         ],
       },
       {
