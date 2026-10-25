@@ -5,6 +5,7 @@ import {
     getBlockedWords,
     getContent,
     getDiscussionsForModeration,
+    getTeachingActivity,
     moderateDiscussion,
     moderateReply,
     removeBlockedWord,
@@ -34,5 +35,6 @@ router.get("/blocked-words", getBlockedWords);
 router.post("/blocked-words", addBlockedWord);
 router.delete("/blocked-words/:id", removeBlockedWord);
 router.get("/logs", getActivityLogs);
+router.get("/teaching-activity", getTeachingActivity);
 
 export default router;

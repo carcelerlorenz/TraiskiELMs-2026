@@ -105,7 +105,8 @@ export async function getOverview(req, res) {
 
         // Published modules, except those in a term the teacher has hidden.
         const [modules] = await pool.query(
-            `SELECT m.module_id, m.class_id, m.title, m.description, m.position, m.grading_period, m.handout_name, m.handout_size
+            `SELECT m.module_id, m.class_id, m.title, m.description, m.position, m.grading_period, m.handout_name, m.handout_size,
+                    LEFT(MD5(m.cover_path), 12) AS cover_version
              FROM modules m
              WHERE m.class_id IN (?) AND m.published = 1 AND m.status = 'visible'
                AND NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period)
@@ -473,27 +474,34 @@ function missingFile(res, role) {
 
 // MODULE HANDOUT: students of the class see it once the module is published
 // and visible; the class's teachers and admins can always open it.
+// Handout/cover access: admins, the class's teachers, and enrolled students
+// while the module is published and its grading period is shown.
+const moduleAccessColumns = `m.class_id, m.published, m.status,
+    NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period) AS term_shown`;
+
+async function canOpenModule(row, { role, user_id }) {
+    if (!row) return false;
+    if (role === "admin") return true;
+    if (role === "teacher") return (await getClassTeacherIds(row.class_id)).includes(user_id);
+    if (role !== "student" || !row.published || row.status !== "visible" || !row.term_shown) return false;
+    const [[enrollment]] = await pool.query(
+        "SELECT 1 FROM class_enrollments WHERE class_id = ? AND student_id = ?",
+        [row.class_id, user_id]
+    );
+    return Boolean(enrollment);
+}
+
 export async function downloadModuleHandout(req, res) {
     try {
         const [[row]] = await pool.query(
-            `SELECT m.class_id, m.published, m.status, m.handout_name, m.handout_path, m.handout_type,
-                    NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period) AS term_shown
+            `SELECT ${moduleAccessColumns}, m.handout_name, m.handout_path, m.handout_type
              FROM modules m
              WHERE m.module_id = ?`,
             [req.params.id]
         );
 
-        const { role, user_id } = req.user;
-        let allowed = Boolean(row) && role === "admin";
-        if (row && role === "teacher") {
-            allowed = (await getClassTeacherIds(row.class_id)).includes(user_id);
-        } else if (row && role === "student" && row.published && row.status === "visible" && row.term_shown) {
-            const [[enrollment]] = await pool.query(
-                "SELECT 1 FROM class_enrollments WHERE class_id = ? AND student_id = ?",
-                [row.class_id, user_id]
-            );
-            allowed = Boolean(enrollment);
-        }
+        const { role } = req.user;
+        const allowed = await canOpenModule(row, req.user);
         const fullPath = allowed && row.handout_path ? resolveUpload(row.handout_path) : null;
 
         if (!fullPath) {
@@ -516,6 +524,27 @@ export async function downloadModuleHandout(req, res) {
             success: false,
             message: "Failed to open the handout."
         });
+    }
+}
+
+
+// The ?v= in the URL changes with the picture, so it can be cached.
+export async function getModuleCover(req, res) {
+    try {
+        const [[row]] = await pool.query(
+            `SELECT ${moduleAccessColumns}, m.cover_path FROM modules m WHERE m.module_id = ?`,
+            [req.params.id]
+        );
+        const fullPath = row?.cover_path && (await canOpenModule(row, req.user)) ? resolveUpload(row.cover_path) : null;
+        if (!fullPath || !(await fileOnDisk(fullPath))) {
+            return res.status(404).json({ success: false, message: "No cover picture." });
+        }
+        res.set("Cache-Control", "private, max-age=604800");
+        res.type("image/webp").sendFile(fullPath);
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Module cover error:", error);
+        res.status(500).json({ success: false, message: "Failed to load the cover picture." });
     }
 }
 

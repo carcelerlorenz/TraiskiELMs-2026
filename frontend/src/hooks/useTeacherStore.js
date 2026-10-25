@@ -16,6 +16,7 @@ function toProfile(row) {
     username: row.username,
     advisoryClass: row.class_name || "",
     phone: row.contact_number ?? "",
+    codeEmail: row.code_email ?? "",
     officeHours: row.office_hours ?? "",
     bio: row.bio ?? "",
     avatar: row.avatar ?? "",
@@ -28,7 +29,7 @@ function toProfile(row) {
 const blank = { key: null, overview: emptyOverview, profile: null, error: "" };
 
 // Loads the signed-in teacher's classes and profile from the backend.
-// `sessionKey` identifies the sign-in (null when no teacher is signed in), so a
+// `sessionKey` identifies the sign-in (null when no teacher is logged in), so a
 // new sign-in never shows the previous teacher's data. Actions write through
 // the API and then reload; they throw an Error whose message is ready to show.
 export default function useTeacherStore(sessionKey) {
@@ -122,9 +123,17 @@ export default function useTeacherStore(sessionKey) {
         await reload();
       },
       createModule: (classId, form) =>
-        run(() => teacherRequests.createModule(classId, form), "Could not create the module."),
-      updateModule: (moduleId, changes) =>
-        run(() => teacherRequests.updateModule(moduleId, changes), "Could not save the module."),
+        run(async () => {
+          const response = await teacherRequests.createModule(classId, form);
+          if (form.cover) await teacherRequests.saveCover(response.data.data.module_id, form.cover);
+        }, "Could not create the module."),
+      // cover: undefined = keep, null = remove, data URL = replace
+      updateModule: (moduleId, changes, cover) =>
+        run(async () => {
+          await teacherRequests.updateModule(moduleId, changes);
+          if (cover) await teacherRequests.saveCover(moduleId, cover);
+          else if (cover === null) await teacherRequests.removeCover(moduleId);
+        }, "Could not save the module."),
       archiveModule: (moduleId) =>
         run(() => teacherRequests.archiveModule(moduleId), "Could not archive the module."),
       restoreModule: (moduleId) =>

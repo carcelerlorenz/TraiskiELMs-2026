@@ -39,6 +39,7 @@ export function accountErrors(user) {
   // Contact details are required: every account's mobile number, and for a
   // student also the guardian and home address.
   if (phoneError(user.contactNumber)) errors.contactNumber = phoneError(user.contactNumber);
+  if (user.codeEmail?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.codeEmail.trim())) errors.codeEmail = "Enter a valid email, like name@gmail.com.";
   if (user.role === "Student") {
     if (phoneError(user.guardianContact)) errors.guardianContact = phoneError(user.guardianContact);
     const guardian = user.guardianName.trim();
@@ -62,6 +63,7 @@ export function toAccountDraft(user) {
     oldEmail: user.dbId && domain && domain.toLowerCase() !== schoolDomain ? user.email : "",
     lrn: (user.lrn ?? "").replace(/\D/g, "").slice(0, 12),
     contactNumber: localMobile(user.contactNumber),
+    codeEmail: user.codeEmail ?? "",
     guardianName: user.guardianName ?? "",
     guardianContact: localMobile(user.guardianContact),
     address: user.address ?? "",

@@ -111,7 +111,7 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
 
         <section className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">3. Sign-in details</p>
-          <p className="mt-1 text-xs text-stone-500">{isNew ? "Filled in from the name. Change them only if needed." : "What this person types to sign in."}</p>
+          <p className="mt-1 text-xs text-stone-500">{isNew ? "Filled in from the name. Change them only if needed." : "What this person types to log in."}</p>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Username" error={errors.username}>
               <input maxLength={30} value={draft.username} onChange={(event) => changeUsername(event.target.value.replace(/\s/g, ""))} className={adminFieldClass} autoComplete="off" />
@@ -143,6 +143,9 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Mobile number" error={errors.contactNumber}>
               <PhoneInput id="account-contact" value={draft.contactNumber} onChange={(contactNumber) => set({ contactNumber })} invalid={Boolean(errors.contactNumber)} />
+            </Field>
+            <Field label="Email for login codes" hint="Optional. A real inbox (e.g. Gmail); without it, codes go by text." error={errors.codeEmail}>
+              <input type="email" maxLength={100} value={draft.codeEmail} onChange={(event) => set({ codeEmail: event.target.value })} placeholder="e.g. juan.delacruz@gmail.com" className={adminFieldClass} />
             </Field>
             {draft.role === "Student" && (
               <>

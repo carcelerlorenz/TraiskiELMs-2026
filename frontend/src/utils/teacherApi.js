@@ -257,6 +257,9 @@ export function buildTeacherData(overview) {
       gradingPeriod: row.grading_period ?? gradingPeriods[0],
       published: Boolean(row.published),
       adminStatus: row.status,
+      position: row.position,
+      // Set when the teacher uploaded a cover picture (changes with it).
+      coverVersion: row.cover_version ?? null,
     });
   }
 
@@ -562,6 +565,7 @@ export const teacherRequests = {
   saveProfile: (profile) =>
     API.put("/auth/me", {
       contact_number: profile.phone,
+      code_email: profile.codeEmail ?? "",
       office_hours: profile.officeHours,
       bio: profile.bio,
       ...(profile.avatar !== undefined && { avatar: profile.avatar || null }),
@@ -611,6 +615,9 @@ export const teacherRequests = {
     );
   },
   removeHandout: (moduleId) => API.delete(`/teacher/modules/${moduleId}/handout`),
+  // image: the cropped picture as a data URL (the server resizes it).
+  saveCover: (moduleId, image) => API.put(`/teacher/modules/${moduleId}/cover`, { image }, { timeout: 5 * 60_000 }),
+  removeCover: (moduleId) => API.delete(`/teacher/modules/${moduleId}/cover`),
   addMaterial: async (moduleId, title, file) => {
     const data = await readFileAsDataUrl(file);
     return API.post(

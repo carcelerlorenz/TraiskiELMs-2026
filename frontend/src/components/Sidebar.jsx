@@ -4,7 +4,6 @@ import {
   BookOpen,
   Mail,
   UsersRound,
-  LogOut,
   CircleHelp,
   ClipboardList,
   Presentation,
@@ -67,7 +66,6 @@ function Sidebar({
   isOpen,
   onClose,
   onNavigate,
-  onLogout,
   role = "student",
   // New activity per menu item: a number (shown as a count, "9+" above 9)
   // or true (shown as a dot). E.g. { Messages: 3, "Peer Learning": true }.
@@ -276,9 +274,9 @@ function Sidebar({
           })}
         </nav>
 
-        {/* Logout */}
-        <div className="portal-sidebar-footer shrink-0 border-t border-stone-100 p-3">
-          {role !== "admin" && (
+        {/* Admins have Help & Support in their menu. Log out is in the profile menu. */}
+        {role !== "admin" && (
+          <div className="portal-sidebar-footer shrink-0 border-t border-stone-100 p-3">
             <button
               type="button"
               onClick={() => onNavigate("Help & Support")}
@@ -292,22 +290,8 @@ function Sidebar({
               </span>
               <span>Help & Support</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onLogout}
-            className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-stone-500 transition hover:bg-red-50 hover:text-school-red"
-          >
-            <span
-              className="grid h-9 w-9 place-items-center rounded-lg bg-stone-100 text-base"
-              aria-hidden="true"
-            >
-              <LogOut className="h-5 w-5" />
-            </span>
-
-            <span>Sign out</span>
-          </button>
-        </div>
+          </div>
+        )}
       </aside>
     </>
   );

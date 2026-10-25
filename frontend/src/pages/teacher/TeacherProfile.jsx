@@ -25,7 +25,7 @@ import AuthenticatorSetup from "../../components/AuthenticatorSetup";
 import { formatMobile, localMobile, toMobile } from "../../utils/phone";
 import { plural } from "../../utils/plural";
 
-const emptyProfile = { id: "", name: "", email: "", username: "", advisoryClass: "", phone: "", officeHours: "", bio: "", avatar: "" };
+const emptyProfile = { id: "", name: "", email: "", username: "", advisoryClass: "", phone: "", codeEmail: "", officeHours: "", bio: "", avatar: "" };
 
 function getFacultyDetails(profile, teacherSubjects) {
   return [
@@ -54,6 +54,7 @@ function TeacherProfile({ onOpenClass }) {
   const academicContext = getAcademicContext(currentTime);
   const contact = {
     phone: profile.phone,
+    codeEmail: profile.codeEmail ?? "",
     officeHours: profile.officeHours,
     bio: profile.bio,
   };
@@ -65,11 +66,11 @@ function TeacherProfile({ onOpenClass }) {
   useUnsavedChanges(
     editing &&
       (draft.phone !== contact.phone ||
+        draft.codeEmail !== contact.codeEmail ||
         draft.officeHours !== contact.officeHours ||
         draft.bio !== contact.bio),
   );
   const initials = profile.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
-  const subjectNames = teacherSubjects.map((subject) => subject.name).join(", ");
   const sectionCount = teacherSubjects.reduce((total, subject) => total + subject.sections.length, 0);
   const submissionsToGrade = teacherDashboardStats.toGrade;
 
@@ -80,7 +81,11 @@ function TeacherProfile({ onOpenClass }) {
 
   const saveProfile = async () => {
     if (!/^9\d{9}$/.test(localMobile(draft.phone))) {
-      setProfileFeedback({ type: "error", message: "Enter your mobile number: 10 digits after +63, starting with 9. Sign-in codes are texted to it." });
+      setProfileFeedback({ type: "error", message: "Enter your mobile number: 10 digits after +63, starting with 9. Login codes are texted to it." });
+      return;
+    }
+    if (draft.codeEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.codeEmail.trim())) {
+      setProfileFeedback({ type: "error", message: "Enter a valid email for login codes, like name@gmail.com." });
       return;
     }
     try {
@@ -112,7 +117,6 @@ function TeacherProfile({ onOpenClass }) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start"><span className="rounded-full bg-white/15 px-3 py-1 text-xs font-black uppercase tracking-wider text-amber-100">Teacher Profile</span></div>
             <h1 className="mt-3 text-3xl font-black sm:text-4xl">{profile.name}</h1>
-            <p className="mt-1 text-base font-semibold text-red-100">Senior High School Faculty{subjectNames ? ` • ${subjectNames}` : ""}</p>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-red-100/90">{contact.bio || "Add a short bio from Edit profile."}</p>
           </div>
           <button type="button" onClick={openProfileEditor} className="flex shrink-0 items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-3 text-sm font-black backdrop-blur-sm hover:bg-white/20"><Pencil className="h-4 w-4" />Edit profile</button>
@@ -188,7 +192,7 @@ function TeacherProfile({ onOpenClass }) {
             <div className="max-h-[70vh] space-y-4 overflow-y-auto p-5">
 
               <label className="block text-sm font-bold text-stone-700">
-                Mobile number <span className="font-normal text-stone-500">(sign-in codes are texted here)</span>
+                Mobile number <span className="font-normal text-stone-500">(login codes are texted here)</span>
                 <span className="mt-2 flex overflow-hidden rounded-xl border border-stone-200 bg-white focus-within:border-school-red">
                   <span className="grid place-items-center border-r border-stone-200 bg-stone-50 px-3 text-sm font-semibold text-stone-600">+63</span>
                   <input maxLength={20}
@@ -204,6 +208,20 @@ function TeacherProfile({ onOpenClass }) {
                     className="min-w-0 flex-1 bg-transparent px-3 py-2.5 outline-none"
                   />
                 </span>
+              </label>
+              <label className="block text-sm font-bold text-stone-700">
+                Email for login codes <span className="font-normal text-stone-500">(optional; a real inbox like Gmail)</span>
+                <input type="email" maxLength={100}
+                  value={draft.codeEmail}
+                  onChange={(event) =>
+                    setDraft((current) => ({
+                      ...current,
+                      codeEmail: event.target.value,
+                    }))
+                  }
+                  placeholder="e.g. name@gmail.com"
+                  className="mt-2 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 outline-none focus:border-school-red"
+                />
               </label>
               <label className="block text-sm font-bold text-stone-700">
                 Consultation hours

@@ -6,6 +6,7 @@ import {
     downloadSubmissionFile,
     finishModule,
     getLesson,
+    getModuleCover,
     getOverview,
     saveSubmission,
     startQuiz,
@@ -23,6 +24,7 @@ router.get("/submissions/:id/file", authenticateToken, downloadSubmissionFile);
 router.get("/submissions/:id/attempts/:attemptNo/file", authenticateToken, downloadSubmissionFile);
 router.get("/modules/:id/handout", authenticateToken, downloadModuleHandout);
 router.get("/materials/:id/file", authenticateToken, downloadModuleMaterial);
+router.get("/modules/:id/cover", authenticateToken, getModuleCover);
 router.get("/lessons/:id", authenticateToken, requireRole("student"), getLesson);
 router.post("/lessons/:id/complete", authenticateToken, requireRole("student"), completeLesson);
 router.post("/modules/:id/finish", authenticateToken, requireRole("student"), finishModule);

@@ -21,7 +21,7 @@ function AdminPage({ activePage, onNavigate, store }) {
   if (activePage === "System Settings" && savedUserIsOwner()) return <SystemSettings />;
   if (activePage === "Peer Moderation") return <PeerModeration store={store} />;
   if (activePage === "Help & Support") return <AdminHelpSupport store={store} onNavigate={onNavigate} />;
-  if (activePage === "Reports & Logs") return <ReportsLogs store={store} />;
+  if (activePage === "Reports & Logs") return <ReportsLogs store={store} onNavigate={onNavigate} />;
 
   return <AdminDashboard store={store} onNavigate={onNavigate} />;
 }

@@ -38,11 +38,7 @@ function Header({
   // backend; until then, the name saved at login.
   const roleLabel = isAdmin ? "Administrator" : isTeacher ? "Teacher" : "Student";
   const displayName = identity?.name || savedUserName() || roleLabel;
-  const displayMeta = identity?.detail || (isAdmin
-    ? (savedUserIsOwner() ? "System Owner" : "Portal Administration")
-    : isTeacher
-      ? "Faculty"
-      : "Student");
+  const adminLabel = savedUserIsOwner() ? "System Owner" : "Portal Administration";
   const initials = displayName
     .split(/\s+/)
     .filter(Boolean)
@@ -324,10 +320,9 @@ function Header({
             {displayName}
           </p>
 
-          {/* Students: name only (the section is on their profile page). */}
-          {(isAdmin || isTeacher) && (
+          {isAdmin && (
             <p className="mt-0.5 text-xs font-medium text-stone-500">
-              {displayMeta}
+              {adminLabel}
             </p>
           )}
         </div>
@@ -379,8 +374,8 @@ function Header({
                   <p className="truncate font-semibold text-stone-900">
                     {displayName}
                   </p>
-                  {(isAdmin || isTeacher) && (
-                    <p className="mt-0.5 text-xs text-stone-500">{displayMeta}</p>
+                  {isAdmin && (
+                    <p className="mt-0.5 text-xs text-stone-500">{adminLabel}</p>
                   )}
                 </div>
               </div>

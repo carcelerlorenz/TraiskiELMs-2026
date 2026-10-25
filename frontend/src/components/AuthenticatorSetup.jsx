@@ -27,7 +27,7 @@ export default function AuthenticatorSetup() {
 
   return (
     <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
-      <p className="text-xs font-semibold uppercase tracking-wider text-school-red">Sign-in security</p>
+      <p className="text-xs font-semibold uppercase tracking-wider text-school-red">Login security</p>
       <div className="mt-3 flex items-start gap-3">
         <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${status?.enabled ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-school-red"}`}>
           {status?.enabled ? <ShieldCheck className="h-5 w-5" /> : <Smartphone className="h-5 w-5" />}
@@ -113,7 +113,7 @@ function SetupDialog({ onClose, onLinked }) {
 
   return (
     <AdminModal
-      eyebrow="Sign-in security"
+      eyebrow="Login security"
       title="Set up an authenticator app"
       onClose={onClose}
       footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={confirm} disabled={busy || !key} className={adminPrimaryButton}>{busy ? "Checking..." : "Link app"}</button></>}
@@ -173,7 +173,7 @@ function RemoveDialog({ onClose, onRemoved }) {
 
   return (
     <AdminModal
-      eyebrow="Sign-in security"
+      eyebrow="Login security"
       title="Remove the authenticator app?"
       onClose={onClose}
       footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={remove} disabled={busy || !password} className={adminPrimaryButton}>{busy ? "Removing..." : "Remove app"}</button></>}

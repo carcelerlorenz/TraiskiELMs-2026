@@ -1,5 +1,5 @@
 import { loginLockMinutes, loginMaxTries } from "../middleware/rateLimit.js";
-import { smsDemoMode } from "../utils/sms.js";
+import { smsDemoMode, smsProviderNames } from "../utils/sms.js";
 
 // SYSTEM SETTINGS (System Owner only): SMS and billing straight from
 // Semaphore, and the sign-in security settings this server runs with.
@@ -22,6 +22,24 @@ async function semaphoreStatus() {
     };
 }
 
+async function philSmsStatus() {
+    const token = process.env.PHILSMS_API_TOKEN;
+    if (!token) return { connected: false };
+    const answer = await fetch("https://dashboard.philsms.com/api/v3/balance", {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        signal: AbortSignal.timeout(10_000),
+    })
+        .then((response) => response.json())
+        .catch(() => null);
+    if (answer?.status !== "success") return { connected: false, error: answer?.message ?? "PhilSMS did not answer. Check the API token." };
+    return {
+        connected: true,
+        senderId: process.env.PHILSMS_SENDER_ID || "PhilSMS",
+        balance: answer.data?.remaining_balance ?? null,
+        expiresOn: answer.data?.expired_on ?? null,
+    };
+}
+
 export async function getSystemSettings(req, res) {
     try {
         const trustDays = Math.max(0, Math.min(90, Number.parseInt(process.env.SIGN_IN_TRUST_DAYS ?? "0", 10) || 0));
@@ -34,6 +52,8 @@ export async function getSystemSettings(req, res) {
                     creditsPerText: 1,
                     pesosPerCredit: 0.56,
                     provider: await semaphoreStatus(),
+                    order: smsProviderNames,
+                    philsms: await philSmsStatus(),
                 },
                 security: {
                     signInCodes: (process.env.SIGN_IN_CODES ?? "sms").toLowerCase() !== "off",

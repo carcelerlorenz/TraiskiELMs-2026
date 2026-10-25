@@ -3,7 +3,7 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 
 // Dashboard slides: school events and news at the top of the student and
-// teacher dashboards. Everyone signed in reads the ones meant for them;
+// teacher dashboards. Everyone logged in reads the ones meant for them;
 // only administrators add, change, order or remove them.
 
 const maxImageLength = 3 * 1024 * 1024; // a 2 MB picture as a data URL

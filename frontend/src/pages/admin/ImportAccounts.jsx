@@ -158,7 +158,7 @@ export default function ImportAccounts({ store, onClose, onDone }) {
     const sorted = [...created].sort((a, b) =>
       `${a.role} ${a.section} ${a.last_name} ${a.first_name}`.localeCompare(`${b.role} ${b.section} ${b.last_name} ${b.first_name}`));
     const sheet = [
-      ["TraiSki accounts. Give each person their username and temporary password; they choose their own password at first sign-in."],
+      ["TraiSki accounts. Give each person their username and temporary password; they choose their own password at first login."],
       [],
       ["Last name", "First name", "LRN", "Role", "Section", "Username", "Email", "Temporary password"],
       ...sorted.map((row) => [row.last_name, row.first_name, row.lrn ?? "", row.role === "teacher" ? "Teacher" : "Student", row.section, row.username, row.email, row.password]),
@@ -239,7 +239,7 @@ export default function ImportAccounts({ store, onClose, onDone }) {
                   </p>
                   <div className="flex gap-3 rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-900">
                     <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
-                    <p>Download the account list now. It is the only copy of the temporary passwords. Give each person their username and password; they choose their own password the first time they sign in.</p>
+                    <p>Download the account list now. It is the only copy of the temporary passwords. Give each person their username and password; they choose their own password the first time they log in.</p>
                   </div>
                 </div>
               ) : (

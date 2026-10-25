@@ -175,8 +175,9 @@ export function buildStudentData(overview) {
       title: row.title,
       description: row.description ?? "",
       term: row.grading_period,
-      // The term is named on the first module of each grading period.
-      startsTerm: list.at(-1)?.term !== row.grading_period,
+      position: row.position,
+      // Set when the teacher uploaded a cover picture (changes with it).
+      coverVersion: row.cover_version ?? null,
       lessons,
       done,
       percent: lessons.length ? Math.round((done / lessons.length) * 100) : 0,

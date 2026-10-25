@@ -26,8 +26,8 @@ export function apiErrorMessage(error, fallback = "Something went wrong. Please 
   }
   if (error.response.status === 401 || error.response.status === 403) {
     return error.response.data?.message
-      ? `${error.response.data.message} Sign out and sign in again with an administrator account.`
-      : "Your session has expired. Sign out and sign in again.";
+      ? `${error.response.data.message} Log out and log in again with an administrator account.`
+      : "Your session has expired. Log out and log in again.";
   }
   return error.response.data?.message || fallback;
 }
@@ -88,6 +88,7 @@ export function toUser(row) {
     role,
     status: capitalize(row.status ?? "active"),
     contactNumber: row.contact_number ?? "",
+    codeEmail: row.code_email ?? "",
     address: row.address ?? "",
     guardianName: row.guardian_name ?? "",
     guardianContact: row.guardian_contact ?? "",
@@ -96,7 +97,7 @@ export function toUser(row) {
     isOwner: Boolean(row.is_owner),
     authenticatorLinked: Boolean(row.totp_enabled_at),
     passwordUpdatedAt: formatTimestamp(row.password_updated_at),
-    lastActive: row.last_login_at ? formatTimestamp(row.last_login_at) : "Not signed in yet",
+    lastActive: row.last_login_at ? formatTimestamp(row.last_login_at) : "Not logged in yet",
   };
 }
 
@@ -115,6 +116,7 @@ function userPayload(user) {
     class_name: user.role === "Teacher" ? user.advisory?.trim() ?? "" : "",
     lrn: user.role === "Student" ? (user.lrn ?? "").replace(/\s+/g, "") : "",
     contact_number: toMobile(localMobile(user.contactNumber)),
+    code_email: (user.codeEmail ?? "").trim(),
     address: user.address,
     guardian_name: user.guardianName,
     guardian_contact: toMobile(localMobile(user.guardianContact)),
@@ -257,6 +259,27 @@ export function toLog(row) {
 }
 
 const rows = (response) => response.data?.data ?? [];
+
+// The Teaching activity report (Reports & Logs), loaded only on that page.
+export const teachingActivityRequest = () =>
+  API.get("/admin/teaching-activity").then((r) =>
+    rows(r).map((row) => ({
+      classId: row.class_id,
+      teacherName: row.teacher_name ?? "",
+      subject: row.subject_name,
+      section: row.section,
+      students: row.students,
+      modulesTotal: row.modules_total,
+      modulesPublished: row.modules_published,
+      modulePeriods: row.module_periods ?? [],
+      assignmentsGiven: row.assignments_given,
+      assignmentsNotGiven: row.assignments_not_given,
+      waiting: row.waiting,
+      waitingOverWeek: row.waiting_over_week,
+      gradingDays: row.grading_days,
+      progress: row.progress,
+    })),
+  );
 
 // Loaders, one per admin resource.
 export const adminLoaders = {

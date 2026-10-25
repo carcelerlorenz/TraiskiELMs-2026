@@ -150,7 +150,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               Welcome to SRTVHS
             </h2>
             <p className="mt-2 text-base text-[#6b625f]">
-              Sign in to access the Learning Management System.
+              Log in to access the Learning Management System.
             </p>
 
             {codeStep ? (
@@ -194,7 +194,8 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                       setErrorField("");
                       setForm((current) => ({
                         ...current,
-                        account: event.target.value,
+                        // usernames and emails have no spaces
+                        account: event.target.value.replace(/\s/g, ""),
                       }));
                     }}
                     className="h-14 min-w-0 flex-1 bg-transparent text-base text-[#292524] outline-none placeholder:text-[#a8a29e]"
@@ -283,7 +284,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                 disabled={submitting}
                 className="w-full rounded-xl bg-school-red px-5 py-4 text-base font-black text-white shadow-lg shadow-school-red/20 transition hover:-translate-y-0.5 hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70"
               >
-                {submitting ? "Signing in..." : "Sign in"}
+                {submitting ? "Logging in..." : "Log in"}
               </button>
             </form>
 
@@ -314,7 +315,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-school-red" />
               <p className="text-sm leading-6 text-[#5f4b16]">
                 Students, teachers, and administrators use one secure login
-                page. Sign in with the account provided by your school.
+                page. Log in with the account provided by your school.
               </p>
             </div>
             <p className="mt-7 text-center text-sm text-[#6b625f]">

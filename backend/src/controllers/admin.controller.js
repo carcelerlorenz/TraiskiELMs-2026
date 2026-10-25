@@ -403,6 +403,79 @@ export async function moderateReply(req, res) {
 }
 
 
+// TEACHING ACTIVITY: for each active class, what the teacher has done in
+// TraiSki (modules published, assignments given, grading) and how far the
+// students are. Signs of activity, not a verdict on the teacher.
+const classAssignment = "(a.class_id = c.class_id OR (a.class_id IS NULL AND a.subject_id = c.subject_id)) AND a.status <> 'archived'";
+const enrolled = "EXISTS (SELECT 1 FROM class_enrollments e WHERE e.class_id = c.class_id AND e.student_id = sub.student_id)";
+
+export async function getTeachingActivity(req, res) {
+    try {
+        const [classes] = await pool.query(
+            `SELECT c.class_id, c.name AS section, s.subject_name,
+                    CONCAT(u.first_name, ' ', u.last_name) AS teacher_name, p.last_seen_at AS teacher_last_seen,
+                    (SELECT COUNT(*) FROM class_enrollments e WHERE e.class_id = c.class_id) AS students,
+                    (SELECT COUNT(*) FROM assignments a WHERE ${classAssignment} AND a.assigned_at IS NOT NULL) AS assignments_given,
+                    (SELECT COUNT(*) FROM assignments a WHERE ${classAssignment} AND a.assigned_at IS NULL) AS assignments_not_given,
+                    (SELECT COUNT(*) FROM submissions sub JOIN assignments a ON a.assignment_id = sub.assignment_id
+                      WHERE ${classAssignment} AND ${enrolled} AND sub.status = 'pending') AS waiting,
+                    (SELECT COUNT(*) FROM submissions sub JOIN assignments a ON a.assignment_id = sub.assignment_id
+                      WHERE ${classAssignment} AND ${enrolled} AND sub.status = 'pending'
+                        AND sub.submitted_at < NOW() - INTERVAL 7 DAY) AS waiting_over_week,
+                    (SELECT AVG(TIMESTAMPDIFF(HOUR, sub.submitted_at, sub.checked_at)) FROM submissions sub
+                       JOIN assignments a ON a.assignment_id = sub.assignment_id
+                      WHERE ${classAssignment} AND ${enrolled} AND sub.status = 'checked' AND sub.checked_at >= sub.submitted_at) AS grading_hours,
+                    (SELECT COUNT(*) FROM module_lessons l JOIN modules m ON m.module_id = l.module_id
+                      WHERE m.class_id = c.class_id AND m.published = 1 AND m.status = 'visible') AS lessons,
+                    (SELECT COUNT(*) FROM lesson_progress lp JOIN module_lessons l ON l.lesson_id = lp.lesson_id
+                       JOIN modules m ON m.module_id = l.module_id
+                       JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = lp.student_id
+                      WHERE m.class_id = c.class_id AND m.published = 1 AND m.status = 'visible' AND lp.completed_at IS NOT NULL) AS lessons_done
+             FROM classes c
+             JOIN subjects s ON s.subject_id = c.subject_id
+             LEFT JOIN users u ON u.user_id = c.teacher_id
+             LEFT JOIN user_profiles p ON p.user_id = c.teacher_id
+             WHERE c.status = 'active'
+             ORDER BY teacher_name, s.subject_name, c.name`
+        );
+        const [periods] = await pool.query(
+            `SELECT class_id, grading_period, COUNT(*) AS total, SUM(published = 1) AS published
+             FROM modules WHERE status <> 'archived'
+             GROUP BY class_id, grading_period`
+        );
+        const periodsByClass = {};
+        for (const row of periods) {
+            (periodsByClass[row.class_id] ??= []).push({ period: row.grading_period, total: Number(row.total), published: Number(row.published) });
+        }
+        res.json({
+            success: true,
+            data: classes.map((row) => {
+                const modulePeriods = periodsByClass[row.class_id] ?? [];
+                const students = Number(row.students);
+                const lessons = Number(row.lessons);
+                return {
+                    ...row,
+                    students,
+                    modules_total: modulePeriods.reduce((sum, item) => sum + item.total, 0),
+                    modules_published: modulePeriods.reduce((sum, item) => sum + item.published, 0),
+                    module_periods: modulePeriods,
+                    assignments_given: Number(row.assignments_given),
+                    assignments_not_given: Number(row.assignments_not_given),
+                    waiting: Number(row.waiting),
+                    waiting_over_week: Number(row.waiting_over_week),
+                    grading_days: row.grading_hours === null ? null : Math.round(Number(row.grading_hours) / 2.4) / 10,
+                    progress: students && lessons ? Math.round((100 * Number(row.lessons_done)) / (students * lessons)) : null,
+                };
+            }),
+        });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Teaching activity error:", error);
+        res.status(500).json({ success: false, message: "Failed to load the teaching activity report." });
+    }
+}
+
+
 // ACTIVITY LOGS (most recent first)
 export async function getActivityLogs(req, res) {
     try {

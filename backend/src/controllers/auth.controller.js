@@ -8,11 +8,14 @@ import jwt from "jsonwebtoken";
 import { recordFailedLogin } from "../utils/usageMonitor.js";
 import { clearSessionCookie, deviceCookieName, readCookie, setDeviceCookie, setSessionCookie } from "../utils/session.js";
 import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
+import { emailEnabled, EmailError, sendEmail } from "../utils/email.js";
+import { loginCodeEmail } from "../utils/emailTemplates.js";
+import { codeEmailProblem } from "./user.controller.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
 const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
 
-// A sign-in token valid for one day. Its id (jti) lets sign-out cancel it.
+// A login token valid for one day. Its id (jti) lets sign-out cancel it.
 export function issueToken(user) {
     return jwt.sign(
         {
@@ -26,8 +29,8 @@ export function issueToken(user) {
     );
 }
 
-// Signs the user in on this device. A student may be signed in on one device
-// at a time: the newest sign-in becomes the only valid one, which signs out
+// Signs the user in on this device. A student may be logged in on one device
+// at a time: the newest login becomes the only valid one, which signs out
 // any older device (auth.middleware.js).
 async function startSession(res, user, remember) {
     const token = issueToken(user);
@@ -46,7 +49,7 @@ async function startSession(res, user, remember) {
 const signInCodesOn = (process.env.SIGN_IN_CODES ?? "sms").toLowerCase() !== "off";
 // SIGN_IN_TRUST_DAYS in .env: after a correct code, a person may tick
 // "Remember this device" to skip the code on that device for this many days
-// (0, the default, asks on every sign-in). Fewer codes means fewer paid SMS.
+// (0, the default, asks on every login). Fewer codes means fewer paid SMS.
 const trustDays = Math.max(0, Math.min(90, Number.parseInt(process.env.SIGN_IN_TRUST_DAYS ?? "0", 10) || 0));
 const hashDeviceSecret = (secret) => crypto.createHash("sha256").update(String(secret)).digest("hex");
 
@@ -77,7 +80,7 @@ async function trustThisDevice(res, userId) {
 export async function forgetTrustedDevices(userId) {
     await pool.query("DELETE FROM trusted_devices WHERE user_id = ?", [userId]);
 }
-// Demo mode (no SMS service) shows the code on the sign-in page, but never on
+// Demo mode (no SMS service) shows the code on the login page, but never on
 // a real server.
 const codeLifetimeMinutes = 5;
 const challengeLifetimeMinutes = 15;
@@ -88,10 +91,11 @@ const resendWaitSeconds = 60;
 
 const hashCode = (challengeId, code) => crypto.createHash("sha256").update(`${challengeId}:${code}`).digest("hex");
 
-// Sends a fresh 6-digit code for this sign-in. Throws a SendLimit error when
-// too many codes went out recently (each SMS costs money).
+// Sends a fresh 6-digit code for this login by text ({ phone }) or email
+// ({ email }). Throws a SendLimit error when too many codes went out recently
+// (each SMS costs money).
 class SendLimit extends Error {}
-async function sendSignInCode(challenge, phone) {
+async function sendSignInCode(challenge, { phone = null, email = null }) {
     const [[recent]] = await pool.query(
         `SELECT COALESCE(SUM(sends), 0) AS sends FROM sign_in_challenges
          WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE`,
@@ -108,23 +112,56 @@ async function sendSignInCode(challenge, phone) {
          WHERE challenge_id = ?`,
         [phone, hashCode(challenge.challenge_id, code), challenge.challenge_id]
     );
-    await sendSms(phone, `{otp} is your TraiSki sign-in code. It expires in ${codeLifetimeMinutes} minutes. Do not share it with anyone.`, code);
+    const text = `${code} is your TraiSki login code. It expires in ${codeLifetimeMinutes} minutes. Do not share it with anyone.`;
+    if (email) {
+        const message = loginCodeEmail(code, codeLifetimeMinutes);
+        await sendEmail(email, message.subject, message.text, { html: message.html, attachments: message.attachments });
+    } else {
+        await sendSms(phone, text);
+    }
     return code;
 }
 
-// What the sign-in page needs for the code step. In demo mode (no SMS
+// A code that could not go out: too many sends, or the SMS/email service failed.
+function sendProblem(res, error) {
+    if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
+    if (error instanceof SmsError || error instanceof EmailError) {
+        console.error(error.message);
+        const what = error instanceof EmailError ? "the email" : "the text message";
+        return res.status(502).json({ success: false, message: `We could not send ${what} right now. Please try again in a minute, or ask your school's TraiSki administrator.` });
+    }
+    return null;
+}
+
+// "ju•••@gmail.com"
+const emailHint = (email) => {
+    const [name, domain] = email.split("@");
+    return `${name.slice(0, 2)}•••@${domain}`;
+};
+
+// Where emailed codes go: the account's "email for login codes" (the school
+// email it logs in with may not receive mail). Null when not set.
+async function accountEmail(userId) {
+    if (!emailEnabled) return null;
+    const [[profile]] = await pool.query("SELECT code_email FROM user_profiles WHERE user_id = ?", [userId]);
+    return profile?.code_email || null;
+}
+
+// What the login page needs for the code step. In demo mode (no SMS
 // service configured) the code itself is included so it can be shown.
 // `req` decides whether a demo code may be shown (utils/sms.js demoCodeAllowed).
-function codeStepResponse(req, challenge, phone, code) {
-    const showDemoCode = demoCodeAllowed(req);
+function codeStepResponse(req, challenge, phone, code, email = null) {
+    const showDemoCode = !email && demoCodeAllowed(req);
     return {
         two_step: true,
         challenge: challenge.challenge_id,
-        needs_phone: !phone,
+        method: email ? "email" : "sms",
+        needs_phone: !phone && !email,
         phone_hint: phone ? phoneHint(phone) : null,
-        resend_after: phone ? resendWaitSeconds : 0,
+        email_hint: email ? emailHint(email) : null,
+        resend_after: phone || email ? resendWaitSeconds : 0,
         trust_days: trustDays,
-        demo: smsDemoMode,
+        demo: !email && smsDemoMode,
         ...(showDemoCode && code ? { demo_code: code } : {})
     };
 }
@@ -138,24 +175,41 @@ async function startSignInChallenge(res, user, remember) {
     );
     const [[profile]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [user.user_id]);
     const phone = normalizePhone(profile?.contact_number);
+
+    // With email codes set up, the person chooses text or email first.
+    const email = await accountEmail(user.user_id);
+    if (email) {
+        return res.status(200).json({
+            success: true,
+            message: "Choose where to send your login code.",
+            data: {
+                two_step: true,
+                challenge: challenge.challenge_id,
+                choose: true,
+                phone_hint: phone ? phoneHint(phone) : null,
+                email_hint: emailHint(email),
+                trust_days: trustDays
+            }
+        });
+    }
+
     let code = null;
     if (phone) {
         try {
-            code = await sendSignInCode(challenge, phone);
+            code = await sendSignInCode(challenge, { phone });
         } catch (error) {
-            if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
-            if (error instanceof SmsError) { console.error(error.message); return res.status(502).json({ success: false, message: "We could not send the text message right now. Please try again in a minute, or ask your school's TraiSki administrator." }); }
+            if (sendProblem(res, error)) return;
             throw error;
         }
     }
     return res.status(200).json({
         success: true,
-        message: phone ? `We sent a code to ${phoneHint(phone)}.` : "Add your mobile number to finish signing in.",
+        message: phone ? `We sent a code to ${phoneHint(phone)}.` : "Add your mobile number to finish logging in.",
         data: codeStepResponse(res.req, challenge, phone, code)
     });
 }
 
-// The sign-in waiting for its code, if it is still open.
+// The login waiting for its code, if it is still open.
 async function findChallenge(challengeId) {
     if (typeof challengeId !== "string" || challengeId.length !== 36) return null;
     const [[challenge]] = await pool.query(
@@ -170,9 +224,9 @@ async function findChallenge(challengeId) {
 }
 
 const challengeExpired = (res) =>
-    res.status(410).json({ success: false, code: "CHALLENGE_EXPIRED", message: "This sign-in expired. Please sign in again." });
+    res.status(410).json({ success: false, code: "CHALLENGE_EXPIRED", message: "This login expired. Please log in again." });
 
-// A user without a mobile number enters one during sign-in; the code sent to
+// A user without a mobile number enters one during login; the code sent to
 // it proves the number is theirs before it is saved. body: { challenge, phone }
 export async function setSignInPhone(req, res) {
     try {
@@ -189,38 +243,71 @@ export async function setSignInPhone(req, res) {
             return res.status(429).json({ success: false, message: `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before asking for another code.` });
         }
         await pool.query("UPDATE sign_in_challenges SET new_phone = 1 WHERE challenge_id = ?", [challenge.challenge_id]);
-        const code = await sendSignInCode(challenge, phone);
+        const code = await sendSignInCode(challenge, { phone });
         res.json({ success: true, message: `We sent a code to ${phoneHint(phone)}.`, data: codeStepResponse(req, challenge, phone, code) });
     } catch (error) {
-        if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
-        if (error instanceof SmsError) { console.error(error.message); return res.status(502).json({ success: false, message: "We could not send the text message right now. Please try again in a minute, or ask your school's TraiSki administrator." }); }
+        if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
-        console.error("Sign-in phone error:", error);
+        console.error("Login phone error:", error);
         res.status(500).json({ success: false, message: "The code could not be sent. Please try again." });
     }
 }
 
-// Sends the code again (after a short wait). body: { challenge }
+const waitBeforeResend = (res, challenge) =>
+    res.status(429).json({ success: false, message: `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before asking for another code.` });
+
+// After choosing: sends the code by text or email. body: { challenge, method: "sms" | "email" }
+export async function sendSignInCodeBy(req, res) {
+    try {
+        const challenge = await findChallenge(req.body.challenge);
+        if (!challenge) return challengeExpired(res);
+        // No wait here, so "Use another way" works at once; sendSignInCode
+        // still limits how many codes go out.
+        if (req.body.method === "email") {
+            const email = await accountEmail(challenge.user_id);
+            if (!email) return res.status(400).json({ success: false, message: "Codes by email are not available for this account. Choose text instead." });
+            const code = await sendSignInCode(challenge, { email });
+            return res.json({ success: true, message: `We emailed a code to ${emailHint(email)}.`, data: codeStepResponse(req, challenge, null, code, email) });
+        }
+        const [[profile]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [challenge.user_id]);
+        const phone = normalizePhone(profile?.contact_number);
+        if (!phone) {
+            return res.json({ success: true, message: "Add your mobile number to get a code by text.", data: codeStepResponse(req, challenge, null, null) });
+        }
+        const code = await sendSignInCode(challenge, { phone });
+        res.json({ success: true, message: `We sent a code to ${phoneHint(phone)}.`, data: codeStepResponse(req, challenge, phone, code) });
+    } catch (error) {
+        if (sendProblem(res, error)) return;
+        if (dbErrorResponse(res, error)) return;
+        console.error("Send login code error:", error);
+        res.status(500).json({ success: false, message: "The code could not be sent. Please try again." });
+    }
+}
+
+// Sends the code again (after a short wait), the same way. body: { challenge, method }
 export async function resendSignInCode(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
-        if (!challenge.phone) return res.status(400).json({ success: false, message: "Enter your mobile number first." });
-        if (Number(challenge.seconds_since_send) < resendWaitSeconds) {
-            return res.status(429).json({ success: false, message: `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before asking for another code.` });
+        if (Number(challenge.seconds_since_send) < resendWaitSeconds) return waitBeforeResend(res, challenge);
+        if (req.body.method === "email") {
+            const email = await accountEmail(challenge.user_id);
+            if (!email) return res.status(400).json({ success: false, message: "Codes by email are not available for this account." });
+            const code = await sendSignInCode(challenge, { email });
+            return res.json({ success: true, message: `We emailed a new code to ${emailHint(email)}.`, data: codeStepResponse(req, challenge, null, code, email) });
         }
-        const code = await sendSignInCode(challenge, challenge.phone);
+        if (!challenge.phone) return res.status(400).json({ success: false, message: "Enter your mobile number first." });
+        const code = await sendSignInCode(challenge, { phone: challenge.phone });
         res.json({ success: true, message: `We sent a new code to ${phoneHint(challenge.phone)}.`, data: codeStepResponse(req, challenge, challenge.phone, code) });
     } catch (error) {
-        if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
-        if (error instanceof SmsError) { console.error(error.message); return res.status(502).json({ success: false, message: "We could not send the text message right now. Please try again in a minute, or ask your school's TraiSki administrator." }); }
+        if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
-        console.error("Resend sign-in code error:", error);
+        console.error("Resend login code error:", error);
         res.status(500).json({ success: false, message: "The code could not be sent. Please try again." });
     }
 }
 
-// Second step: the right code finishes signing in. body: { challenge, code }
+// Second step: the right code finishes logging in. body: { challenge, code }
 export async function verifySignInCode(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
@@ -243,7 +330,7 @@ export async function verifySignInCode(req, res) {
             });
         }
 
-        // The code is used up; a number entered during this sign-in is now
+        // The code is used up; a number entered during this login is now
         // known to be the user's and is saved to their profile.
         await pool.query("DELETE FROM sign_in_challenges WHERE challenge_id = ?", [challenge.challenge_id]);
         if (challenge.new_phone) {
@@ -262,8 +349,8 @@ export async function verifySignInCode(req, res) {
         return await finishSignIn(res, user, Boolean(challenge.remember));
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
-        console.error("Verify sign-in code error:", error);
-        res.status(500).json({ success: false, message: "Could not finish signing in. Please try again." });
+        console.error("Verify login code error:", error);
+        res.status(500).json({ success: false, message: "Could not finish logging in. Please try again." });
     }
 }
 
@@ -391,7 +478,7 @@ export async function login(req, res) {
         }
 
         // Right password: the second step is a code texted to the user's
-        // mobile number (finished in verifySignInCode), unless sign-in codes
+        // mobile number (finished in verifySignInCode), unless login codes
         // are turned off in .env (SIGN_IN_CODES=off).
         if (!signInCodesOn || await isTrustedDevice(req, user.user_id)) {
             return await finishSignIn(res, user, req.body.remember === true);
@@ -450,7 +537,7 @@ export async function changePassword(req, res) {
         const hashedPassword = await bcrypt.hash(new_password, 10);
 
         await pool.query("UPDATE users SET password = ? WHERE user_id = ?", [hashedPassword, userId]);
-        // Older sign-ins (other devices, a stolen token) stop working; this one
+        // Older logins (other devices, a stolen token) stop working; this one
         // continues with the fresh token returned below.
         await pool.query(
             `INSERT INTO user_profiles (user_id, must_change_password, password_updated_at, tokens_valid_after)
@@ -492,6 +579,7 @@ const meSelect = `
         IF(u.role = 'student', p.lrn, NULL) AS lrn,
         p.assignment,
         p.contact_number,
+        p.code_email,
         p.office_hours,
         p.bio,
         p.avatar,
@@ -540,7 +628,7 @@ export async function getMe(req, res) {
 // administrator in User Management; only an admin changes their own here.
 export async function updateMe(req, res) {
     try {
-        const { contact_number, office_hours, bio, avatar } = req.body;
+        const { contact_number, code_email, office_hours, bio, avatar } = req.body;
         if (avatar !== undefined && req.user.role !== "admin") {
             return res.status(403).json({
                 success: false,
@@ -556,7 +644,7 @@ export async function updateMe(req, res) {
             });
         }
 
-        // The contact number receives sign-in and recovery codes: a real
+        // The contact number receives login and recovery codes: a real
         // Philippine mobile number, saved as 09XXXXXXXXX. Students' contact
         // details are kept by the administrator (User Management).
         let phone;
@@ -570,8 +658,21 @@ export async function updateMe(req, res) {
             }
         }
 
+        let codeEmail;
+        if (code_email !== undefined) {
+            if (req.user.role === "student") {
+                return res.status(403).json({ success: false, message: "Your contact details are kept by your school's TraiSki administrator." });
+            }
+            codeEmail = String(code_email ?? "").trim().toLowerCase();
+            if (codeEmail && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(codeEmail) || codeEmail.length > 100)) {
+                return res.status(400).json({ success: false, message: "Enter a valid email for login codes, like name@gmail.com." });
+            }
+            const taken = await codeEmailProblem(codeEmail, req.user.user_id);
+            if (taken) return res.status(400).json({ success: false, message: taken });
+        }
+
         // Only the fields sent are changed (e.g. a photo-only save keeps the contact number).
-        const changes = { contact_number: phone, office_hours, bio };
+        const changes = { contact_number: phone, code_email: codeEmail, office_hours, bio };
         const columns = Object.keys(changes).filter((key) => changes[key] !== undefined);
 
         if (columns.length === 0 && avatar === undefined) {
@@ -628,7 +729,7 @@ export async function updateMe(req, res) {
 }
 
 
-// SIGN OUT: cancels this sign-in token on the server.
+// LOG OUT: cancels this login token on the server.
 export async function logout(req, res) {
     try {
         if (req.user.jti && req.user.exp) {
@@ -640,11 +741,11 @@ export async function logout(req, res) {
         // Cancelled tokens only matter until they would have expired anyway.
         await pool.query("DELETE FROM revoked_tokens WHERE expires_at < NOW()");
         clearSessionCookie(res);
-        res.status(200).json({ success: true, message: "Signed out." });
+        res.status(200).json({ success: true, message: "Logged out." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Logout error:", error);
-        res.status(500).json({ success: false, message: "Failed to sign out." });
+        res.status(500).json({ success: false, message: "Failed to log out." });
     }
 }
 

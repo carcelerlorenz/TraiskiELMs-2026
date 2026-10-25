@@ -38,6 +38,7 @@ const userSelect = `
          FROM classes c JOIN subjects s ON s.subject_id = c.subject_id
          WHERE ${teachesClass}) AS taught_subjects,
         p.contact_number,
+        p.code_email,
         p.address,
         p.guardian_name,
         p.guardian_contact,
@@ -104,6 +105,17 @@ async function lrnProblem(body, userId = null) {
     return taken ? `That LRN already belongs to ${taken.first_name} ${taken.last_name}.` : "";
 }
 
+// The email for login codes belongs to one account only. Returns a message or "".
+export async function codeEmailProblem(codeEmail, userId = null) {
+    if (!codeEmail) return "";
+    const [[taken]] = await pool.query(
+        `SELECT u.first_name, u.last_name FROM user_profiles p JOIN users u ON u.user_id = p.user_id
+         WHERE p.code_email = ? AND p.user_id <> ?`,
+        [codeEmail, userId ?? 0]
+    );
+    return taken ? `That email for login codes already belongs to ${taken.first_name} ${taken.last_name}. Each account needs its own.` : "";
+}
+
 // An admin cannot lock themselves out, and the school always keeps at least
 // one active administrator. Returns a message or "".
 async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
@@ -139,6 +151,10 @@ function profileProblem(body) {
         if (!phone) return `${label} must be a Philippine mobile number: +63 and 10 digits starting with 9 (like +63 917 123 4567).`;
         body[key] = phone;
     }
+    // Optional: a real inbox for login codes (the school email may not receive mail).
+    const codeEmail = String(body.code_email ?? "").trim().toLowerCase();
+    if (codeEmail && (!emailPattern.test(codeEmail) || codeEmail.length > 100)) return "Enter a valid email for login codes, like name@gmail.com.";
+    body.code_email = codeEmail;
     const guardian = String(body.guardian_name ?? "").trim();
     if (guardian.length > 100) return "The guardian's name must be 100 characters or fewer.";
     if (String(body.address ?? "").trim().length > 200) return "The home address must be 200 characters or fewer.";
@@ -157,13 +173,14 @@ function profileProblem(body) {
 async function saveProfile(userId, body) {
     await pool.query(
         `INSERT INTO user_profiles
-            (user_id, class_name, lrn, assignment, contact_number, address, guardian_name, guardian_contact)
-         VALUES (?, ?, ?, NULL, ?, ?, ?, ?)
+            (user_id, class_name, lrn, assignment, contact_number, code_email, address, guardian_name, guardian_contact)
+         VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
             class_name = VALUES(class_name),
             lrn = VALUES(lrn),
             assignment = NULL,
             contact_number = VALUES(contact_number),
+            code_email = VALUES(code_email),
             address = VALUES(address),
             guardian_name = VALUES(guardian_name),
             guardian_contact = VALUES(guardian_contact)`,
@@ -172,6 +189,7 @@ async function saveProfile(userId, body) {
             body.role === "teacher" ? String(body.class_name ?? "").trim().slice(0, 100) || null : null,
             body.role === "student" ? cleanLrn(body.lrn) || null : null,
             body.contact_number || null,
+            body.code_email || null,
             body.address || null,
             body.guardian_name || null,
             body.guardian_contact || null
@@ -247,7 +265,7 @@ export async function createUser(req, res) {
             });
         }
 
-        const problem = accountProblem(req.body) || profileProblem(req.body) || await lrnProblem(req.body);
+        const problem = accountProblem(req.body) || profileProblem(req.body) || await lrnProblem(req.body) || await codeEmailProblem(req.body.code_email);
         if (problem) {
             return res.status(400).json({ success: false, message: problem });
         }
@@ -321,7 +339,7 @@ export async function createUser(req, res) {
 // Every row is checked first: rows with a problem, and people who already
 // have an account, are skipped. With preview nothing is saved; otherwise the
 // ready rows are created together, each with its own temporary password
-// (changed at first sign-in), and students are enrolled in every active class
+// (changed at first login), and students are enrolled in every active class
 // of their section. The passwords are returned once, for the admin's list.
 const importLimit = 1000;
 
@@ -413,7 +431,7 @@ async function checkImportRows(input) {
         const missing = row.role === "student"
             ? !row.contact_number || !row.guardian_name || !row.guardian_contact || !row.address
             : !row.contact_number;
-        row.reminder = missing ? "Contact details are missing; add them later in User Management (needed for sign-in codes)." : "";
+        row.reminder = missing ? "Contact details are missing; add them later in User Management (needed for login codes)." : "";
         usedUsernames.add(row.username.toLowerCase());
         usedEmails.add(row.email);
 
@@ -534,7 +552,7 @@ export async function deleteUser(req, res) {
         if (found.length) {
             return res.status(409).json({
                 success: false,
-                message: `${user.first_name} ${user.last_name} has school records (${found.join(", ")}), so the account is kept. It stays deactivated and cannot sign in.`
+                message: `${user.first_name} ${user.last_name} has school records (${found.join(", ")}), so the account is kept. It stays deactivated and cannot log in.`
             });
         }
         await pool.query("DELETE FROM users WHERE user_id = ?", [user.user_id]);
@@ -548,7 +566,7 @@ export async function deleteUser(req, res) {
 }
 
 
-// UNLOCK (admin): an account locked by 5 wrong passwords can sign in again at
+// UNLOCK (admin): an account locked by 5 wrong passwords can log in again at
 // once, with the same password (e.g. the person remembered it).
 export async function unlockUser(req, res) {
     try {
@@ -706,7 +724,7 @@ export async function resetPassword(req, res) {
         );
 
         await pool.query(
-            // The old password's sign-ins stop working (e.g. a lost phone).
+            // The old password's logins stop working (e.g. a lost phone).
             `INSERT INTO user_profiles (user_id, must_change_password, password_updated_at, tokens_valid_after)
              VALUES (?, ?, NOW(), NOW())
              ON DUPLICATE KEY UPDATE
@@ -716,14 +734,14 @@ export async function resetPassword(req, res) {
             [id, mustChangePassword]
         );
         await forgetTrustedDevices(id);
-        // A person locked out by wrong passwords can sign in with the new one right away.
+        // A person locked out by wrong passwords can log in with the new one right away.
         await clearLoginLock(users[0]);
 
         const name = `${users[0].first_name} ${users[0].last_name}`;
         await logActivity(
             req,
             "Password reset",
-            mustChangePassword ? `${name} • Change required on next sign-in` : name,
+            mustChangePassword ? `${name} • Change required on next login` : name,
             "Security"
         );
 
@@ -804,7 +822,8 @@ export async function updateUser(req, res) {
         const problem = accountProblem(req.body, fullEdit)
             || (fullEdit ? profileProblem(req.body) : "")
             || await adminLockoutProblem(req, id, role, status)
-            || (fullEdit ? await lrnProblem(req.body, id) : "");
+            || (fullEdit ? await lrnProblem(req.body, id) : "")
+            || (fullEdit ? await codeEmailProblem(req.body.code_email, id) : "");
         if (problem) {
             return res.status(400).json({ success: false, message: problem });
         }

@@ -29,7 +29,7 @@ export default function SignInDetails({ name, username, password, mustChange = t
     <div className="space-y-3">
       <p className="text-sm leading-6 text-stone-600">
         Give these to <b className="text-stone-900">{name}</b> privately.
-        {mustChange ? " They choose their own password the first time they sign in." : ""}
+        {mustChange ? " They choose their own password the first time they log in." : ""}
       </p>
       <CopyRow label="Username" value={username} />
       <CopyRow label="Temporary password" value={password} />

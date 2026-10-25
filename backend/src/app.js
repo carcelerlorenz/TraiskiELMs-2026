@@ -61,7 +61,7 @@ const devOrigins = ["http://localhost:5173", "http://127.0.0.1:5173"];
 const corsOrigins = allowedOrigins?.length ? allowedOrigins : process.env.NODE_ENV === "production" ? [] : devOrigins;
 app.use(cors({ origin: corsOrigins, credentials: true }));
 if (!allowedOrigins?.length && process.env.NODE_ENV === "production") {
-    console.warn("CORS_ORIGIN is not set: only a frontend on the same site as this API can sign in. Set it to your frontend's URL in .env if it is on another site.");
+    console.warn("CORS_ORIGIN is not set: only a frontend on the same site as this API can log in. Set it to your frontend's URL in .env if it is on another site.");
 }
 
 // Usage tracking for alerts (see utils/usageMonitor.js).
@@ -72,7 +72,7 @@ app.use((req, res, next) => {
 
 // Limits are checked before a request body is read, so an abusive caller
 // cannot make the server download large bodies.
-const uploadPath = /^\/api\/(?:student\/assignments\/\d+\/submission|teacher\/modules\/\d+\/(?:handout|materials))$/;
+const uploadPath = /^\/api\/(?:student\/assignments\/\d+\/submission|teacher\/modules\/\d+\/(?:handout|materials|cover))$/;
 app.use("/api", apiLimit, writeLimit);
 app.use((req, res, next) => ((req.method === "PUT" || req.method === "POST") && uploadPath.test(req.path) ? uploadLimit(req, res, next) : next()));
 

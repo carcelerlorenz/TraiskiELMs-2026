@@ -1,14 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import {
-  BookOpen,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ClipboardCheck,
   Clock3,
   Megaphone,
   Send,
-  UsersRound,
   X,
 } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
@@ -25,7 +21,6 @@ import {
 } from "../../utils/dateTime";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import DashboardSlides from "../../components/DashboardSlides";
-import { openAssignmentsOn } from "../../utils/teacherNav";
 import { plural } from "../../utils/plural";
 
 const statusStyle = {
@@ -37,7 +32,6 @@ const statusStyle = {
 
 function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
   const {
-    teacherDashboardStats,
     teacherSubjects,
     teacherSubmissions,
     getTeacherScheduleForDate,
@@ -48,7 +42,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
   const currentTime = useCurrentTime(1_000);
   const schoolDate = getSchoolDateParts(currentTime);
   const todaysSchedule = getTeacherScheduleForDate(currentTime);
-  const submissionsRef = useRef(null);
   const todoRef = useRef(null);
   const [todoGroup, setTodoGroup] = useState(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -103,11 +96,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
       [key]: value,
       ...(key === "subject" ? { section: "All" } : {}),
     }));
-  const focusSubmissions = () =>
-    submissionsRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
   const postAnnouncement = () => {
     if (!message.trim()) return;
     setConfirmingAnnouncement(true);
@@ -176,14 +164,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
         ];
       }),
     );
-    const totalSlots = assignments.reduce(
-      (total, assignment) => total + assignment.submissions.length,
-      0,
-    );
-    const submitted = assignments.reduce(
-      (total, assignment) => total + assignment.submitted,
-      0,
-    );
     const datedAssignments = assignments
       .map((assignment) => ({
         assignment,
@@ -192,10 +172,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
       .filter((item) => item.dueDate)
       .sort((a, b) => a.dueDate - b.dueDate);
     return {
-      toGrade: Object.values(bySubject).reduce(
-        (total, count) => total + count,
-        0,
-      ),
       bySubject,
       missing: assignments.reduce(
         (total, assignment) => total + assignment.missing,
@@ -206,9 +182,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
         0,
       ),
       nextDue: datedAssignments[0]?.assignment,
-      submissionRate: totalSlots
-        ? Math.round((submitted / totalSlots) * 100)
-        : 0,
     };
   }, [getClassAssignments, teacherSubjects]);
   const currentMinutes = schoolDate.hour * 60 + schoolDate.minute;
@@ -219,27 +192,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
     if (match[3].toUpperCase() === "PM") hour += 12;
     return hour * 60 + Number(match[2]) >= currentMinutes;
   });
-  const stats = [
-    [teacherDashboardStats.activeClasses, "Active Classes", BookOpen],
-    [teacherDashboardStats.totalStudents, "Total Students", UsersRound],
-    [assignmentSummary.toGrade, "To Grade", ClipboardCheck],
-    [
-      `${assignmentSummary.submissionRate}%`,
-      "Submission Rate",
-      CheckCircle2,
-    ],
-  ];
-  const statAction = (label) => {
-    setScheduleOpen(false);
-    if (label === "Active Classes") onNavigate("Classes");
-    if (label === "Total Students") onNavigate("Students");
-    // Straight to the work waiting for a grade.
-    if (label === "To Grade") {
-      openAssignmentsOn("to-grade");
-      onNavigate("Assignments");
-    }
-    if (label === "Submission Rate") focusSubmissions();
-  };
 
   return (
     <div className="space-y-5">
@@ -340,28 +292,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
         </section>
       )}
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map(([value, label, Icon]) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => statAction(label)}
-            className="group rounded-2xl border border-stone-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-school-red/40 hover:bg-amber-50 hover:shadow-md"
-          >
-            <div className="flex items-center gap-4">
-              <span className="grid h-12 w-12 place-items-center rounded-xl bg-amber-50 text-school-red">
-                <Icon className="h-6 w-6" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <b className="block text-2xl text-stone-900">{value}</b>
-                <span className="text-sm text-stone-500">{label}</span>
-              </span>
-              <ChevronRight className="h-4 w-4 text-stone-300 group-hover:text-school-red" />
-            </div>
-          </button>
-        ))}
-      </section>
-
       <section className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-5">
         <article className="rounded-2xl border border-stone-200 bg-white shadow-sm">
@@ -419,7 +349,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
           </div>
         </article>
           <SubmissionsPanel
-            ref={submissionsRef}
             filtered={filtered}
             filters={filters}
             sections={sections}

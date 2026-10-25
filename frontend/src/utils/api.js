@@ -28,7 +28,7 @@ const API = axios.create({
 // tell the app so it can return to the login page.
 export const sessionEndedEvent = 'traiski:session-ended';
 
-// Why this tab was signed out, shown once on the login page.
+// Why this tab was logged out, shown once on the login page.
 const signOutNoticeKey = 'traiski-signout-notice';
 
 export function setSignOutNotice(message) {

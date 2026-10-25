@@ -10,9 +10,11 @@ import {
     getOverview,
     messageStudents,
     giveAssignment,
+    removeModuleCover,
     removeModuleHandout,
     removeModuleMaterial,
     saveGrade,
+    saveModuleCover,
     saveModuleHandout,
     saveQuizSettings,
     setTermHidden,
@@ -42,6 +44,9 @@ router.patch("/modules/:id/archive", archiveModule);
 router.patch("/modules/:id/restore", restoreModule);
 router.put("/modules/:id/handout", saveModuleHandout);
 router.delete("/modules/:id/handout", removeModuleHandout);
+// The 15 MB body limit for this route is set in app.js.
+router.put("/modules/:id/cover", saveModuleCover);
+router.delete("/modules/:id/cover", removeModuleCover);
 router.post("/modules/:id/materials", addModuleMaterial);
 router.delete("/materials/:id", removeModuleMaterial);
 router.get("/lessons/:id", getLesson);

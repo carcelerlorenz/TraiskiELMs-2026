@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   Archive,
   ArrowLeft,
@@ -47,6 +47,9 @@ import { formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import UserAvatar from "../../components/UserAvatar";
+import ModuleCard, { PeriodHeading } from "../../components/ModuleCard";
+import CoverImageField from "../../components/CoverImageField";
+import { groupByPeriod, moduleCoverSrc, subjectInitials } from "../../utils/moduleCovers";
 import { competencyKey } from "../../utils/mastery";
 import { plural } from "../../utils/plural";
 import { NoFile, SubmittedFile, WrittenAnswer } from "../../components/SubmissionParts";
@@ -1010,200 +1013,197 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
       </section>
       <div className="grid gap-3 p-4 sm:p-5">
         {!modules.length && <div className="rounded-xl border border-dashed border-stone-300"><EmptyState compact icon={FileText} title="No modules yet" description="Create the first learning module for this section." /></div>}
-        {modules.map((module) => {
-          const expanded = expandedModuleId === module.id;
-          const waiting = module.sections.filter((item) => item.assignment && !item.assignment.given).length;
-          const termHidden = isTermHidden(section, module.gradingPeriod);
-          const progress = getModuleProgress(section, module);
-          const finished = progress.filter((student) => student.status === "Finished").length;
-          return (
-            <article
-              key={module.id}
-              id={`module-${module.id}`}
-              className={`scroll-mt-28 overflow-hidden rounded-xl border bg-white ${termHidden ? "border-dashed border-stone-300 opacity-70" : "border-stone-200"}`}
-            >
-              <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpandedModuleId(expanded ? null : module.id)
+        {groupByPeriod(modules, (module) => module.gradingPeriod).map(({ period, items }) => (
+          <Fragment key={period}>
+            <PeriodHeading
+              period={period}
+              count={items.length}
+              note={isTermHidden(section, period) ? " · hidden from students" : null}
+            />
+            {items.map(({ module }) => {
+              const expanded = expandedModuleId === module.id;
+              const waiting = module.sections.filter((item) => item.assignment && !item.assignment.given).length;
+              const termHidden = isTermHidden(section, module.gradingPeriod);
+              const progress = getModuleProgress(section, module);
+              const finished = progress.filter((student) => student.status === "Finished").length;
+              return (
+                <ModuleCard
+                  key={module.id}
+                  id={`module-${module.id}`}
+                  cover={moduleCoverSrc(module, subject.id)}
+                  coverLabel={subjectInitials(subject.name)}
+                  number={module.number}
+                  title={module.title}
+                  period={module.gradingPeriod}
+                  description={module.description}
+                  muted={termHidden}
+                  sectionCount={module.sections.length}
+                  expanded={expanded}
+                  onToggle={() => setExpandedModuleId(expanded ? null : module.id)}
+                  extras={
+                    <div>
+                      {module.published && progress.length > 0 && (
+                        <span className={`mr-2 mt-1.5 inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${finished === progress.length ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-600"}`}>
+                          {finished} of {progress.length} finished
+                        </span>
+                      )}
+                      {termHidden && (
+                        <span className="mr-2 mt-1.5 inline-flex items-center gap-1 rounded-full bg-stone-200 px-2.5 py-0.5 text-xs font-semibold text-stone-600">
+                          <EyeOff className="h-3 w-3" /> Hidden from students ({module.gradingPeriod})
+                        </span>
+                      )}
+                      {waiting > 0 && (
+                        <span className="mt-1.5 inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                          {waiting === 1 ? "1 assignment not given yet" : `${waiting} assignments not given yet`}
+                        </span>
+                      )}
+                    </div>
                   }
-                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                >
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-red-50 font-bold text-school-red">
-                    {module.number}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <b className="block text-base text-stone-900">
-                      {module.title}
-                    </b>
-                    <span className="mt-1 block text-sm text-stone-500">
-                      <span className="font-semibold text-school-red">{module.gradingPeriod}</span>
-                      {module.description && ` • ${module.description}`}
-                    </span>
-                    {module.published && progress.length > 0 && (
-                      <span className={`mr-2 mt-1.5 inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${finished === progress.length ? "bg-emerald-50 text-emerald-700" : "bg-stone-100 text-stone-600"}`}>
-                        {finished} of {progress.length} finished
-                      </span>
-                    )}
-                    {termHidden && (
-                      <span className="mr-2 mt-1.5 inline-flex items-center gap-1 rounded-full bg-stone-200 px-2.5 py-0.5 text-xs font-semibold text-stone-600">
-                        <EyeOff className="h-3 w-3" /> Hidden from students ({module.gradingPeriod})
-                      </span>
-                    )}
-                    {waiting > 0 && (
-                      <span className="mt-1.5 inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-                        {waiting === 1 ? "1 assignment not given yet" : `${waiting} assignments not given yet`}
-                      </span>
-                    )}
-                  </span>
-                  {expanded ? (
-                    <ChevronUp className="h-5 w-5 text-school-red" />
-                  ) : (
-                    <ChevronDown className="h-5 w-5 text-stone-400" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPendingModule(module)}
-                  className={`flex shrink-0 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold ${
-                    module.published
-                      ? "bg-emerald-50 text-stone-800"
-                      : "bg-stone-100 text-stone-600"
-                  }`}
-                >
-                  {module.published ? (
-                    <Eye className="h-4 w-4" />
-                  ) : (
-                    <EyeOff className="h-4 w-4" />
-                  )}
-                  {module.published ? "Published" : "Draft"}
-                </button>
-                <span className="flex shrink-0 gap-1">
-                  <button type="button" onClick={() => setEditingModule(module)} aria-label={`Edit ${module.title}`} className="rounded-lg p-2 text-stone-400 hover:bg-amber-50 hover:text-school-red">
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                  <button type="button" onClick={() => setArchivingModule(module)} aria-label={`Archive ${module.title}`} className="rounded-lg p-2 text-stone-400 hover:bg-red-50 hover:text-school-red">
-                    <Archive className="h-4 w-4" />
-                  </button>
-                </span>
-              </div>
-              {expanded && (
-                <div className="border-t border-stone-100 bg-stone-50 px-4 py-3 sm:pl-[72px]">
-                  <ModuleProgress
-                    progress={progress}
-                    open={progressModuleId === module.id}
-                    onToggle={() => setProgressModuleId((current) => (current === module.id ? null : module.id))}
-                  />
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 py-2.5">
-                    <FileText className="h-4 w-4 shrink-0 text-school-red" />
-                    {module.handout ? (
+                  controls={
+                    <>
                       <button
                         type="button"
-                        onClick={() => openHandout(module)}
-                        disabled={handoutBusyId === module.id}
-                        className="min-w-0 flex-1 text-left disabled:opacity-60"
+                        onClick={() => setPendingModule(module)}
+                        className={`flex shrink-0 items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold ${
+                          module.published
+                            ? "bg-emerald-50 text-stone-800"
+                            : "bg-stone-100 text-stone-600"
+                        }`}
                       >
-                        <span className="block text-sm font-bold text-school-red hover:underline">Handout</span>
-                        <span className="block truncate text-xs text-stone-500">
-                          {module.handout.name}
-                          {module.handout.size ? ` · ${Math.max(1, Math.round(module.handout.size / 1024))} KB` : ""}
-                        </span>
+                        {module.published ? (
+                          <Eye className="h-4 w-4" />
+                        ) : (
+                          <EyeOff className="h-4 w-4" />
+                        )}
+                        {module.published ? "Published" : "Draft"}
                       </button>
-                    ) : (
-                      <span className="min-w-0 flex-1 text-sm text-stone-500">No handout yet. Upload one for students to open and download.</span>
-                    )}
-                    <span className="flex shrink-0 items-center gap-1">
-                      {module.handout && (
-                        <button type="button" onClick={() => openHandout(module)} disabled={handoutBusyId === module.id} className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-school-red hover:bg-amber-50 disabled:opacity-60">
-                          <Download className="h-4 w-4" /> Open
+                      <span className="flex shrink-0 gap-1">
+                        <button type="button" onClick={() => setEditingModule(module)} aria-label={`Edit ${module.title}`} className="rounded-lg p-2 text-stone-400 hover:bg-amber-50 hover:text-school-red">
+                          <Pencil className="h-4 w-4" />
                         </button>
-                      )}
-                      <label className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red ${handoutBusyId === module.id ? "pointer-events-none opacity-60" : ""}`}>
-                        <Upload className="h-4 w-4" />
-                        {handoutBusyId === module.id ? "Saving..." : module.handout ? "Replace" : "Upload handout"}
-                        <input type="file" accept={handoutTypes} className="sr-only" onChange={(event) => uploadHandout(module, event)} />
-                      </label>
-                      {module.handout && (
-                        <button type="button" onClick={() => setRemovingHandout(module)} disabled={handoutBusyId === module.id} aria-label={`Remove the handout for ${module.title}`} className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-school-red disabled:opacity-60">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </span>
-                  </div>
-                  {module.materials.map((material) => (
-                    <div key={material.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 py-2.5">
-                      <Presentation className="h-4 w-4 shrink-0 text-school-red" />
-                      <button type="button" onClick={() => openMaterial(material)} disabled={materialBusyId === material.id} className="min-w-0 flex-1 text-left disabled:opacity-60">
-                        <span className="block truncate text-sm font-bold text-stone-700 hover:text-school-red hover:underline">{material.title}</span>
-                        <span className="block truncate text-xs text-stone-500">
-                          Your file · {material.name}{material.size ? ` · ${Math.max(1, Math.round(material.size / 1024))} KB` : ""}
-                        </span>
-                      </button>
-                      <span className="flex shrink-0 items-center gap-1">
-                        <button type="button" onClick={() => openMaterial(material)} disabled={materialBusyId === material.id} className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-school-red hover:bg-amber-50 disabled:opacity-60">
-                          <Download className="h-4 w-4" /> {materialBusyId === material.id ? "Opening..." : "Open"}
-                        </button>
-                        <button type="button" onClick={() => setRemovingMaterial(material)} aria-label={`Remove ${material.title}`} className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-school-red">
-                          <Trash2 className="h-4 w-4" />
+                        <button type="button" onClick={() => setArchivingModule(module)} aria-label={`Archive ${module.title}`} className="rounded-lg p-2 text-stone-400 hover:bg-red-50 hover:text-school-red">
+                          <Archive className="h-4 w-4" />
                         </button>
                       </span>
-                    </div>
-                  ))}
-                  <button type="button" onClick={() => setAddingMaterialTo(module)} className="flex items-center gap-2 border-b border-stone-200 py-2.5 text-sm font-semibold text-school-red hover:underline">
-                    <Plus className="h-4 w-4" /> Add your own PowerPoint or handout
-                  </button>
-                  {!module.sections.length && <p className="py-2.5 text-sm text-stone-500">No lessons listed yet. Edit the module to add lessons.</p>}
-                  {module.sections.map((item) => {
-                    const LessonIcon = lessonIcons[item.kind] ?? FileText;
-                    return (
-                      <div key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-stone-200 py-2.5 last:border-0">
-                        <button type="button" onClick={() => onOpenLesson(item.id)} className="group flex min-w-0 flex-1 items-center gap-3 text-left">
-                          <LessonIcon className="h-4 w-4 shrink-0 text-school-red" />
-                          <span className="min-w-0 flex-1 text-sm font-bold text-stone-700 group-hover:text-school-red group-hover:underline">{item.title}</span>
-                          {item.kind === "quiz" && item.questionCount > 0 && (
-                            <span className="shrink-0 text-xs text-stone-500">
-                              {[
-                                `${item.questionCount} questions`,
-                                item.timeLimitMinutes && `${item.timeLimitMinutes} min`,
-                                item.maxAttempts && `${item.maxAttempts} ${item.maxAttempts === 1 ? "attempt" : "attempts"}`,
-                                item.dueAt && `Due ${formatSchoolDate(new Date(item.dueAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`,
-                              ].filter(Boolean).join(" • ")}
-                            </span>
-                          )}
-                        </button>
-                        {item.assignment && !item.assignment.given && (
-                          <span className="flex shrink-0 items-center gap-2">
-                            <span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-semibold text-stone-600">Not given yet</span>
-                            <button type="button" onClick={() => setGivingAssignment(item.assignment)} className="flex items-center gap-1.5 rounded-lg bg-school-red px-3 py-1.5 text-xs font-semibold text-white hover:bg-school-red-dark">
-                              <Send className="h-3.5 w-3.5" />
-                              Give
-                            </button>
+                    </>
+                  }
+                >
+                  <div className="border-t border-stone-100 bg-stone-50 px-4 py-3">
+                    <ModuleProgress
+                      progress={progress}
+                      open={progressModuleId === module.id}
+                      onToggle={() => setProgressModuleId((current) => (current === module.id ? null : module.id))}
+                    />
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 py-2.5">
+                      <FileText className="h-4 w-4 shrink-0 text-school-red" />
+                      {module.handout ? (
+                        <button
+                          type="button"
+                          onClick={() => openHandout(module)}
+                          disabled={handoutBusyId === module.id}
+                          className="min-w-0 flex-1 text-left disabled:opacity-60"
+                        >
+                          <span className="block text-sm font-bold text-school-red hover:underline">Handout</span>
+                          <span className="block truncate text-xs text-stone-500">
+                            {module.handout.name}
+                            {module.handout.size ? ` · ${Math.max(1, Math.round(module.handout.size / 1024))} KB` : ""}
                           </span>
-                        )}
-                        {item.assignment?.given && (
-                          <button type="button" onClick={() => onOpenAssignment(item.assignment.id)} className="shrink-0 text-xs text-stone-500 hover:text-school-red hover:underline">
-                            Due {item.assignment.due} • {item.assignment.submitted}/{section.students} submitted
+                        </button>
+                      ) : (
+                        <span className="min-w-0 flex-1 text-sm text-stone-500">No handout yet. Upload one for students to open and download.</span>
+                      )}
+                      <span className="flex shrink-0 items-center gap-1">
+                        {module.handout && (
+                          <button type="button" onClick={() => openHandout(module)} disabled={handoutBusyId === module.id} className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-school-red hover:bg-amber-50 disabled:opacity-60">
+                            <Download className="h-4 w-4" /> Open
                           </button>
                         )}
-                        {item.kind === "activity" && item.assignmentId && !item.assignment && (
-                          <span className="shrink-0 text-xs text-stone-500">Assignment archived</span>
+                        <label className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red ${handoutBusyId === module.id ? "pointer-events-none opacity-60" : ""}`}>
+                          <Upload className="h-4 w-4" />
+                          {handoutBusyId === module.id ? "Saving..." : module.handout ? "Replace" : "Upload handout"}
+                          <input type="file" accept={handoutTypes} className="sr-only" onChange={(event) => uploadHandout(module, event)} />
+                        </label>
+                        {module.handout && (
+                          <button type="button" onClick={() => setRemovingHandout(module)} disabled={handoutBusyId === module.id} aria-label={`Remove the handout for ${module.title}`} className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-school-red disabled:opacity-60">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         )}
-                        <button type="button" onClick={() => onOpenLesson(item.id)} aria-label={`Open ${item.title}`} className="shrink-0 rounded p-0.5 text-stone-400 hover:text-school-red">
-                          <ChevronRight className="h-4 w-4" />
+                      </span>
+                    </div>
+                    {module.materials.map((material) => (
+                      <div key={material.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 py-2.5">
+                        <Presentation className="h-4 w-4 shrink-0 text-school-red" />
+                        <button type="button" onClick={() => openMaterial(material)} disabled={materialBusyId === material.id} className="min-w-0 flex-1 text-left disabled:opacity-60">
+                          <span className="block truncate text-sm font-bold text-stone-700 hover:text-school-red hover:underline">{material.title}</span>
+                          <span className="block truncate text-xs text-stone-500">
+                            Your file · {material.name}{material.size ? ` · ${Math.max(1, Math.round(material.size / 1024))} KB` : ""}
+                          </span>
                         </button>
+                        <span className="flex shrink-0 items-center gap-1">
+                          <button type="button" onClick={() => openMaterial(material)} disabled={materialBusyId === material.id} className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-school-red hover:bg-amber-50 disabled:opacity-60">
+                            <Download className="h-4 w-4" /> {materialBusyId === material.id ? "Opening..." : "Open"}
+                          </button>
+                          <button type="button" onClick={() => setRemovingMaterial(material)} aria-label={`Remove ${material.title}`} className="rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-school-red">
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </span>
                       </div>
-                    );
-                  })}
-                  <button type="button" onClick={() => setAddingToModule(module)} className="mt-2 flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-school-red hover:bg-amber-50">
-                    <Plus className="h-4 w-4" />
-                    Add your own assignment to this module
-                  </button>
-                </div>
-              )}
-            </article>
-          );
-        })}
+                    ))}
+                    <button type="button" onClick={() => setAddingMaterialTo(module)} className="flex items-center gap-2 border-b border-stone-200 py-2.5 text-sm font-semibold text-school-red hover:underline">
+                      <Plus className="h-4 w-4" /> Add your own PowerPoint or handout
+                    </button>
+                    {!module.sections.length && <p className="py-2.5 text-sm text-stone-500">No lessons listed yet. Edit the module to add lessons.</p>}
+                    {module.sections.map((item) => {
+                      const LessonIcon = lessonIcons[item.kind] ?? FileText;
+                      return (
+                        <div key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-stone-200 py-2.5 last:border-0">
+                          <button type="button" onClick={() => onOpenLesson(item.id)} className="group flex min-w-0 flex-1 items-center gap-3 text-left">
+                            <LessonIcon className="h-4 w-4 shrink-0 text-school-red" />
+                            <span className="min-w-0 flex-1 text-sm font-bold text-stone-700 group-hover:text-school-red group-hover:underline">{item.title}</span>
+                            {item.kind === "quiz" && item.questionCount > 0 && (
+                              <span className="shrink-0 text-xs text-stone-500">
+                                {[
+                                  `${item.questionCount} questions`,
+                                  item.timeLimitMinutes && `${item.timeLimitMinutes} min`,
+                                  item.maxAttempts && `${item.maxAttempts} ${item.maxAttempts === 1 ? "attempt" : "attempts"}`,
+                                  item.dueAt && `Due ${formatSchoolDate(new Date(item.dueAt), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`,
+                                ].filter(Boolean).join(" • ")}
+                              </span>
+                            )}
+                          </button>
+                          {item.assignment && !item.assignment.given && (
+                            <span className="flex shrink-0 items-center gap-2">
+                              <span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-semibold text-stone-600">Not given yet</span>
+                              <button type="button" onClick={() => setGivingAssignment(item.assignment)} className="flex items-center gap-1.5 rounded-lg bg-school-red px-3 py-1.5 text-xs font-semibold text-white hover:bg-school-red-dark">
+                                <Send className="h-3.5 w-3.5" />
+                                Give
+                              </button>
+                            </span>
+                          )}
+                          {item.assignment?.given && (
+                            <button type="button" onClick={() => onOpenAssignment(item.assignment.id)} className="shrink-0 text-xs text-stone-500 hover:text-school-red hover:underline">
+                              Due {item.assignment.due} • {item.assignment.submitted}/{section.students} submitted
+                            </button>
+                          )}
+                          {item.kind === "activity" && item.assignmentId && !item.assignment && (
+                            <span className="shrink-0 text-xs text-stone-500">Assignment archived</span>
+                          )}
+                          <button type="button" onClick={() => onOpenLesson(item.id)} aria-label={`Open ${item.title}`} className="shrink-0 rounded p-0.5 text-stone-400 hover:text-school-red">
+                            <ChevronRight className="h-4 w-4" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                    <button type="button" onClick={() => setAddingToModule(module)} className="mt-2 flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-semibold text-school-red hover:bg-amber-50">
+                      <Plus className="h-4 w-4" />
+                      Add your own assignment to this module
+                    </button>
+                  </div>
+                </ModuleCard>
+              );
+            })}
+          </Fragment>
+        ))}
         {archivedModules.length > 0 && (
           <section className="rounded-xl border border-dashed border-stone-300">
             <button
@@ -1326,7 +1326,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
                 description: form.description.trim(),
                 lessons: form.lessons.split("\n").map((line) => line.trim()).filter(Boolean),
                 grading_period: form.gradingPeriod,
-              });
+              }, form.cover);
             } else {
               await actions.createModule(section.id, form);
             }
@@ -1348,7 +1348,10 @@ function ModuleForm({ module, subject, section, onClose, onSave }) {
     lessons: (module.lessons ?? []).join("\n"),
     gradingPeriod: module.gradingPeriod ?? gradingPeriods[0],
     published: false,
+    // undefined: keep the cover; null: remove it; a data URL: the new one.
+    cover: undefined,
   });
+  const setCover = useCallback((cover) => setForm((current) => ({ ...current, cover })), []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const initial = JSON.stringify(form);
@@ -1384,6 +1387,14 @@ function ModuleForm({ module, subject, section, onClose, onSave }) {
         <label className="block text-sm font-semibold text-stone-700">Title<input maxLength={150} value={form.title} onChange={update("title")} className={adminFieldClass} placeholder="e.g. Functions and Their Graphs" /></label>
         <label className="block text-sm font-semibold text-stone-700">Description<textarea maxLength={3000} rows="3" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students will learn" /></label>
         <label className="block text-sm font-semibold text-stone-700">Grading period<select value={form.gradingPeriod} onChange={update("gradingPeriod")} className={adminFieldClass}>{gradingPeriods.map((period) => <option key={period}>{period}</option>)}</select></label>
+        <CoverImageField
+          value={form.cover}
+          onChange={setCover}
+          currentSrc={module.id ? moduleCoverSrc(module, subject.id) : null}
+          stockSrc={module.id ? moduleCoverSrc({ ...module, coverVersion: null }, subject.id) : null}
+          hasUploadedCover={Boolean(module.coverVersion)}
+          label={subjectInitials(subject.name)}
+        />
         <label className="block text-sm font-semibold text-stone-700">Lessons <span className="font-normal text-stone-500">(one per line)</span><textarea maxLength={5000} rows="5" value={form.lessons} onChange={update("lessons")} className={`${adminFieldClass} resize-none`} placeholder={"1.1 Lesson Guide\n1.2 Learning Activity"} /></label>
         {!module.id && <label className="flex items-center gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-700"><input type="checkbox" checked={form.published} onChange={update("published")} className="h-4 w-4 accent-school-red" />Publish now so students can see it</label>}
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}

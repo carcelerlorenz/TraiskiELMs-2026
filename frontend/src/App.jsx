@@ -103,7 +103,7 @@ const rememberKey = "traiski-remember";
 const sessionCookie = "traiski_session=1";
 
 // The sign-in token itself is an httpOnly cookie (see utils/api.js); the
-// browser keeps only who is signed in, to show the right portal.
+// browser keeps only who is logged in, to show the right portal.
 function saveSignIn(user, remember) {
   localStorage.removeItem("token");
   localStorage.setItem("user", JSON.stringify(user));
@@ -117,8 +117,8 @@ function clearSavedSignIn() {
   localStorage.removeItem(rememberKey);
 }
 
-// The sign-in this browser saved at login (who is signed in), so a refresh or
-// a new tab stays signed in. Null when there is none. The server checks the
+// The sign-in this browser saved at login (who is logged in), so a refresh or
+// a new tab stays logged in. Null when there is none. The server checks the
 // cookie on the first request and signs out if it has ended.
 function readSavedSignIn() {
   try {
@@ -192,6 +192,7 @@ function App() {
   const [loadingMessage, setLoadingMessage] = useState(null);
   const [dirtySources, setDirtySources] = useState({});
   const [pendingNavigation, setPendingNavigation] = useState(null);
+  const [confirmingLogout, setConfirmingLogout] = useState(false);
   const loadingTimerRef = useRef(null);
   const hasUnsavedChanges = Object.values(dirtySources).some(Boolean);
   const hasUnsavedChangesRef = useRef(hasUnsavedChanges);
@@ -237,7 +238,7 @@ function App() {
   }
 
   // Signs this tab out without touching the browser's history (the saved
-  // sign-in was rejected, or another tab signed out).
+  // sign-in was rejected, or another tab logged out).
   const endSession = useCallback(() => {
     clearSavedSignIn();
     setPendingRestore(null);
@@ -276,7 +277,7 @@ function App() {
     };
   }, [endSession]);
 
-  // A student may be signed in on one device at a time: ask every 30 seconds
+  // A student may be logged in on one device at a time: ask every 30 seconds
   // (and on returning to the tab) whether this sign-in is still the current
   // one, so an older device signs out without waiting for a click.
   useVisibleInterval(
@@ -293,7 +294,7 @@ function App() {
 
   const signOutWhenIdle = useCallback(() => {
     API.post("/auth/logout").catch(() => {});
-    setSignOutNotice(`You were signed out after ${idleLimitMinutes} minutes of no activity. Please sign in again.`);
+    setSignOutNotice(`You were logged out after ${idleLimitMinutes} minutes of no activity. Please log in again.`);
     endSession();
   }, [endSession]);
   const idle = useIdleSignOut(isAuthenticated, signOutWhenIdle);
@@ -363,7 +364,7 @@ function App() {
       const initial = isAuthenticated
         ? savedView ?? { traiski: true, view: "portal", page: "Dashboard", role: userRole }
         : { traiski: true, view: "login", page: null, role: null };
-      // Signed out, the address stays: after signing in, that page opens.
+      // Logged out, the address stays: after logging in, that page opens.
       window.history.replaceState(initial, "", isAuthenticated ? portalPath(initial) : window.location.pathname);
     }
 
@@ -564,7 +565,7 @@ function App() {
     setUserRole(role);
     setPendingPasswordAccount(null);
     setPublicLegalPage(null);
-    // A copied link opened before signing in: go there now.
+    // A copied link opened before logging in: go there now.
     const target = stateFromPath(window.location.pathname, role, [...(rolePages[role] ?? [])]);
     if (target.page === "Modules") setSelectedCourseTab(target.courseTab ?? "Modules");
     if (target.page === "Class Workspace" || target.subjectCode) setPendingRestore(target);
@@ -695,7 +696,7 @@ function App() {
 
   const logOut = () => requestNavigation(() => {
     // The server cancels this sign-in and removes the cookie (best effort:
-    // the browser forgets who was signed in either way).
+    // the browser forgets who was logged in either way).
     API.post("/auth/logout").catch(() => {});
     clearSavedSignIn();
     setPendingRestore(null);
@@ -765,7 +766,7 @@ function App() {
         onNavigate={goToPage}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((current) => !current)}
-        onLogout={logOut}
+        onLogout={() => setConfirmingLogout(true)}
         role={userRole}
         avatar={
           userRole === "student"
@@ -776,16 +777,9 @@ function App() {
         }
         identity={
           userRole === "student" && studentStore.identity.name
-            ? {
-                name: studentStore.identity.name,
-                detail: studentStore.identity.section,
-              }
+            ? { name: studentStore.identity.name }
             : userRole === "teacher" && teacherStore.profile
-            ? {
-                name: teacherStore.profile.name,
-                // Handled subjects are listed on the teacher's Profile page.
-                detail: "Faculty",
-              }
+            ? { name: teacherStore.profile.name }
             : undefined
         }
         onOpenNotification={openNotificationDestination}
@@ -797,7 +791,6 @@ function App() {
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onNavigate={goToPage}
-        onLogout={logOut}
         role={userRole}
         badges={menuBadges}
       />
@@ -953,12 +946,25 @@ function App() {
         onConfirm={confirmDiscardAndNavigate}
       />
       <ConfirmDialog
+        open={confirmingLogout}
+        title="Log out?"
+        message="Are you sure you want to log out of TraiSki?"
+        confirmLabel="Log out"
+        cancelLabel="Stay logged in"
+        variant="warning"
+        onCancel={() => setConfirmingLogout(false)}
+        onConfirm={() => {
+          setConfirmingLogout(false);
+          logOut();
+        }}
+      />
+      <ConfirmDialog
         open={idle.warning}
         title="Are you still there?"
-        message="You have not used TraiSki for a while. For your account's safety, you will be signed out in 1 minute."
-        confirmLabel="Sign Out Now"
-        cancelLabel="Stay Signed In"
-        processingLabel="Signing out..."
+        message="You have not used TraiSki for a while. For your account's safety, you will be logged out in 1 minute."
+        confirmLabel="Log out now"
+        cancelLabel="Stay logged in"
+        processingLabel="Logging out..."
         variant="warning"
         onCancel={idle.stay}
         onConfirm={signOutWhenIdle}

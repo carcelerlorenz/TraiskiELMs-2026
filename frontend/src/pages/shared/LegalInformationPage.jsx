@@ -132,7 +132,7 @@ const legalDocuments = {
           "Use only the account assigned to you and provide accurate information when authorized to do so",
           "Keep your password and verification details private",
           "Do not allow another person to use your account or use another person's account",
-          "Sign out after using a shared device and promptly report suspected unauthorized access",
+          "Log out after using a shared device and promptly report suspected unauthorized access",
           "Follow school instructions when requesting corrections to official account or academic information",
         ],
       },

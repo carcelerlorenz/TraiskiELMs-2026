@@ -297,14 +297,14 @@ function UserManagement({ store }) {
           <IdPhotoCard key={viewing.dbId} user={viewing} /><AccountSecurityCard user={store.users.find((item) => item.id === viewing.id) ?? viewing} store={store} /><div className="mt-5 flex items-center gap-4 rounded-2xl bg-stone-50 p-4"><span className="grid h-16 w-16 place-items-center rounded-full bg-school-red text-lg font-semibold text-white">{viewing.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</span><div><p className="text-lg font-semibold text-stone-900">{viewing.name}</p><p className="text-sm text-stone-500">{viewing.email}</p><div className="mt-2 flex gap-2"><AdminStatusBadge value={viewing.role} /><AdminStatusBadge value={viewing.status} /></div></div></div>
           <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">{[...(viewing.role === "Student" ? [["LRN", viewing.lrn || "Not set"]] : []), ["Username", viewing.username || "Not set"], ...(viewing.role === "Teacher"
             ? [["Classes", viewing.className], ["Subjects", viewing.assignment]]
-            : [["Section", viewing.className], ["Subjects", viewing.assignment]]),["Last active", viewing.lastActive], ["Password last reset", viewing.passwordUpdatedAt || "Never"], ["Password status", viewing.mustChangePassword ? "Change required on next sign-in" : "Current"], ["Contact number", viewing.contactNumber ? formatMobile(viewing.contactNumber) : "Not provided"], ...(viewing.role === "Student" ? [["Guardian", viewing.guardianName || "Not provided"], ["Guardian contact", viewing.guardianContact ? formatMobile(viewing.guardianContact) : "Not provided"], ["Home address", viewing.address || "Not provided"]] : [])].map(([label, value]) => <div key={label} className={`rounded-xl border border-stone-200 p-4 ${label === "Home address" ? "sm:col-span-2" : ""}`}><dt className="text-xs font-semibold uppercase tracking-wide text-stone-400">{label}</dt><dd className="mt-1 text-sm font-semibold text-stone-800">{value}</dd></div>)}</dl>
+            : [["Section", viewing.className], ["Subjects", viewing.assignment]]),["Last active", viewing.lastActive], ["Password last reset", viewing.passwordUpdatedAt || "Never"], ["Password status", viewing.mustChangePassword ? "Change required on next login" : "Current"], ["Contact number", viewing.contactNumber ? formatMobile(viewing.contactNumber) : "Not provided"], ["Email for login codes", viewing.codeEmail || "Not set"], ...(viewing.role === "Student" ? [["Guardian", viewing.guardianName || "Not provided"], ["Guardian contact", viewing.guardianContact ? formatMobile(viewing.guardianContact) : "Not provided"], ["Home address", viewing.address || "Not provided"]] : [])].map(([label, value]) => <div key={label} className={`rounded-xl border border-stone-200 p-4 ${label === "Home address" ? "sm:col-span-2" : ""}`}><dt className="text-xs font-semibold uppercase tracking-wide text-stone-400">{label}</dt><dd className="mt-1 text-sm font-semibold text-stone-800">{value}</dd></div>)}</dl>
         </AdminModal>
       )}
 
       {passwordReset && (
         <AdminModal
           eyebrow="Reset password"
-          title={passwordReset.done ? `${passwordReset.user.name}'s new sign-in` : `Reset ${passwordReset.user.name}'s password`}
+          title={passwordReset.done ? `${passwordReset.user.name}'s new login` : `Reset ${passwordReset.user.name}'s password`}
           onClose={() => setPasswordReset(null)}
           footer={passwordReset.done
             ? <button type="button" onClick={() => setPasswordReset(null)} className={adminPrimaryButton}>Done</button>
@@ -315,7 +315,7 @@ function UserManagement({ store }) {
           ) : (
             <div className="space-y-4">
               <p className="text-sm leading-6 text-stone-600">
-                TraiSki makes a temporary password. Their old password stops working, and devices signed in with it are signed out.
+                TraiSki makes a temporary password. Their old password stops working, and devices logged in with it are logged out.
               </p>
               <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3">
                 <div>
@@ -324,7 +324,7 @@ function UserManagement({ store }) {
                 </div>
                 <button type="button" onClick={() => setPasswordReset((current) => ({ ...current, password: temporaryPassword() }))} className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red">Make another</button>
               </div>
-              <label className="flex items-start gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-600"><input type="checkbox" checked={passwordReset.forceChange} onChange={(event) => setPasswordReset((current) => ({ ...current, forceChange: event.target.checked }))} className="mt-1 h-4 w-4 accent-school-red" /><span><b className="block text-stone-800">They choose a new password at next sign-in</b>Recommended, so only they know their password.</span></label>
+              <label className="flex items-start gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-600"><input type="checkbox" checked={passwordReset.forceChange} onChange={(event) => setPasswordReset((current) => ({ ...current, forceChange: event.target.checked }))} className="mt-1 h-4 w-4 accent-school-red" /><span><b className="block text-stone-800">They choose a new password at next login</b>Recommended, so only they know their password.</span></label>
               {passwordResetError && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{passwordResetError}</p>}
             </div>
           )}
@@ -332,7 +332,7 @@ function UserManagement({ store }) {
       )}
 
       {signInDetails && (
-        <AdminModal eyebrow="Account created" title={`${signInDetails.name}'s sign-in`} onClose={() => setSignInDetails(null)} footer={<button type="button" onClick={() => setSignInDetails(null)} className={adminPrimaryButton}>Done</button>}>
+        <AdminModal eyebrow="Account created" title={`${signInDetails.name}'s login`} onClose={() => setSignInDetails(null)} footer={<button type="button" onClick={() => setSignInDetails(null)} className={adminPrimaryButton}>Done</button>}>
           <SignInDetails name={signInDetails.name} username={signInDetails.username} password={signInDetails.password} />
         </AdminModal>
       )}

@@ -5,6 +5,7 @@ import {
     login,
     logout,
     resendSignInCode,
+    sendSignInCodeBy,
     setSignInPhone,
     updateMe,
     verifySignInCode
@@ -22,6 +23,7 @@ router.post("/recover/text", textRecoveryCode);
 router.post("/recover/resend", resendRecoveryCode);
 router.post("/recover/verify", verifyRecoveryCode);
 router.post("/recover/password", setRecoveredPassword);
+router.post("/login/send", sendSignInCodeBy);
 router.post("/login/phone", setSignInPhone);
 router.post("/login/resend", resendSignInCode);
 router.post("/login/verify", verifySignInCode);

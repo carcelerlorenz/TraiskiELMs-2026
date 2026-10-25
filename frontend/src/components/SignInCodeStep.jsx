@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, MessageSquareText, Smartphone } from "lucide-react";
+import { ArrowLeft, Mail, MessageSquareText, Smartphone } from "lucide-react";
 import API from "../utils/api";
 import { localMobile } from "../utils/phone";
 
@@ -8,11 +8,16 @@ const fieldClass =
 const primaryButton =
   "w-full rounded-xl bg-school-red px-5 py-4 text-base font-black text-white shadow-lg shadow-school-red/20 transition hover:-translate-y-0.5 hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70";
 
-// Second sign-in step: the 6-digit code texted to the user's mobile number,
-// or, for an account without a number, entering one first. `step` is the
-// server's answer to the password step; `onSignedIn(user)` finishes signing in.
+const choiceButton =
+  "flex w-full items-center gap-3 rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3.5 text-left transition hover:border-school-red hover:bg-[#fef2f2] disabled:cursor-not-allowed disabled:opacity-70";
+
+// Second login step: a 6-digit code by text or email. When email codes are
+// set up the person chooses first (step.choose); without a mobile number they
+// enter one. `onSignedIn(user)` finishes logging in.
 export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }) {
   const [step, setStep] = useState(initialStep);
+  // The text/email choice, kept so "Use another way" can go back to it.
+  const [choice] = useState(initialStep.choose ? initialStep : null);
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   // Saves texts: no code on this device for the next 30 days. Untick on a shared computer.
@@ -29,8 +34,8 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (!step.needs_phone) codeRef.current?.focus();
-  }, [step.needs_phone, step.phone_hint]);
+    if (!step.needs_phone && !step.choose) codeRef.current?.focus();
+  }, [step.needs_phone, step.choose, step.phone_hint, step.email_hint]);
 
   const secondsLeft = Math.max(0, Math.ceil((waitUntil - now) / 1000));
 
@@ -64,7 +69,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   const sendToPhone = async (event) => {
     event.preventDefault();
     if (!/^9\d{9}$/.test(phone)) {
-      setError("Enter your mobile number: 10 digits after +63, starting with 9.");
+      setError("Enter 10 digits starting with 9, like 917 123 4567.");
       return;
     }
     const answer = await call("/auth/login/phone", { phone: `+63${phone}` });
@@ -81,18 +86,59 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
     if (answer?.data?.user) await onSignedIn(answer.data.user);
   };
 
+  const sendBy = async (method) => {
+    const answer = await call("/auth/login/send", { method });
+    if (answer) newCodeSent(answer);
+  };
+
   const resend = async () => {
-    const answer = await call("/auth/login/resend");
+    const answer = await call("/auth/login/resend", { method: step.method });
     if (answer) newCodeSent(answer, true);
   };
+
+  const chooseAgain = () => {
+    setStep(choice);
+    setError("");
+    setInfo("");
+    setCode("");
+  };
+  const otherWay = choice && (
+    <button type="button" onClick={chooseAgain} className="w-full text-center text-sm font-bold text-school-red hover:underline">
+      Use another way
+    </button>
+  );
+  const byEmail = step.method === "email";
 
   return (
     <div className="mt-6 space-y-5">
       <button type="button" onClick={() => onBack()} className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline">
-        <ArrowLeft className="h-4 w-4" /> Back to sign in
+        <ArrowLeft className="h-4 w-4" /> Back to log in
       </button>
 
-      {step.needs_phone ? (
+      {step.choose ? (
+        <div className="space-y-4">
+          <div>
+            <p className="text-lg font-black text-[#292524]">Where should we send your login code?</p>
+            <p className="mt-1 text-sm text-[#57534e]">For your account&apos;s safety, TraiSki sends a 6-digit code when you log in on a new device.</p>
+          </div>
+          <button type="button" disabled={busy} onClick={() => sendBy("email")} className={choiceButton}>
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red"><Mail className="h-5 w-5" /></span>
+            <span>
+              <b className="block text-[#292524]">Email me</b>
+              <span className="text-sm text-[#57534e]">{step.email_hint}</span>
+            </span>
+          </button>
+          <button type="button" disabled={busy} onClick={() => sendBy("sms")} className={choiceButton}>
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red"><Smartphone className="h-5 w-5" /></span>
+            <span>
+              <b className="block text-[#292524]">Text me</b>
+              <span className="text-sm text-[#57534e]">{step.phone_hint ?? "Add your mobile number"}</span>
+            </span>
+          </button>
+          {busy && <p className="text-center text-sm font-semibold text-[#57534e]">Sending...</p>}
+          {error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
+        </div>
+      ) : step.needs_phone ? (
         <form onSubmit={sendToPhone} className="space-y-5">
           <div className="flex items-start gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red">
@@ -101,7 +147,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
             <div>
               <p className="text-lg font-black text-[#292524]">Add your mobile number</p>
               <p className="mt-1 text-sm text-[#57534e]">
-                For your account&apos;s safety, TraiSki texts a sign-in code to your phone when you sign in on a new device.
+                For your account&apos;s safety, TraiSki texts a login code to your phone when you log in on a new device.
               </p>
             </div>
           </div>
@@ -119,22 +165,25 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
                 className="min-w-0 flex-1 bg-transparent px-4 py-3.5 text-base text-[#292524] outline-none"
               />
             </span>
+            <span className="mt-1.5 block text-xs font-semibold text-[#78716c]">{phone.length} of 10 digits{phone && !phone.startsWith("9") ? " · it starts with 9" : ""}</span>
           </label>
           {error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
-          <button type="submit" disabled={busy} className={primaryButton}>
+          <button type="submit" disabled={busy || !/^9\d{9}$/.test(phone)} className={primaryButton}>
             {busy ? "Sending..." : "Send code"}
           </button>
+          {otherWay}
         </form>
       ) : (
         <form onSubmit={verify} className="space-y-5">
           <div className="flex items-start gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red">
-              <MessageSquareText className="h-5 w-5" />
+              {byEmail ? <Mail className="h-5 w-5" /> : <MessageSquareText className="h-5 w-5" />}
             </span>
             <div>
-              <p className="text-lg font-black text-[#292524]">Enter your sign-in code</p>
+              <p className="text-lg font-black text-[#292524]">Enter your login code</p>
               <p className="mt-1 text-sm text-[#57534e]">
-                We texted a 6-digit code to <b>{step.phone_hint}</b>. It expires in 5 minutes.
+                {byEmail ? "We emailed" : "We texted"} a 6-digit code to <b>{byEmail ? step.email_hint : step.phone_hint}</b>. It expires in 5 minutes.
+                {byEmail && " Check your Spam folder if you don't see it."}
               </p>
             </div>
           </div>
@@ -170,7 +219,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
           {info && !error && <p className="text-sm font-semibold text-[#166534]">{info}</p>}
           {error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
           <button type="submit" disabled={busy} className={primaryButton}>
-            {busy ? "Checking..." : "Verify and sign in"}
+            {busy ? "Checking..." : "Verify and log in"}
           </button>
           <p className="text-center text-sm text-[#57534e]">
             Didn&apos;t get it?{" "}
@@ -183,6 +232,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
               {secondsLeft > 0 ? `Send a new code in ${secondsLeft}s` : "Send a new code"}
             </button>
           </p>
+          {otherWay}
         </form>
       )}
     </div>

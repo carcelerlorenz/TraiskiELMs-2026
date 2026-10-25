@@ -6,6 +6,7 @@ import { getClassStudentIds, notifyUsers } from "../utils/notify.js";
 import { taughtBy } from "../utils/classAccess.js";
 import { gradingPeriods, syncLessonRows } from "../utils/lessons.js";
 import { removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
+import { saveCoverImage } from "../utils/images.js";
 import { syncActivityPoints } from "../utils/rubric.js";
 import { maskBlockedWords } from "../utils/profanity.js";
 
@@ -182,7 +183,7 @@ export async function getOverview(req, res) {
 
         const [modules] = await pool.query(
             `SELECT module_id, class_id, title, description, lessons, position, grading_period, published, status,
-                    handout_name, handout_size
+                    handout_name, handout_size, LEFT(MD5(cover_path), 12) AS cover_version
              FROM modules
              WHERE class_id IN (?) AND status <> 'archived'
              ORDER BY position, module_id`,
@@ -1010,6 +1011,46 @@ export async function removeModuleHandout(req, res) {
         if (dbErrorResponse(res, error)) return;
         console.error("Remove module handout error:", error);
         res.status(500).json({ success: false, message: "Failed to remove the handout." });
+    }
+}
+
+// MODULE COVER: body { image: data URL }
+export async function saveModuleCover(req, res) {
+    try {
+        const module = await findOwnModule(req.user.user_id, req.params.id);
+        if (!module) return notFound(res, "Module not found.");
+
+        const coverPath = await saveCoverImage(req.body.image);
+        const [[old]] = await pool.query("SELECT cover_path FROM modules WHERE module_id = ?", [module.module_id]);
+        await pool.query("UPDATE modules SET cover_path = ? WHERE module_id = ?", [coverPath, module.module_id]);
+        await removeUpload(old?.cover_path);
+        await logActivity(req, "Module cover changed", module.title, "Content");
+
+        res.status(200).json({ success: true, message: "Cover picture saved." });
+    } catch (error) {
+        if (error instanceof UploadError) return badRequest(res, error.message);
+        if (dbErrorResponse(res, error)) return;
+        console.error("Save module cover error:", error);
+        res.status(500).json({ success: false, message: "Failed to save the cover picture." });
+    }
+}
+
+export async function removeModuleCover(req, res) {
+    try {
+        const module = await findOwnModule(req.user.user_id, req.params.id);
+        if (!module) return notFound(res, "Module not found.");
+
+        const [[old]] = await pool.query("SELECT cover_path FROM modules WHERE module_id = ?", [module.module_id]);
+        if (!old?.cover_path) return notFound(res, "This module has no cover picture.");
+        await pool.query("UPDATE modules SET cover_path = NULL WHERE module_id = ?", [module.module_id]);
+        await removeUpload(old.cover_path);
+        await logActivity(req, "Module cover removed", module.title, "Content");
+
+        res.status(200).json({ success: true, message: "Cover picture removed." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Remove module cover error:", error);
+        res.status(500).json({ success: false, message: "Failed to remove the cover picture." });
     }
 }
 

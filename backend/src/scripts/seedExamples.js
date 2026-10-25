@@ -129,7 +129,7 @@ const moduleTopics = {
 const feedbackLines = ["Well organized and clearly explained.", "Good work. Review the rubric for the last item.", "Complete and accurate.", "Nice effort. Add more supporting details next time."];
 
 // The sections the teacher portal used to show for its one example teacher
-// (Adrian Cruz, signed in as teacher123@srtvhs.edu.ph).
+// (Adrian Cruz, logged in as teacher123@srtvhs.edu.ph).
 const teachingLoad = [
     ["ORALCOM", "STEM 11-A"], ["ORALCOM", "STEM 11-B"], ["ORALCOM", "STEM 11-C"],
     ["GENMATH", "STEM 11-A"], ["GENMATH", "STEM 11-B"],
@@ -414,7 +414,7 @@ async function addSchoolExamples(db) {
 
         const studentTotal = Object.values(sections).flat().length;
         console.log(`Added example data: ${teachers.length} teachers, ${studentTotal} students, ${subjects.length} subjects, ${classes.length} classes.`);
-        console.log(`Sign in with any example account, e.g. adrian.cruz or juan.delacruz, password ${password}.`);
+        console.log(`Log in with any example account, e.g. adrian.cruz or juan.delacruz, password ${password}.`);
     } catch (error) {
         await db.rollback().catch(() => {});
         throw error;

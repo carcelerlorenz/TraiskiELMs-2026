@@ -1,13 +1,25 @@
-import { useMemo } from "react";
-import { BookOpen, CheckCircle2, ChevronRight, Eye, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { BookOpen, CheckCircle2, ChevronDown, ChevronRight, Eye, Search } from "lucide-react";
 import TeacherPageHeader from "../../components/TeacherPageHeader";
 import { EmptyState } from "../../components/UIFeedback";
 import { useTeacherData } from "../../contexts/teacherData";
 import { gradingPeriods } from "../../utils/teacherApi";
 import useRememberedState from "../../hooks/useRememberedState";
 import { plural } from "../../utils/plural";
+import { savedUser } from "../../utils/savedUser";
 
 const allValue = "all";
+
+// open subject cards, saved per teacher
+const openSubjectsKey = () => `traiski-modules-open:${savedUser()?.user_id ?? "guest"}`;
+function readOpenSubjects() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(openSubjectsKey()) ?? "[]");
+    return Array.isArray(saved) ? saved.map(String) : [];
+  } catch {
+    return [];
+  }
+}
 
 function TeacherModules({ onOpenClass }) {
   const { teacherSubjects, getClassModules, isTermHidden } = useTeacherData();
@@ -61,6 +73,31 @@ function TeacherModules({ onOpenClass }) {
   );
   const shownCount = visibleSubjects.reduce((total, entry) => total + entry.modules.length, 0);
   const filtered = search || [subjectFilter, sectionFilter, periodFilter, statusFilter].some((value) => value !== allValue);
+
+  // While filtering, every matching subject is open unless closed by hand.
+  const [openSubjects, setOpenSubjects] = useState(readOpenSubjects);
+  useEffect(() => {
+    try {
+      localStorage.setItem(openSubjectsKey(), JSON.stringify(openSubjects));
+    } catch {
+      // storage blocked: cards just start closed next time
+    }
+  }, [openSubjects]);
+  const filterKey = JSON.stringify([search, subjectFilter, sectionFilter, periodFilter, statusFilter]);
+  const [closedWhileFiltered, setClosedWhileFiltered] = useState({ key: "", ids: [] });
+  const closedNow = closedWhileFiltered.key === filterKey ? closedWhileFiltered.ids : [];
+  const isOpen = (id) => (filtered ? !closedNow.includes(String(id)) : openSubjects.includes(String(id)));
+  const toggleSubject = (id) => {
+    const key = String(id);
+    if (filtered) {
+      setClosedWhileFiltered({
+        key: filterKey,
+        ids: closedNow.includes(key) ? closedNow.filter((item) => item !== key) : [...closedNow, key],
+      });
+    } else {
+      setOpenSubjects((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]));
+    }
+  };
 
   const clearFilters = () => {
     setQuery("");
@@ -149,26 +186,48 @@ function TeacherModules({ onOpenClass }) {
           />
         </section>
       ) : (
-        <section className={`grid grid-cols-1 gap-5 ${visibleSubjects.length > 1 ? "xl:grid-cols-2" : ""}`}>
-          {visibleSubjects.map(({ subject, sections, modules, published, total }) => (
+        <section className={`grid grid-cols-1 items-start gap-5 ${visibleSubjects.length > 1 ? "xl:grid-cols-2" : ""}`}>
+          {visibleSubjects.map(({ subject, sections, modules, published, total }) => {
+            const open = isOpen(subject.id);
+            const panelId = `subject-modules-${subject.id}`;
+            return (
             <article
               key={subject.id}
               className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm"
             >
-              <div className="relative h-36 overflow-hidden">
+              <div className="relative h-36 cursor-pointer overflow-hidden" onClick={() => toggleSubject(subject.id)}>
                 <img
                   src={subject.image}
                   alt=""
                   className="h-full w-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
-                <div className="absolute bottom-4 left-5 right-5 text-white">
+                <div className="absolute bottom-4 left-5 right-16 text-white">
                   <h2 className="text-xl font-black">{subject.name}</h2>
                   <p className="mt-1 text-xs font-semibold text-white/80">
                     {published} of {plural(total, "module")} published
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggleSubject(subject.id);
+                  }}
+                  aria-expanded={open}
+                  aria-controls={panelId}
+                  aria-label={`${open ? "Hide" : "Show"} ${subject.name} modules`}
+                  className="absolute bottom-3 right-4 grid h-9 w-9 place-items-center rounded-full bg-black/50 text-white ring-1 ring-white/30 backdrop-blur-sm transition hover:bg-black/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-school-gold"
+                >
+                  <ChevronDown className={`h-5 w-5 transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
+                </button>
               </div>
+              <div
+                id={panelId}
+                inert={!open}
+                className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
+              >
+              <div className="min-h-0 overflow-hidden">
               <div className="space-y-2 p-4">
                 {modules.map((module) => (
                   <button
@@ -220,8 +279,11 @@ function TeacherModules({ onOpenClass }) {
                   ))}
                 </div>
               </div>
+              </div>
+              </div>
             </article>
-          ))}
+            );
+          })}
         </section>
       )}
     </div>

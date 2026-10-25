@@ -15,7 +15,7 @@ const errorMessage = (error, fallback) =>
 const blank = { key: null, overview: emptyStudentOverview, error: "" };
 
 // Loads the signed-in student's subjects from the backend. `sessionKey`
-// identifies the sign-in (null when no student is signed in). Actions write
+// identifies the sign-in (null when no student is logged in). Actions write
 // through the API and then reload; they throw an Error ready to show.
 export default function useStudentStore(sessionKey) {
   const [state, setState] = useState(blank);

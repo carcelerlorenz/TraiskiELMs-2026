@@ -1,5 +1,6 @@
 import { Archive, Eye, EyeOff, FileStack } from "lucide-react";
 import { useMemo, useState } from "react";
+import { takeHandOff } from "../../utils/pageHandoff";
 import {
   AdminEmptyState,
   AdminPageHeader,
@@ -31,8 +32,10 @@ const statusCopy = {
 
 function ContentMonitoring({ store }) {
   const [query, setQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState("All types");
-  const [subjectFilter, setSubjectFilter] = useState("All subjects");
+  // set when opened from a subject in Reports
+  const [openedFor] = useState(() => takeHandOff("content-subject"));
+  const [typeFilter, setTypeFilter] = useState(openedFor ? "Assignment" : "All types");
+  const [subjectFilter, setSubjectFilter] = useState(openedFor ?? "All subjects");
   const [statusFilter, setStatusFilter] = useState("All statuses");
   const [pendingAction, setPendingAction] = useState(null);
   const [notice, setNotice] = useState("");

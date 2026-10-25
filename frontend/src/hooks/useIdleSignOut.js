@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 // Signs out after an hour with no activity, so an account left open on a
-// shared school computer does not stay signed in. A warning a minute before
+// shared school computer does not stay logged in. A warning a minute before
 // lets the user stay. Activity in any tab counts, and so does an open timed
 // quiz (see holdAwake).
 export const idleLimitMinutes = 60;

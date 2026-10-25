@@ -67,7 +67,7 @@ const helpGuides = [
     text: "Protect your account and school information.",
     steps: [
       "Never share your school password or verification code.",
-      "Sign out after using a shared computer.",
+      "Log out after using a shared computer.",
       "Report unfamiliar account activity to the school administrator.",
     ],
   },

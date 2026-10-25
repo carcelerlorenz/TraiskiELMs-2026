@@ -107,7 +107,7 @@ function closeMinute() {
         raiseAlert("Possible abuse", `${minute.rateLimited} requests blocked by rate limits in one minute; ${summary.busiest}`);
     }
     if (minute.failedLogins > t.failedLoginsPerMinute) {
-        raiseAlert("Failed logins", `${minute.failedLogins} failed sign-ins in one minute (possible password guessing)`);
+        raiseAlert("Failed logins", `${minute.failedLogins} failed logins in one minute (possible password guessing)`);
     }
 }
 

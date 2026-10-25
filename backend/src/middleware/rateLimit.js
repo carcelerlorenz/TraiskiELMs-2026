@@ -3,7 +3,7 @@ import pool from "../config/database.js";
 import { requestToken } from "../utils/session.js";
 
 // Request limits. The general limits below are kept in memory for speed (a
-// restart resets them; they only protect the server from floods). Sign-in
+// restart resets them; they only protect the server from floods). Login
 // limits, which stop password guessing, are kept in the database instead, so
 // restarting the server does not reset them.
 // A signed-in user is counted by account, since many students can share one
@@ -71,8 +71,8 @@ export function rateLimit(rules, { key = clientKey, message } = {}) {
 
 const isWrite = (req) => req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS";
 
-// Sign-in has its own limit (below). Signed-out visitors are counted by IP, and
-// a whole school may sign in at 7:30 through one IP, so sign-in must not use
+// Login has its own limit (below). Signed-out visitors are counted by IP, and
+// a whole school may log in at 7:30 through one IP, so login must not use
 // the general limits.
 const isLogin = (req) => req.originalUrl.split("?")[0] === "/api/auth/login";
 
@@ -95,7 +95,7 @@ const writeRules = rateLimit([
 ]);
 export const writeLimit = (req, res, next) => (isWrite(req) && !isLogin(req) ? writeRules(req, res, next) : next());
 
-// Sign-in: only FAILED attempts count, so any number of students can sign in
+// Login: only FAILED attempts count, so any number of students can log in
 // correctly from one school network, while guessing passwords is stopped:
 // 5 wrong passwords lock the account for 5 minutes (the group's choice: 3
 // was too strict for students), and 300 wrong tries from one IP address lock
@@ -154,7 +154,7 @@ export async function loginLimit(req, res, next) {
         }
     } catch (error) {
         // Never lock everyone out because the check failed; log it.
-        console.error("Sign-in limit check error:", error.message);
+        console.error("Login limit check error:", error.message);
     }
     // Once the account is found: locked by its own count (any name typed)?
     // Sends the answer and returns true when it is.
@@ -166,7 +166,7 @@ export async function loginLimit(req, res, next) {
                 return true;
             }
         } catch (error) {
-            console.error("Sign-in limit check error:", error.message);
+            console.error("Login limit check error:", error.message);
         }
         return false;
     };
@@ -192,7 +192,7 @@ export async function loginLimit(req, res, next) {
             );
             return Math.max(0, loginMaxTries - Number(row?.failures ?? 0));
         } catch (error) {
-            console.error("Sign-in limit save error:", error.message);
+            console.error("Login limit save error:", error.message);
             return null;
         }
     };
@@ -207,7 +207,7 @@ export async function clearLoginLock(user) {
     ]);
 }
 
-// Old sign-in limit rows are removed once a day.
+// Old login limit rows are removed once a day.
 setInterval(() => {
     pool.query("DELETE FROM login_failures WHERE reset_at < NOW() - INTERVAL 1 DAY").catch(() => {});
 }, 24 * 60 * 60 * 1000).unref();

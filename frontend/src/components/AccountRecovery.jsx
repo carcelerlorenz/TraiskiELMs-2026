@@ -17,7 +17,7 @@ const errorText = (error, fallback) => error.response?.data?.message || fallback
 // "Can't access your account?": 1. who are you, 2. verify it is you, either
 // by typing your full mobile number and then the code texted to it, or with
 // the code from your authenticator app, 3. a new password.
-// `onDone(identifier)` returns to sign in; `onCancel` too.
+// `onDone(identifier)` returns to log in; `onCancel` too.
 export default function AccountRecovery({ initialIdentifier = "", onCancel, onDone }) {
   const [step, setStep] = useState("who");
   const [identifier, setIdentifier] = useState(initialIdentifier);
@@ -82,7 +82,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
   const textCode = async (event) => {
     event.preventDefault();
-    if (!/^9\d{9}$/.test(phone)) return setError("Enter your complete mobile number: 10 digits after +63, starting with 9.");
+    if (!/^9\d{9}$/.test(phone)) return setError("Enter 10 digits starting with 9, like 917 123 4567.");
     const data = await run(() => API.post("/auth/recover/text", { challenge: recovery.challenge, phone: `+63${phone}` }).then((r) => r.data.data), "Could not send a code.");
     if (!data) return;
     setSent(data);
@@ -163,10 +163,10 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
       {step === "who" && (
         <form onSubmit={start} className="space-y-5">
-          {header("Find your account", "Enter the school email or username you use to sign in to TraiSki.")}
+          {header("Find your account", "Enter the school email or username you use to log in to TraiSki.")}
           <label htmlFor="recover-identifier" className="block text-sm font-black text-[#292524]">
             Email or Username
-            <input maxLength={100} id="recover-identifier" value={identifier} onChange={(event) => { setIdentifier(event.target.value); setError(""); }} placeholder="e.g. juan.delacruz@srtvhs.edu.ph" autoComplete="username" className={fieldClass} />
+            <input maxLength={100} id="recover-identifier" value={identifier} onChange={(event) => { setIdentifier(event.target.value.replace(/\s/g, "")); setError(""); }} placeholder="e.g. juan.delacruz@srtvhs.edu.ph" autoComplete="username" className={fieldClass} />
           </label>
           {errorBox}
           <div className="flex items-center gap-4">
@@ -204,7 +204,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
           {method === "sms" && !sent && (
             <form onSubmit={textCode} className="space-y-4">
               <p className="text-sm leading-6 text-[#57534e]">
-                To protect your account, enter your complete mobile number (<b className="whitespace-nowrap font-mono">{methods.sms}</b>). We will text a code to it.
+                Enter your mobile number (<b className="whitespace-nowrap font-mono">{methods.sms}</b>) and we&apos;ll send a code to it.
               </p>
               <label htmlFor="recover-phone" className="block text-sm font-black text-[#292524]">
                 Mobile number
@@ -212,10 +212,11 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
                   <span className="grid place-items-center border-r border-[#d6d3d1] bg-[#f5f5f4] px-3 text-base font-bold text-[#57534e]">+63</span>
                   <input maxLength={20} id="recover-phone" value={phone} onChange={(event) => { setPhone(localMobile(event.target.value)); setError(""); }} inputMode="numeric" autoComplete="off" placeholder="917 123 4567" className="min-w-0 flex-1 bg-transparent px-4 py-3.5 text-base text-[#292524] outline-none" />
                 </span>
+                <span className="mt-1.5 block text-xs font-semibold text-[#78716c]">{phone.length} of 10 digits{phone && !phone.startsWith("9") ? " · it starts with 9" : ""}</span>
               </label>
               {errorBox}
               <div className="flex items-center gap-4">
-                <button type="submit" disabled={busy} className={primaryButton}>{busy ? "Sending..." : "Text me a code"}</button>
+                <button type="submit" disabled={busy || !/^9\d{9}$/.test(phone)} className={primaryButton}>{busy ? "Sending..." : "Send code"}</button>
                 <button type="button" onClick={onCancel} className={linkButton}>Cancel</button>
               </div>
             </form>
@@ -259,7 +260,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
       {step === "password" && (
         <form onSubmit={save} className="space-y-5">
-          {header("Choose a new password", "Choose one that only you know. Other devices signed in to your account will be signed out.")}
+          {header("Choose a new password", "Choose one that only you know. Other devices logged in to your account will be logged out.")}
           <label htmlFor="recover-password" className="block text-sm font-black text-[#292524]">
             New password
             <span className="relative block">
@@ -284,9 +285,9 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
       {step === "done" && (
         <div className="space-y-5">
-          {header("Your password was changed", "Sign in with your new password.")}
+          {header("Your password was changed", "Log in with your new password.")}
           <button type="button" onClick={() => onDone(identifier.trim())} className={`${primaryButton} flex items-center gap-2`}>
-            <ArrowLeft className="h-4 w-4" /> Back to sign in
+            <ArrowLeft className="h-4 w-4" /> Back to log in
           </button>
         </div>
       )}

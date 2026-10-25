@@ -60,16 +60,16 @@ export async function authenticateToken(req, res, next) {
       return res.status(403).json({
         success: false,
         code: "SESSION_ENDED",
-        message: "Your sign-in has ended. Please sign in again.",
+        message: "Your session has ended. Please log in again.",
       });
     }
-    // A student signed in on another device since: this older sign-in ends.
+    // A student logged in on another device since: this older login ends.
     if (account.role === "student" && account.current_session_jti && account.current_session_jti !== decoded.jti) {
       return res.status(403).json({
         success: false,
         code: "SESSION_ENDED",
         reason: "OTHER_DEVICE",
-        message: "You were signed out because your account was signed in on another device.",
+        message: "You were logged out because your account was logged in on another device.",
       });
     }
   } catch (error) {

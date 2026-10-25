@@ -31,7 +31,7 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
         new_password: form.next,
         remember: localStorage.getItem("traiski-remember") === "1",
       });
-      onChanged("Your password was changed. Other devices signed in to your account were signed out.");
+      onChanged("Your password was changed. Other devices logged in to your account were logged out.");
     } catch (problem) {
       setError(problem.response?.data?.message || "Cannot connect to TraiSki right now. Please try again.");
       setSaving(false);

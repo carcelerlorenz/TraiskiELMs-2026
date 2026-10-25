@@ -8,7 +8,7 @@ dotenv.config();
 // Creates the System Owner (super admin): the one administrator who can
 // create and change administrator accounts. Signs in on the normal login
 // page as "owner" with the temporary password printed below, and must choose
-// a new password at first sign-in. Runs once; an existing owner is left alone.
+// a new password at first login. Runs once; an existing owner is left alone.
 //
 // Run with: npm run seed:owner (after npm run migrate)
 // Lost the owner's password? npm run seed:owner -- --reset prints a new
@@ -42,7 +42,7 @@ async function seedOwner() {
             console.log("New temporary password for the System Owner:");
             console.log(`  Username: ${existing.username}`);
             console.log(`  Temporary password: ${password}`);
-            console.log("Copy it now; it is shown only once. You will choose your own password at sign-in.");
+            console.log("Copy it now; it is shown only once. You will choose your own password at login.");
             return;
         }
         if (existing) {
@@ -60,10 +60,10 @@ async function seedOwner() {
              VALUES (?, 1, 1, NOW())`,
             [result.insertId]
         );
-        console.log("System Owner created. Sign in on the normal login page with:");
+        console.log("System Owner created. Log in on the normal login page with:");
         console.log("  Username: owner");
         console.log(`  Temporary password: ${password}`);
-        console.log("You will choose your own password at first sign-in. Keep these private.");
+        console.log("You will choose your own password at first login. Keep these private.");
     } finally {
         await db.end();
     }

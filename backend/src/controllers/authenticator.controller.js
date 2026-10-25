@@ -19,7 +19,7 @@ export async function getAuthenticator(req, res) {
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Get authenticator error:", error);
-        fail(res, 500, "Could not load your sign-in security.");
+        fail(res, 500, "Could not load your login security.");
     }
 }
 

@@ -226,10 +226,10 @@ export async function setRecoveredPassword(req, res) {
         );
         await forgetTrustedDevices(user.user_id);
         await pool.query("DELETE FROM password_reset_challenges WHERE user_id = ?", [user.user_id]);
-        // A locked account (too many wrong passwords) can sign in right away.
+        // A locked account (too many wrong passwords) can log in right away.
         await clearLoginLock(user);
         await logActivity(req, "Password reset with a texted code", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
-        res.json({ success: true, message: "Your password was changed. Sign in with your new password." });
+        res.json({ success: true, message: "Your password was changed. Log in with your new password." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Set recovered password error:", error);
