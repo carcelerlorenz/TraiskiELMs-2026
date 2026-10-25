@@ -1,5 +1,7 @@
 import API from "./api";
 import { formatSchoolDate } from "./dateTime";
+import { localMobile, toMobile } from "./phone";
+import { schoolDomain } from "./accountHelpers";
 
 // Admin portal <-> backend. Database rows come back in snake_case; the admin
 // pages render the camelCase shapes below, so all mapping lives here.
@@ -30,11 +32,20 @@ export function apiErrorMessage(error, fallback = "Something went wrong. Please 
   return error.response.data?.message || fallback;
 }
 
+// "Juan Dela Cruz" -> Juan / Dela Cruz: a surname may start with a particle.
+const surnameParticles = new Set(["de", "del", "dela", "della", "delos", "las", "los", "san", "santa", "sta", "sto", "santo", "di", "da", "van", "von"]);
 export function splitName(name) {
-  const parts = name.trim().split(/\s+/);
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  let start = parts.length - 1;
+  for (let index = 1; index < parts.length - 1; index += 1) {
+    if (surnameParticles.has(parts[index].toLowerCase().replace(".", ""))) {
+      start = index;
+      break;
+    }
+  }
   return {
-    first_name: parts.slice(0, -1).join(" "),
-    last_name: parts[parts.length - 1] ?? "",
+    first_name: parts.slice(0, start).join(" "),
+    last_name: parts.slice(start).join(" "),
   };
 }
 
@@ -66,9 +77,12 @@ export function toUser(row) {
   return {
     ...placement(row, role),
     advisory: role === "Teacher" ? row.class_name ?? "" : "",
+    lrn: role === "Student" ? row.lrn ?? "" : "",
     id: userKey(row.user_id),
     dbId: row.user_id,
     name: `${row.first_name} ${row.last_name}`.trim(),
+    firstName: row.first_name ?? "",
+    lastName: row.last_name ?? "",
     email: row.email ?? "",
     username: row.username ?? "",
     role,
@@ -78,23 +92,32 @@ export function toUser(row) {
     guardianName: row.guardian_name ?? "",
     guardianContact: row.guardian_contact ?? "",
     mustChangePassword: Boolean(row.must_change_password),
+    lockedUntil: row.locked_until ?? null,
+    isOwner: Boolean(row.is_owner),
+    authenticatorLinked: Boolean(row.totp_enabled_at),
     passwordUpdatedAt: formatTimestamp(row.password_updated_at),
     lastActive: row.last_login_at ? formatTimestamp(row.last_login_at) : "Not signed in yet",
   };
 }
 
 function userPayload(user) {
+  // The account form edits first and last name and the part of the school
+  // email before the @; older callers pass the full name and email.
+  const names = user.firstName !== undefined
+    ? { first_name: user.firstName.trim(), last_name: user.lastName.trim() }
+    : splitName(user.name);
   return {
-    ...splitName(user.name),
-    email: user.email.trim(),
+    ...names,
+    email: user.emailName !== undefined ? `${user.emailName.trim()}@${schoolDomain}` : user.email.trim(),
     username: user.username.trim(),
     role: user.role.toLowerCase(),
     status: user.status.toLowerCase(),
     class_name: user.role === "Teacher" ? user.advisory?.trim() ?? "" : "",
-    contact_number: user.contactNumber,
+    lrn: user.role === "Student" ? (user.lrn ?? "").replace(/\s+/g, "") : "",
+    contact_number: toMobile(localMobile(user.contactNumber)),
     address: user.address,
     guardian_name: user.guardianName,
-    guardian_contact: user.guardianContact,
+    guardian_contact: toMobile(localMobile(user.guardianContact)),
   };
 }
 
@@ -236,21 +259,6 @@ export function toLog(row) {
 const rows = (response) => response.data?.data ?? [];
 
 // Loaders, one per admin resource.
-export function toPhotoRequest(row) {
-  const name = `${row.first_name} ${row.last_name}`.trim();
-  return {
-    id: row.user_id,
-    userId: row.user_id,
-    name,
-    initials: name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase(),
-    username: row.username,
-    role: row.role === "teacher" ? "Teacher" : "Student",
-    currentAvatar: row.avatar ?? "",
-    pendingAvatar: row.pending_avatar,
-    submittedAt: row.pending_avatar_at,
-  };
-}
-
 export const adminLoaders = {
   users: () => API.get("/users").then((r) => rows(r).filter((row) => row.role !== "admin").map(toUser)),
   subjects: () => API.get("/subjects").then((r) => rows(r).map(toSubject)),
@@ -261,21 +269,27 @@ export const adminLoaders = {
   peerPosts: () => API.get("/admin/discussions").then((r) => rows(r).map(toPeerPost)),
   blockedWords: () => API.get("/admin/blocked-words").then((r) => rows(r).map(toBlockedWord)),
   logs: () => API.get("/admin/logs").then((r) => rows(r).map(toLog)),
-  photoRequests: () => API.get("/admin/photo-requests").then((r) => rows(r).map(toPhotoRequest)),
 };
 
 // Writes. Each returns the axios promise; the store reloads what changed.
 export const adminRequests = {
-  reviewPhoto: (request, decision, reason) =>
-    API.post(`/admin/photo-requests/${request.userId}`, {
-      decision,
-      reason,
-      submitted_at: request.submittedAt,
-    }),
-  createUser: (user) => API.post("/users", { ...userPayload(user), password: user.password }),
+  // One account with its ID photo (the list leaves photos out to stay small).
+  getUser: (userId) => API.get(`/users/${userId}`).then((response) => response.data.data),
+  setUserPhoto: (userId, photo) => API.put(`/users/${userId}/photo`, { photo }),
+  // New accounts start with a temporary password the person changes at first sign-in.
+  createUser: (user) => API.post("/users", { ...userPayload(user), password: user.password, must_change_password: true }),
   updateUser: (user) => API.put(`/users/${user.dbId}`, userPayload(user)),
   setUserStatus: (user, status) =>
     API.put(`/users/${user.dbId}`, { ...userPayload({ ...user, status }), profile: false }),
+  // preview: check every row without saving anything.
+  importUsers: (rows, preview) => API.post("/users/import", { rows, preview }),
+  enrollSection: (section, studentIds) =>
+    API.post("/classes/sections/enroll", { section, student_ids: studentIds.map(userIdFromKey) }),
+  removeFromSection: (section, studentIds) =>
+    API.post("/classes/sections/remove", { section, student_ids: studentIds.map(userIdFromKey) }),
+  unlockUser: (user) => API.post(`/users/${user.dbId}/unlock`),
+  deleteUser: (user) => API.delete(`/users/${user.dbId}`),
+  removeAuthenticator: (user) => API.post(`/users/${user.dbId}/authenticator/remove`),
   resetPassword: (user, password, forceChange) =>
     API.post(`/users/${user.dbId}/reset-password`, {
       new_password: password,
@@ -294,6 +308,8 @@ export const adminRequests = {
       ? API.put(`/subjects/${subject.id}`, payload)
       : API.post("/subjects", payload);
   },
+
+  createSection: (name, classes) => API.post("/classes/sections", { name, classes }),
 
   saveClass: (classRecord) => {
     const payload = {

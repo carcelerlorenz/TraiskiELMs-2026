@@ -13,8 +13,8 @@ dotenv.config();
 // Run with: npm run seed:demo (after npm run migrate)
 
 // Same password rule as seedExamples.js: SEED_EXAMPLE_PASSWORD in .env, with
-// the easy default "12345" only allowed outside production.
-const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "12345");
+// the default "Srtvhs@2026" (it meets the password rule) only allowed outside production.
+const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "Srtvhs@2026");
 if (!password) {
     console.error("Set SEED_EXAMPLE_PASSWORD in .env before adding demo accounts in production.");
     process.exit(1);

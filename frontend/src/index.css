@@ -13,6 +13,11 @@
   --font-sans: "Source Sans 3", "Segoe UI", Arial, sans-serif;
   --font-weight-extrabold: 700;
   --font-weight-black: 700;
+  /* Readability: the smallest common text is 13px (Tailwind's is 12px), and
+     light grey text is dark enough to read on white. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: calc(1.125 / 0.8125);
+  --color-stone-400: #857c76;
 }
 
 @layer base {
@@ -121,6 +126,10 @@
     background-color: #48242a !important;
   }
 
+  .dark .bg-red-100 {
+    background-color: #5c2a32 !important;
+  }
+
   .dark .bg-amber-50,
   .dark .bg-amber-100 {
     background-color: #45351d !important;
@@ -142,8 +151,20 @@
     color: #f3c97a !important;
   }
 
+  /* The chat's light gradient, dark in dark mode. */
+  .dark .portal-chat-surface {
+    background-image: linear-gradient(to bottom right, #2a2321, #211c1b, #2c2023) !important;
+  }
+
   .dark .bg-violet-50 {
-    background-color: #251d35 !important;
+    background-color: #2b2340 !important;
+  }
+
+  /* Soft lavender: the light theme's purple is too dark to read here. */
+  .dark .text-violet-600,
+  .dark .text-violet-700,
+  .dark .text-violet-800 {
+    color: #cbbcf6 !important;
   }
 
   .dark .from-red-50 {
@@ -225,6 +246,12 @@
     color: #fff7e6 !important;
   }
 
+  /* A table row's highlight (every cell, the sticky ones included). */
+  .dark .group:hover .group-hover\:bg-amber-50,
+  .dark .group:hover .group-hover\:bg-amber-100 {
+    background-color: #4a3821 !important;
+  }
+
   .dark .hover\:bg-red-50:hover {
     background-color: #542931 !important;
     color: #ffd9de !important;
@@ -248,6 +275,78 @@
 
   .dark .disabled\:hover\:bg-transparent:disabled:hover {
     background-color: transparent !important;
+  }
+
+  /* Success / error banners, report boxes and highlighted links: soft
+     borders and rings that stay dark-mode colours. */
+  .dark .border-emerald-200 {
+    border-color: #2f6b52 !important;
+  }
+
+  .dark .border-red-200 {
+    border-color: #7a3440 !important;
+  }
+
+  .dark .ring-red-200 {
+    --tw-ring-color: #7a3440 !important;
+  }
+
+  /* "Scheduled" / "In progress" badges and small green badges. */
+  .dark .bg-sky-50 {
+    background-color: #1d3346 !important;
+  }
+
+  .dark .text-sky-700 {
+    color: #9fd3f5 !important;
+  }
+
+  .dark .bg-emerald-100 {
+    background-color: #1a3a2e !important;
+  }
+
+  .dark .text-amber-900 {
+    color: #f3c97a !important;
+  }
+
+  /* The ring around online / unread dots matches the dark card. */
+  .dark .border-white {
+    border-color: #292321 !important;
+  }
+
+  .dark .ring-white {
+    --tw-ring-color: #292321 !important;
+  }
+
+  /* Hover colours that were still light. */
+  .dark .hover\:bg-stone-200:hover {
+    background-color: #514542 !important;
+    color: #fffaf5 !important;
+  }
+
+  .dark .hover\:bg-amber-50\/50:hover {
+    background-color: #4a3821 !important;
+  }
+
+  .dark .hover\:bg-emerald-50:hover,
+  .dark .hover\:bg-emerald-100:hover {
+    background-color: #1d4636 !important;
+  }
+
+  .dark .hover\:bg-red-100:hover {
+    background-color: #5c2a32 !important;
+  }
+
+  .dark .hover\:text-emerald-700:hover {
+    color: #7fd8b0 !important;
+  }
+
+  /* Sign-in screens (login, recovery, first password) always stay light. */
+  .dark .login-screen .bg-white {
+    background-color: #ffffff !important;
+  }
+
+  .dark .login-screen .bg-\[\#f5f0e9\] {
+    background: #f5f0e9 !important;
   }
 
   .dark .login-screen .text-school-red {
@@ -344,18 +443,19 @@
 /* At roughly 110% zoom and above, keep the sidebar navigation inside its own
    available space. The scrollbar stays hidden while wheel/touch scrolling
    remains available. */
+/* Teacher and admin menus can be taller than the screen: a thin scrollbar
+   shows there is more below. */
+.portal-sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(134 31 45 / 0.35) transparent;
+}
+
 @media (max-width: 1800px) {
   .portal-sidebar-nav {
     overflow-x: hidden !important;
     overflow-y: auto !important;
     overscroll-behavior: contain;
     scroll-padding-block: 0.5rem;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .portal-sidebar-nav::-webkit-scrollbar {
-    display: none;
   }
 }
 
@@ -886,6 +986,11 @@
   width: 30px;
 }
 
+.attendance-sheet .attendance-lrn {
+  width: 100px;
+  white-space: nowrap;
+}
+
 .attendance-sheet .attendance-name {
   width: 32%;
   overflow: hidden;
@@ -941,4 +1046,48 @@
   font-weight: 700;
   text-align: center;
   text-transform: uppercase;
+}
+
+/* Dashboard slides: the leaving slide blurs and drifts out, the next one
+   sharpens into place (a motion-blur slide). All slides share one grid cell,
+   so the banner keeps the height of the tallest one. */
+.dashboard-slide {
+  transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1), filter 0.7s ease;
+  will-change: transform, filter, opacity;
+}
+.dashboard-slide[data-state="active"] {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+.dashboard-slide[data-state="before"],
+.dashboard-slide[data-state="after"] {
+  opacity: 0;
+  filter: blur(14px);
+  pointer-events: none;
+}
+.dashboard-slide[data-state="before"] {
+  transform: translateX(-10%) scale(0.98);
+}
+.dashboard-slide[data-state="after"] {
+  transform: translateX(10%) scale(0.98);
+}
+.dashboard-slide-progress {
+  animation-name: dashboard-slide-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes dashboard-slide-progress {
+  from { width: 0; }
+  to { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-slide {
+    transition: opacity 0.3s ease;
+  }
+  .dashboard-slide[data-state="before"],
+  .dashboard-slide[data-state="after"] {
+    transform: none;
+    filter: none;
+  }
 }

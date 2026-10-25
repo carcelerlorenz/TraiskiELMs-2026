@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, MessageSquareText, Smartphone } from "lucide-react";
 import API from "../utils/api";
+import { localMobile } from "../utils/phone";
 
 const fieldClass =
   "mt-2 w-full rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3.5 text-base text-[#292524] outline-none focus:border-school-red focus:ring-2 focus:ring-school-red/10";
@@ -14,6 +15,8 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   const [step, setStep] = useState(initialStep);
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
+  // Saves texts: no code on this device for the next 30 days. Untick on a shared computer.
+  const [rememberDevice, setRememberDevice] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -60,11 +63,11 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
 
   const sendToPhone = async (event) => {
     event.preventDefault();
-    if (!phone.trim()) {
-      setError("Enter your mobile number.");
+    if (!/^9\d{9}$/.test(phone)) {
+      setError("Enter your mobile number: 10 digits after +63, starting with 9.");
       return;
     }
-    const answer = await call("/auth/login/phone", { phone });
+    const answer = await call("/auth/login/phone", { phone: `+63${phone}` });
     if (answer) newCodeSent(answer);
   };
 
@@ -74,7 +77,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
       setError("Enter the 6-digit code.");
       return;
     }
-    const answer = await call("/auth/login/verify", { code });
+    const answer = await call("/auth/login/verify", { code, remember_device: Boolean(step.trust_days) && rememberDevice });
     if (answer?.data?.user) await onSignedIn(answer.data.user);
   };
 
@@ -98,22 +101,24 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
             <div>
               <p className="text-lg font-black text-[#292524]">Add your mobile number</p>
               <p className="mt-1 text-sm text-[#57534e]">
-                For your account&apos;s safety, TraiSki texts a sign-in code to your phone each time you sign in.
+                For your account&apos;s safety, TraiSki texts a sign-in code to your phone when you sign in on a new device.
               </p>
             </div>
           </div>
           <label htmlFor="sign-in-phone" className="block text-sm font-black text-[#292524]">
             Mobile number
-            <input
-              id="sign-in-phone"
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              placeholder="09XX XXX XXXX"
-              className={fieldClass}
-            />
+            <span className="mt-2 flex overflow-hidden rounded-xl border border-[#d6d3d1] bg-[#ffffff] focus-within:border-school-red focus-within:ring-2 focus-within:ring-school-red/10">
+              <span className="grid place-items-center border-r border-[#d6d3d1] bg-[#f5f5f4] px-3 text-base font-bold text-[#57534e]">+63</span>
+              <input maxLength={20}
+                id="sign-in-phone"
+                inputMode="numeric"
+                autoComplete="off"
+                value={phone}
+                onChange={(event) => setPhone(localMobile(event.target.value))}
+                placeholder="917 123 4567"
+                className="min-w-0 flex-1 bg-transparent px-4 py-3.5 text-base text-[#292524] outline-none"
+              />
+            </span>
           </label>
           {error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
           <button type="submit" disabled={busy} className={primaryButton}>
@@ -153,6 +158,15 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
               className={`${fieldClass} text-center font-mono text-2xl tracking-[0.5em]`}
             />
           </label>
+          {step.trust_days > 0 && (
+            <label className="flex items-start gap-3 text-sm text-[#44403c]">
+              <input type="checkbox" checked={rememberDevice} onChange={(event) => setRememberDevice(event.target.checked)} className="mt-0.5 h-4 w-4 accent-school-red" />
+              <span>
+                <b className="text-[#292524]">Remember this device for {step.trust_days} days</b>
+                <span className="block text-xs text-[#78716c]">No code needed here until then. Untick on a shared or school computer.</span>
+              </span>
+            </label>
+          )}
           {info && !error && <p className="text-sm font-semibold text-[#166534]">{info}</p>}
           {error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
           <button type="submit" disabled={busy} className={primaryButton}>

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import API from "../utils/api";
 import { AdminModal, adminFieldClass, adminPrimaryButton, adminSecondaryButton } from "./admin/AdminUI";
+import PasswordChecklist from "./PasswordChecklist";
+import { meetsPasswordRules, passwordRuleMessage } from "../utils/passwordRules";
 
 // "Change password" from the profile menu, for every role. The current
 // password is required; changing it signs out the account's other devices
@@ -11,11 +13,14 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
   const [show, setShow] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const set = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
+  const set = (key) => (event) => {
+    setForm((current) => ({ ...current, [key]: event.target.value }));
+    setError("");
+  };
 
   const save = async () => {
     if (!form.current) return setError("Enter your current password.");
-    if (form.next.length < 8) return setError("The new password must be at least 8 characters.");
+    if (!meetsPasswordRules(form.next)) return setError(`The new password is too weak. ${passwordRuleMessage}`);
     if (form.next === form.current) return setError("Choose a new password that is different from the current one.");
     if (form.next !== form.confirm) return setError("The new passwords do not match.");
     setSaving(true);
@@ -36,7 +41,7 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
   const field = (id, label, key, autoComplete) => (
     <label htmlFor={id} className="block text-sm font-semibold text-stone-700">
       {label}
-      <input
+      <input maxLength={128}
         id={id}
         type={show ? "text" : "password"}
         autoComplete={autoComplete}
@@ -67,9 +72,10 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
       <div className="space-y-4">
         {field("password-current", "Current password", "current", "current-password")}
         {field("password-new", "New password", "next", "new-password")}
+        <PasswordChecklist value={form.next} />
         {field("password-confirm", "Confirm new password", "confirm", "new-password")}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-stone-500">At least 8 characters. Don&apos;t reuse a password from another site.</p>
+          <p className="text-xs text-stone-500">Don&apos;t reuse a password from another site.</p>
           <button type="button" onClick={() => setShow((current) => !current)} className="flex items-center gap-1.5 text-xs font-semibold text-school-red hover:underline">
             {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             {show ? "Hide passwords" : "Show passwords"}

@@ -12,6 +12,8 @@ import supportRoutes from './routes/support.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import teacherRoutes from './routes/teacher.routes.js';
 import studentRoutes from './routes/student.routes.js';
+import slideRoutes from './routes/slide.routes.js';
+import calendarNoteRoutes from './routes/calendarNote.routes.js';
 import {
     announcementLimit,
     apiLimit,
@@ -21,6 +23,7 @@ import {
     newConversationLimit,
     peerPostLimit,
     supportLimit,
+    recoveryLimit,
     uploadLimit,
     writeLimit
 } from "./middleware/rateLimit.js";
@@ -78,14 +81,19 @@ const uploadBody = express.json({ limit: "15mb" });
 const profileBody = express.json({ limit: "5mb" });
 const jsonBody = express.json({ limit: "1mb" });
 app.use((req, res, next) => {
-    const parser = uploadPath.test(req.path) ? uploadBody : req.path === "/api/auth/me" ? profileBody : jsonBody;
+    // Pictures: your own photo (/auth/me), an ID photo the admin sets
+    // (/users/:id/photo), or a dashboard slide's picture (/slides).
+    const photoPath = req.path === "/api/auth/me" || /^\/api\/users\/\d+\/photo$/.test(req.path) || /^\/api\/slides(?:\/\d+)?$/.test(req.path);
+    const parser = uploadPath.test(req.path) ? uploadBody : photoPath ? profileBody : jsonBody;
     parser(req, res, next);
 });
 app.use(limitTextFields);
 
 // Per-action limits (they need the parsed body or apply to one route only).
 app.post("/api/auth/login", loginLimit);
-app.post("/api/auth/forgot-password", supportLimit);
+app.post("/api/auth/recover/start", recoveryLimit);
+app.post("/api/auth/recover/text", recoveryLimit);
+app.post("/api/auth/recover/verify", recoveryLimit);
 app.post("/api/messages/conversations/:id/messages", messageLimit);
 app.post("/api/messages/conversations/direct", newConversationLimit);
 app.post("/api/messages/conversations/group", newConversationLimit);
@@ -114,6 +122,8 @@ app.use('/api/support-concerns', supportRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/teacher', teacherRoutes);
 app.use('/api/student', studentRoutes);
+app.use('/api/slides', slideRoutes);
+app.use('/api/calendar-notes', calendarNoteRoutes);
 
 // Unknown API paths answer in JSON like every other endpoint.
 app.use("/api", (req, res) => {

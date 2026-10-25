@@ -4,11 +4,15 @@ import { EmptyState } from "../UIFeedback";
 
 const badgeStyles = {
   Active: "bg-emerald-50 text-emerald-700",
+  Showing: "bg-emerald-50 text-emerald-700",
+  Scheduled: "bg-sky-50 text-sky-700",
+  Ended: "bg-stone-100 text-stone-600",
   Visible: "bg-emerald-50 text-emerald-700",
   Published: "bg-emerald-50 text-emerald-700",
   Resolved: "bg-emerald-50 text-emerald-700",
   Inactive: "bg-stone-100 text-stone-600",
   Hidden: "bg-amber-100 text-amber-800",
+  Locked: "bg-amber-100 text-amber-800",
   "In Progress": "bg-amber-100 text-amber-800",
   Open: "bg-red-50 text-school-red",
   Reported: "bg-red-50 text-school-red",
@@ -82,7 +86,7 @@ export function AdminToolbar({
     <div className="grid grid-cols-1 gap-3 border-b border-stone-100 p-4 lg:grid-cols-[minmax(260px,1fr)_auto]">
       <label className="flex min-w-0 items-center gap-3 rounded-xl bg-stone-100 px-4 py-3">
         <Search className="h-4 w-4 shrink-0 text-stone-400" />
-        <input
+        <input maxLength={100}
           aria-label={placeholder}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}

@@ -59,3 +59,11 @@ export function setSessionCookie(res, token, remember) {
 export function clearSessionCookie(res) {
     res.clearCookie(sessionCookieName, cookieOptions());
 }
+
+// "Trust this device" (see SIGN_IN_TRUST_DAYS): a separate cookie that only
+// skips the sign-in code; it never signs anyone in without the password.
+export const deviceCookieName = "traiski_device";
+
+export function setDeviceCookie(res, secret, days) {
+    res.cookie(deviceCookieName, secret, { ...cookieOptions(), maxAge: days * dayMs });
+}

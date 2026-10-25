@@ -5,16 +5,16 @@ import {
     getBlockedWords,
     getContent,
     getDiscussionsForModeration,
-    getPhotoRequests,
     moderateDiscussion,
     moderateReply,
     removeBlockedWord,
-    reviewPhotoRequest,
     updateContentStatus
 } from "../controllers/admin.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
 import { usageSnapshot } from "../utils/usageMonitor.js";
+import { requireOwner } from "../middleware/owner.middleware.js";
+import { getSystemSettings } from "../controllers/system.controller.js";
 
 const router = express.Router();
 
@@ -22,6 +22,8 @@ router.use(authenticateToken, requireRole("admin"));
 
 // Last hour of API traffic and the alert thresholds (see utils/usageMonitor.js).
 router.get("/usage", (req, res) => res.json({ success: true, data: usageSnapshot() }));
+// System Owner only: SMS and billing, security settings.
+router.get("/system", requireOwner, getSystemSettings);
 
 router.get("/content", getContent);
 router.patch("/content/:source/:id/status", updateContentStatus);
@@ -32,7 +34,5 @@ router.get("/blocked-words", getBlockedWords);
 router.post("/blocked-words", addBlockedWord);
 router.delete("/blocked-words/:id", removeBlockedWord);
 router.get("/logs", getActivityLogs);
-router.get("/photo-requests", getPhotoRequests);
-router.post("/photo-requests/:userId", reviewPhotoRequest);
 
 export default router;

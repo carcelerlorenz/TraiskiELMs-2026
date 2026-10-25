@@ -62,6 +62,12 @@ export default function useAdminStore() {
     const find = (name, id) => stateRef.current[name].find((item) => item.id === id);
 
     return {
+      deleteUser: (userId) =>
+        run(() => adminRequests.deleteUser(find("users", userId)), ["users"], "Could not delete the account."),
+      unlockUser: (userId) =>
+        run(() => adminRequests.unlockUser(find("users", userId)), ["users"], "Could not unlock the account."),
+      removeAuthenticator: (userId) =>
+        run(() => adminRequests.removeAuthenticator(find("users", userId)), ["users"], "Could not remove the authenticator app."),
       saveUser: (user) =>
         run(
           () => (user.dbId ? adminRequests.updateUser(user) : adminRequests.createUser(user)),
@@ -82,9 +88,30 @@ export default function useAdminStore() {
           ["users"],
           "Could not reset the password.",
         ),
+      // Checks an imported list without saving: each row comes back ready,
+      // skipped or with a problem.
+      previewImport: (rows) =>
+        adminRequests.importUsers(rows, true).then(
+          (response) => response.data.data,
+          (error) => { throw new Error(apiErrorMessage(error, "Could not check the file."), { cause: error }); },
+        ),
+      // Creates the ready rows; the result includes each new temporary password.
+      importAccounts: async (rows) => {
+        let result = [];
+        await run(async () => {
+          result = (await adminRequests.importUsers(rows, false)).data.data;
+        }, ["users", "classes"], "Could not import the accounts. Nothing was saved.");
+        return result;
+      },
+      enrollSection: (section, studentIds) =>
+        run(() => adminRequests.enrollSection(section, studentIds), ["classes", "users", "content"], "Could not enroll the students."),
+      removeFromSection: (section, studentIds) =>
+        run(() => adminRequests.removeFromSection(section, studentIds), ["classes", "users", "content"], "Could not remove the students."),
       // Accounts show their classes and subjects, so these refresh "users" too.
       saveSubject: (subject) =>
         run(() => adminRequests.saveSubject(subject), ["subjects", "users"], "Could not save the subject."),
+      createSection: (name, classes) =>
+        run(() => adminRequests.createSection(name, classes), ["classes", "content", "users"], "Could not create the section."),
       saveClass: (classRecord) =>
         run(() => adminRequests.saveClass(classRecord), ["classes", "content", "users"], "Could not save the class."),
       setContentStatus: (contentId, status) =>
@@ -109,13 +136,6 @@ export default function useAdminStore() {
         run(() => adminRequests.moderatePost(postId, status), ["peerPosts"], "Could not update the discussion."),
       moderateComment: (postId, commentId, status) =>
         run(() => adminRequests.moderateComment(commentId, status), ["peerPosts"], "Could not update the comment."),
-      // A newer photo sent meanwhile (409) reloads the list so the admin sees it.
-      reviewPhoto: (request, decision, reason) =>
-        run(() => adminRequests.reviewPhoto(request, decision, reason), ["photoRequests"], "Could not save the decision.")
-          .catch((error) => {
-            if (error.cause?.response?.status === 409 || error.cause?.response?.status === 404) reload(["photoRequests"]);
-            throw error;
-          }),
       addBlockedWord: (word, language) =>
         run(() => adminRequests.addBlockedWord(word, language), ["blockedWords"], "Could not block the word."),
       removeBlockedWord: (wordId) =>

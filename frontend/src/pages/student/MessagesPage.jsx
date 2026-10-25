@@ -8,7 +8,6 @@ import {
   Circle,
   Info,
   MoreVertical,
-  Paperclip,
   Plus,
   Search,
   Send,
@@ -23,6 +22,8 @@ import useVisibleInterval from "../../hooks/useVisibleInterval";
 import { formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
 import { apiErrorMessage, messageRequests } from "../../utils/sharedApi";
+import UserAvatar from "../../components/UserAvatar";
+import { currentView, recordView, viewBack } from "../../utils/portalHistory";
 
 const refreshMs = 10_000;
 const contactsMaxAgeMs = 5 * 60_000;
@@ -31,10 +32,10 @@ const presenceClasses = {
   online: "bg-emerald-500",
   away: "bg-amber-400",
   offline: "bg-stone-300",
+  // A teacher's online status is not shown to students.
+  hidden: "hidden",
 };
 
-const initialsOf = (name = "") =>
-  name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "?";
 
 function presenceFor(lastSeenAt) {
   if (!lastSeenAt) return "offline";
@@ -68,8 +69,8 @@ function toConversation(row, contactsById) {
     role: isGroup
       ? `${row.member_count} members`
       : contactsById.get(row.other_user_id)?.detail ?? (row.other_role === "teacher" ? "Teacher" : "Student"),
-    initials: isGroup ? initialsOf(name) : initialsOf(name),
-    status: isGroup ? "offline" : presenceFor(row.other_last_seen_at),
+    userId: isGroup ? null : row.other_user_id,
+    status: isGroup ? "offline" : row.presence_hidden ? "hidden" : presenceFor(row.other_last_seen_at),
     unread: Number(row.unread),
     preview,
     time: shortTime(lastAt),
@@ -90,7 +91,10 @@ function MessagesPage({ role = "student", onActivity }) {
   const [contacts, setContacts] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState(null);
+  // The open conversation is also kept in the browser's history, so on a
+  // phone Back returns from the chat to the list (and a refresh keeps it open).
+  const initialConversationId = currentView("Messages")?.conversationId ?? null;
+  const [selectedId, setSelectedId] = useState(initialConversationId);
   const [messages, setMessages] = useState({});
   const [deletingMessage, setDeletingMessage] = useState(null);
   const [draft, setDraft] = useState("");
@@ -102,7 +106,7 @@ function MessagesPage({ role = "student", onActivity }) {
   const [selectedMembers, setSelectedMembers] = useState([]);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [contactSearch, setContactSearch] = useState("");
-  const [mobileView, setMobileView] = useState("list");
+  const [mobileView, setMobileView] = useState(initialConversationId ? "chat" : "list");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorNotice, setErrorNotice] = useState("");
@@ -118,6 +122,30 @@ function MessagesPage({ role = "student", onActivity }) {
   useEffect(() => {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
+
+  // Back and Forward between the list and a conversation.
+  useEffect(() => {
+    const sync = () => {
+      const view = currentView("Messages");
+      if (!view) return;
+      if (view.conversationId) {
+        setSelectedId(view.conversationId);
+        setMobileView("chat");
+      } else {
+        setMobileView("list");
+      }
+      setChatMenuOpen(false);
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  // On a phone, opening a conversation is a step (the next one replaces it,
+  // so Back returns to the list). On wider screens the list stays beside the
+  // chat, so only the address changes.
+  const recordConversation = (id) => {
+    const wide = window.matchMedia?.("(min-width: 768px)").matches;
+    recordView({ conversationId: id }, wide || currentView("Messages")?.conversationId ? "replace" : "child");
+  };
 
   const showError = useCallback((error) => {
     setNotice("");
@@ -250,6 +278,7 @@ function MessagesPage({ role = "student", onActivity }) {
   };
 
   const openConversation = (id) => {
+    recordConversation(id);
     setSelectedId(id);
     setChatMenuOpen(false);
     setMobileView("chat");
@@ -282,6 +311,7 @@ function MessagesPage({ role = "student", onActivity }) {
       });
       setSelectedId(remaining[0]?.id ?? null);
       setMobileView("list");
+      recordView({ conversationId: null }, "replace");
       setNotice(`${deletedName} was removed from your conversations.`);
       onActivity?.();
     } catch (error) {
@@ -351,6 +381,7 @@ function MessagesPage({ role = "student", onActivity }) {
       setNewChatOpen(false);
       setContactSearch("");
       await refresh();
+      recordConversation(conversationId);
       setSelectedId(conversationId);
       setMobileView("chat");
       loadMessages(conversationId, false);
@@ -376,6 +407,7 @@ function MessagesPage({ role = "student", onActivity }) {
       setSelectedMembers([]);
       setGroupModalOpen(false);
       await refresh();
+      recordConversation(conversationId);
       setSelectedId(conversationId);
       loadMessages(conversationId, true);
       setNotice(`${name} was created.`);
@@ -461,12 +493,12 @@ function MessagesPage({ role = "student", onActivity }) {
             </div>
             <label className="mx-5 mt-4 flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 text-stone-500">
               <Search className="h-4 w-4" />
-              <input value={contactSearch} onChange={(event) => setContactSearch(event.target.value)} placeholder="Search your teachers and classmates" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
+              <input maxLength={100} value={contactSearch} onChange={(event) => setContactSearch(event.target.value)} placeholder="Search your teachers and classmates" className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
             </label>
             <div className="mt-3 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
               {visibleContacts.map((contact) => (
                 <button key={contact.user_id} type="button" onClick={() => startChat(contact)} className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-amber-50">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">{initialsOf(contact.name)}</span>
+                  <UserAvatar userId={contact.user_id} name={contact.name} className="h-10 w-10 bg-school-red text-xs font-black text-white" />
                   <span className="min-w-0">
                     <b className="block truncate text-sm text-stone-900">{contact.name}</b>
                     <span className="block truncate text-xs text-stone-500">{contact.detail}</span>
@@ -517,7 +549,7 @@ function MessagesPage({ role = "student", onActivity }) {
                 <span className="text-sm font-bold text-stone-700">
                   Group name
                 </span>
-                <input
+                <input maxLength={60}
                   value={groupName}
                   onChange={(event) => setGroupName(event.target.value)}
                   placeholder="e.g. Oral Communication — STEM 11-A"
@@ -540,7 +572,7 @@ function MessagesPage({ role = "student", onActivity }) {
                         onChange={() => toggleMember(member.id)}
                         className="h-4 w-4 accent-school-red"
                       />
-                      <span className="grid h-9 w-9 place-items-center rounded-full bg-school-red text-[10px] font-black text-white">
+                      <span className="grid h-9 w-9 place-items-center rounded-full bg-school-red text-xs font-black text-white">
                         {member.name
                           .split(" ")
                           .map((word) => word[0])
@@ -588,7 +620,7 @@ function MessagesPage({ role = "student", onActivity }) {
           <div className="border-b border-stone-100 p-4">
             <label className="flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 text-stone-500">
               <Search className="h-4 w-4" />
-              <input
+              <input maxLength={100}
                 aria-label="Search conversations"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -609,12 +641,11 @@ function MessagesPage({ role = "student", onActivity }) {
                 className={`flex w-full gap-3 px-4 py-3.5 text-left transition ${selectedId === conversation.id ? "bg-red-50" : "hover:bg-amber-50/60"}`}
                 title="Right-click for conversation options"
               >
-                <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-                  {conversation.initials}
+                <UserAvatar userId={conversation.userId} name={conversation.name} className="h-11 w-11 bg-school-red text-xs font-black text-white">
                   <span
                     className={`absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full border-2 border-white ${presenceClasses[conversation.status]}`}
                   />
-                </span>
+                </UserAvatar>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2">
                     <span className="flex min-w-0 items-center gap-1">
@@ -628,7 +659,7 @@ function MessagesPage({ role = "student", onActivity }) {
                         <VolumeX className="h-3.5 w-3.5 shrink-0 text-stone-400" />
                       )}
                     </span>
-                    <span className="shrink-0 text-[10px] text-stone-400">
+                    <span className="shrink-0 text-xs text-stone-400">
                       {conversation.createdAt
                         ? formatRelativeTime(
                             conversation.createdAt,
@@ -644,7 +675,7 @@ function MessagesPage({ role = "student", onActivity }) {
                         : conversation.preview}
                     </span>
                     {conversation.unread > 0 && (
-                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-school-red px-1 text-[10px] font-black text-white">
+                      <span className="grid h-5 min-w-5 place-items-center rounded-full bg-school-red px-1 text-xs font-black text-white">
                         {conversation.unread}
                       </span>
                     )}
@@ -661,28 +692,28 @@ function MessagesPage({ role = "student", onActivity }) {
           <div className="flex items-center gap-2 border-b border-stone-100 px-3 py-3.5 sm:gap-3 sm:px-5">
             <button
               type="button"
-              onClick={() => {
+              onClick={() => viewBack(() => {
                 setMobileView("list");
                 setChatMenuOpen(false);
-              }}
+                recordView({ conversationId: null }, "replace");
+              })}
               aria-label="Back to conversations"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-stone-500 hover:bg-stone-100 md:hidden"
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
-            <span className="relative grid h-10 w-10 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-              {selectedConversation.initials}
+            <UserAvatar userId={selectedConversation.userId} name={selectedConversation.name} className="h-10 w-10 bg-school-red text-xs font-black text-white">
               <span
                 className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ${presenceClasses[selectedConversation.status]}`}
               />
-            </span>
+            </UserAvatar>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <h2 className="truncate font-black text-stone-900">
                   {selectedConversation.name}
                 </h2>
                 {selectedSettings.priority && (
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-700">
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-black text-amber-700">
                     PRIORITY
                   </span>
                 )}
@@ -693,7 +724,9 @@ function MessagesPage({ role = "student", onActivity }) {
               <p className="text-xs capitalize text-stone-500">
                 {selectedSettings.blocked
                   ? "Blocked"
-                  : `${selectedConversation.status} • ${selectedConversation.role}`}
+                  : selectedConversation.status === "hidden"
+                    ? selectedConversation.role
+                    : `${selectedConversation.status} • ${selectedConversation.role}`}
               </p>
             </div>
             <div className="relative">
@@ -754,7 +787,7 @@ function MessagesPage({ role = "student", onActivity }) {
             </div>
           </div>
 
-          <div className="relative flex-1 overflow-y-auto bg-gradient-to-br from-amber-50/80 via-[#faf8f4] to-red-50/80 p-3 sm:p-5">
+          <div className="portal-chat-surface relative flex-1 overflow-y-auto bg-gradient-to-br from-amber-50/80 via-[#faf8f4] to-red-50/80 p-3 sm:p-5">
             <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-60">
               <div className="absolute -right-24 -top-24 h-72 w-72 rounded-full bg-school-gold/10 blur-3xl" />
               <div className="absolute -bottom-32 -left-20 h-80 w-80 rounded-full bg-school-red/10 blur-3xl" />
@@ -781,7 +814,7 @@ function MessagesPage({ role = "student", onActivity }) {
                       onClick={() => setDeletingMessage(message)}
                       aria-label="Delete this message"
                       title="Delete message"
-                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-stone-400 transition hover:bg-red-50 hover:text-school-red sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-stone-400 transition hover:bg-red-50 hover:text-school-red"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -800,7 +833,7 @@ function MessagesPage({ role = "student", onActivity }) {
                       {message.text}
                     </p>
                     <p
-                      className={`mt-1 text-right text-[10px] ${message.from === "me" && !message.deleted ? "text-red-100" : "text-stone-400"}`}
+                      className={`mt-1 text-right text-xs ${message.from === "me" && !message.deleted ? "text-red-100" : "text-stone-400"}`}
                     >
                       {message.createdAt
                         ? formatRelativeTime(
@@ -820,14 +853,7 @@ function MessagesPage({ role = "student", onActivity }) {
 
           <div className="border-t border-stone-100 bg-white p-2.5 sm:p-4">
             <div className="flex items-end gap-2 rounded-2xl border border-stone-200 p-2 focus-within:border-school-red/50">
-              <button
-                type="button"
-                aria-label="Attach a file"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-stone-500 hover:bg-amber-50 hover:text-school-red"
-              >
-                <Paperclip className="h-5 w-5" />
-              </button>
-              <textarea
+              <textarea maxLength={2000}
                 aria-label="Message"
                 value={draft}
                 disabled={selectedSettings.blocked}
@@ -875,10 +901,9 @@ function MessagesPage({ role = "student", onActivity }) {
                 onClick={() => openConversation(person.id)}
                 className="flex w-full items-center gap-3 rounded-xl p-2 text-left hover:bg-white"
               >
-                <span className="relative grid h-9 w-9 place-items-center rounded-full bg-school-red text-[10px] font-black text-white">
-                  {person.initials}
+                <UserAvatar userId={person.userId} name={person.name} className="h-9 w-9 bg-school-red text-xs font-black text-white">
                   <Circle className="absolute -bottom-0.5 -right-0.5 h-3.5 w-3.5 fill-emerald-500 text-white" />
-                </span>
+                </UserAvatar>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-bold text-stone-800">
                     {person.name}

@@ -1,13 +1,14 @@
 import bcrypt from "bcrypt";
 import mysql from "mysql2/promise";
 import dotenv from "dotenv";
+import { sampleAnswer } from "./sampleAnswers.js";
 
 dotenv.config();
 
 // Adds the portal's example school data (the sample people, classes, work,
 // posts and messages the frontend used to show) as real database records.
 // Every example person gets an account: username firstname.lastname,
-// password from SEED_EXAMPLE_PASSWORD (12345 outside production). Nothing
+// password from SEED_EXAMPLE_PASSWORD (Srtvhs@2026 outside production). Nothing
 // existing is changed or removed, except that the
 // student123 demo login is also enrolled in the STEM 11-A classes, and the
 // teacher123 demo logins co-teach the teacher portal's example classes
@@ -24,8 +25,8 @@ dotenv.config();
 // Run with: npm run seed:examples (after npm run migrate)
 
 // Password for the new example accounts: SEED_EXAMPLE_PASSWORD in .env. The
-// easy default "12345" is only allowed outside production.
-const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "12345");
+// default "Srtvhs@2026" is only allowed outside production.
+const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "Srtvhs@2026");
 if (!password) {
     console.error("Set SEED_EXAMPLE_PASSWORD in .env before adding example accounts in production.");
     process.exit(1);
@@ -234,7 +235,7 @@ async function addSchoolExamples(db) {
                     `INSERT INTO assignments (subject_id, class_id, created_by, title, description, due_date, max_points, grading_period, competency, status, created_at)
                      VALUES (?, ?, ?, ?, ?, ?, ?, 'Prelim', ?, 'visible', ?)`,
                     [subjectIds[record.code], record.classId, record.teacherId, title,
-                        `Complete ${title.toLowerCase()} using the instructions discussed in class. Show your work clearly and upload one PDF copy before the deadline.`,
+                        `Complete ${title.toLowerCase()} using the instructions discussed in class. Show your work clearly and submit it before the deadline.`,
                         due, points, competency, created]
                 );
 
@@ -258,7 +259,7 @@ async function addSchoolExamples(db) {
                     await db.query(
                         `INSERT INTO submissions (assignment_id, student_id, submission_text, status, attempts, score, feedback, submitted_at, checked_at, checked_by)
                          VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
-                        [assignmentId, student.id, `${student.first}'s answer for ${title}.`, plan.graded ? "checked" : "pending",
+                        [assignmentId, student.id, sampleAnswer(title, seedIndex, student.first), plan.graded ? "checked" : "pending",
                             plan.graded ? Math.min(points, plan.score) : null, plan.graded ? feedbackLines[seedIndex % feedbackLines.length] : null,
                             submittedAt, plan.graded ? at(dueDays + 2) : null, plan.graded ? record.teacherId : null]
                     );
@@ -351,10 +352,10 @@ async function addSchoolExamples(db) {
         });
         await addDiscussion({
             author: "bea.villanueva", subject: "ELS", type: "Resource", title: "Laboratory safety reviewer", body: "Here is a summary based on our class notes and the posted module.", created: at(-1),
-            replies: [{ author: "nicole.ramos", text: "The linked file looks unrelated and suspicious.", reports: [{ by: "daniel.santos", reason: "Suspicious or harmful link", details: "The comment appears to refer students to an unrelated external file." }] }]
+            replies: [{ author: "nicole.ramos", text: "Full reviewer here, just download and open it: https://free-reviewer-download.example/lab-safety.exe", reports: [{ by: "daniel.santos", reason: "Suspicious or harmful link", details: "The comment appears to refer students to an unrelated external file." }] }]
         });
         await addDiscussion({
-            author: "joshua.cruz", subject: "GENMATH", type: "Resource", title: "Repeated promotional link", body: "Visit this unrelated page for prizes.", status: "hidden", created: at(-14),
+            author: "joshua.cruz", subject: "GENMATH", type: "Resource", title: "Repeated promotional link", body: "Get free load and prizes, just log in here: https://free-load-prizes.example/claim", status: "hidden", created: at(-14),
             reports: [
                 { by: "maria.reyes", reason: "Spam or unrelated content", details: "Promotional content unrelated to the lesson." },
                 { by: "nicole.ramos", reason: "Suspicious or harmful link", details: "The link may be unsafe." },

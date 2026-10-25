@@ -28,7 +28,7 @@ export async function getOverview(req, res) {
                     (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
                      FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
                      WHERE e.student_id = u.user_id AND c.status = 'active') AS class_name,
-                    p.contact_number, p.address, p.avatar,
+                    p.lrn, p.contact_number, p.address, p.avatar,
                     p.pending_avatar, p.pending_avatar_at, p.avatar_review_note
              FROM users u
              LEFT JOIN user_profiles p ON p.user_id = u.user_id
@@ -70,7 +70,8 @@ export async function getOverview(req, res) {
         }
 
         const [assignments] = await pool.query(
-            `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.allow_late, a.max_points, a.created_at, a.competency
+            `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.allow_late, a.max_points, a.created_at, a.competency,
+                    a.submission_type, a.grading_period
              FROM assignments a
              JOIN class_enrollments e ON e.class_id = a.class_id AND e.student_id = ?
              WHERE a.class_id IN (?) AND a.status = 'visible' AND a.assigned_at IS NOT NULL AND NOT ${excused}
@@ -80,11 +81,25 @@ export async function getOverview(req, res) {
 
         const [submissions] = assignments.length
             ? await pool.query(
-                `SELECT submission_id, assignment_id, file_name, file_size, submission_text, status,
-                        attempts, score, feedback, submitted_at, checked_at
-                 FROM submissions
-                 WHERE student_id = ? AND assignment_id IN (?)`,
+                `SELECT s.submission_id, s.assignment_id, s.file_name, s.file_size, s.submission_text, s.status,
+                        s.attempts, s.score, s.feedback, s.submitted_at, s.late, s.checked_at, s.teacher_viewed_at,
+                        CONCAT(g.first_name, ' ', g.last_name) AS graded_by_name
+                 FROM submissions s
+                 LEFT JOIN users g ON g.user_id = s.checked_by
+                 WHERE s.student_id = ? AND s.assignment_id IN (?)`,
                 [studentId, assignments.map((item) => item.assignment_id)]
+            )
+            : [[]];
+
+        // The student's own earlier attempts (kept when they submitted again).
+        const [attempts] = submissions.length
+            ? await pool.query(
+                `SELECT att.submission_id, att.attempt_no, att.submission_text, att.file_name, att.file_size, att.submitted_at, att.late
+                 FROM submission_attempts att
+                 JOIN submissions s ON s.submission_id = att.submission_id
+                 WHERE s.student_id = ?
+                 ORDER BY att.submission_id, att.attempt_no`,
+                [studentId]
             )
             : [[]];
 
@@ -170,7 +185,8 @@ export async function getOverview(req, res) {
                 moduleCompletions,
                 materials,
                 announcements: [...classAnnouncements, ...schoolAnnouncements],
-                classmates
+                classmates,
+                attempts
             }
         });
 
@@ -200,7 +216,7 @@ export async function saveSubmission(req, res) {
         }
 
         const [[assignment]] = await pool.query(
-            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.allow_late, c.teacher_id, c.name AS class_name, s.subject_code
+            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.allow_late, a.submission_type, c.teacher_id, c.name AS class_name, s.subject_code
              FROM assignments a
              JOIN classes c ON c.class_id = a.class_id
              JOIN subjects s ON s.subject_id = c.subject_id
@@ -221,7 +237,8 @@ export async function saveSubmission(req, res) {
         }
 
         const [[existing]] = await pool.query(
-            "SELECT submission_id, status, attempts, file_name, file_path, submission_text FROM submissions WHERE assignment_id = ? AND student_id = ?",
+            `SELECT submission_id, status, attempts, file_name, file_path, file_type, file_size, submission_text, submitted_at, late
+             FROM submissions WHERE assignment_id = ? AND student_id = ?`,
             [assignment.assignment_id, studentId]
         );
 
@@ -235,18 +252,51 @@ export async function saveSubmission(req, res) {
             return res.status(400).json({ success: false, message: `You have used all ${maxAttempts} attempts for this assignment.` });
         }
 
+        // What the teacher asked for: a written response, a file, or both.
+        const type = assignment.submission_type ?? "text_file";
+        if (type === "text" && req.body.file) {
+            return res.status(400).json({ success: false, message: "This assignment takes a written answer only. Type your answer instead of attaching a file." });
+        }
+        if (type === "file" && String(req.body.text ?? "").trim()) {
+            return res.status(400).json({ success: false, message: "This assignment takes a file only. Attach your file instead of typing an answer." });
+        }
+
         if (req.body.file) upload = await saveUpload("submissions", req.body.file);
 
         const text = req.body.text !== undefined ? String(req.body.text).trim() || null : existing?.submission_text ?? null;
         const fileName = upload?.fileName ?? existing?.file_name ?? null;
-        if (action === "submit" && !fileName && !text) {
+        const missingWork = action === "submit" && (
+            type === "text" ? !text
+                : type === "file" ? !fileName
+                    : !fileName && !text
+        );
+        if (missingWork) {
             if (upload) await removeUpload(upload.filePath);
-            return res.status(400).json({ success: false, message: "Add a file or a written answer before submitting." });
+            return res.status(400).json({
+                success: false,
+                message: type === "text" ? "Write your answer before submitting."
+                    : type === "file" ? "Add your file before submitting."
+                        : "Add a file or a written answer before submitting."
+            });
         }
 
         const fileColumns = upload
             ? [upload.fileName, upload.filePath, upload.fileType, upload.fileSize]
             : null;
+
+        // Submitting again: the earlier attempt is kept, with its file, so the
+        // teacher can look back at it.
+        const keepsEarlierAttempt = Boolean(existing) && action === "submit" && existing.status === "pending";
+        if (keepsEarlierAttempt) {
+            await pool.query(
+                `INSERT INTO submission_attempts
+                    (submission_id, attempt_no, submission_text, file_name, file_path, file_type, file_size, submitted_at, late)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE attempt_no = attempt_no`,
+                [existing.submission_id, existing.attempts, existing.submission_text, existing.file_name, existing.file_path,
+                    existing.file_type, existing.file_size, existing.submitted_at, existing.late]
+            );
+        }
 
         if (existing) {
             await pool.query(
@@ -256,7 +306,8 @@ export async function saveSubmission(req, res) {
                      submission_text = ?,
                      ${fileColumns ? "file_name = ?, file_path = ?, file_type = ?, file_size = ?," : ""}
                      submitted_at = IF(? = 'pending', NOW(), submitted_at),
-                     late = IF(? = 'pending', ?, late)
+                     late = IF(? = 'pending', ?, late),
+                     teacher_viewed_at = IF(? = 'pending', NULL, teacher_viewed_at)
                  WHERE submission_id = ?`,
                 [
                     action === "submit" ? "pending" : "draft",
@@ -266,10 +317,11 @@ export async function saveSubmission(req, res) {
                     action === "submit" ? "pending" : "draft",
                     action === "submit" ? "pending" : "draft",
                     late ? 1 : 0,
+                    action === "submit" ? "pending" : "draft",
                     existing.submission_id
                 ]
             );
-            if (upload && existing.file_path) await removeUpload(existing.file_path);
+            if (upload && existing.file_path && !keepsEarlierAttempt) await removeUpload(existing.file_path);
         } else {
             await pool.query(
                 `INSERT INTO submissions
@@ -300,7 +352,7 @@ export async function saveSubmission(req, res) {
         }
 
         const [[saved]] = await pool.query(
-            `SELECT submission_id, assignment_id, file_name, file_size, submission_text, status, attempts, score, feedback, submitted_at
+            `SELECT submission_id, assignment_id, file_name, file_size, submission_text, status, attempts, score, feedback, submitted_at, teacher_viewed_at
              FROM submissions WHERE assignment_id = ? AND student_id = ?`,
             [assignment.assignment_id, studentId]
         );
@@ -329,29 +381,66 @@ export async function saveSubmission(req, res) {
 }
 
 
-// DOWNLOAD a submitted file: the student who uploaded it, the class's teachers, or an admin.
+// Files a browser can show by itself; every other type is always downloaded.
+const viewableFile = /\.(pdf|png|jpe?g|gif|webp|txt)$/i;
+
+// The Content-Disposition header: "inline" shows the file in the browser,
+// "attachment" saves it. The name is kept as typed (UTF-8) with a plain copy
+// for old browsers.
+function disposition(type, fileName) {
+    const plain = String(fileName).replace(/[^\x20-\x7e]|["\\]/g, "_");
+    const encoded = encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    return `${type}; filename="${plain}"; filename*=UTF-8''${encoded}`;
+}
+
+// VIEW or DOWNLOAD a submitted file: the student who uploaded it, the class's
+// teachers, or an admin. ?view=1 shows a PDF, picture or text file in the
+// browser; anything else is sent as a download. The first time one of the
+// class's teachers opens it, the student sees "Viewed by your teacher".
+// With :attemptNo, the file of an earlier attempt (same access rules).
 export async function downloadSubmissionFile(req, res) {
     try {
+        const attemptNo = req.params.attemptNo;
         const [[row]] = await pool.query(
-            `SELECT sub.student_id, sub.file_name, sub.file_path, sub.file_type, a.class_id
-             FROM submissions sub
-             JOIN assignments a ON a.assignment_id = sub.assignment_id
-             WHERE sub.submission_id = ?`,
-            [req.params.id]
+            attemptNo
+                ? `SELECT sub.submission_id, sub.student_id, att.file_name, att.file_path, a.class_id
+                   FROM submission_attempts att
+                   JOIN submissions sub ON sub.submission_id = att.submission_id
+                   JOIN assignments a ON a.assignment_id = sub.assignment_id
+                   WHERE att.submission_id = ? AND att.attempt_no = ?`
+                : `SELECT sub.submission_id, sub.student_id, sub.file_name, sub.file_path, a.class_id
+                   FROM submissions sub
+                   JOIN assignments a ON a.assignment_id = sub.assignment_id
+                   WHERE sub.submission_id = ?`,
+            [req.params.id, attemptNo]
         );
 
         const { role, user_id } = req.user;
-        const allowed = row && (role === "admin" || row.student_id === user_id
-            || (role === "teacher" && row.class_id && (await getClassTeacherIds(row.class_id)).includes(user_id)));
+        const classTeacher = Boolean(row) && role === "teacher" && Boolean(row.class_id)
+            && (await getClassTeacherIds(row.class_id)).includes(user_id);
+        const allowed = row && (role === "admin" || row.student_id === user_id || classTeacher);
         const fullPath = allowed && row.file_path ? resolveUpload(row.file_path) : null;
 
         if (!fullPath) {
             return res.status(404).json({ success: false, message: "File not found." });
         }
+        if (!(await fileOnDisk(fullPath))) return missingFile(res, role);
 
+        if (classTeacher && !attemptNo) {
+            await pool.query(
+                "UPDATE submissions SET teacher_viewed_at = NOW() WHERE submission_id = ? AND teacher_viewed_at IS NULL",
+                [row.submission_id]
+            );
+        }
+
+        const inline = req.query.view === "1" && viewableFile.test(row.file_name);
         // From the file name, never the type the uploader claimed.
         res.type(contentTypeFor(row.file_name));
-        res.download(fullPath, row.file_name, (error) => {
+        res.set({
+            "Content-Disposition": disposition(inline ? "inline" : "attachment", row.file_name),
+            "Cache-Control": "private, no-store"
+        });
+        res.sendFile(fullPath, (error) => {
             if (error && !res.headersSent) {
                 res.status(404).json({ success: false, message: "File not found." });
             }
@@ -363,7 +452,7 @@ export async function downloadSubmissionFile(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to download the file."
+            message: "Failed to open the file."
         });
     }
 }

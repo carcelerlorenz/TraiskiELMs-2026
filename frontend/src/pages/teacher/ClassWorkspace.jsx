@@ -5,6 +5,7 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   ClipboardList,
@@ -29,7 +30,9 @@ import {
 import { useTeacherData } from "../../contexts/teacherData";
 import { gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { formatSchoolDate } from "../../utils/dateTime";
-import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHandout, openModuleMaterial } from "../../utils/sharedApi";
+import { gradeTotals, gradingRuleText, workStatus } from "../../utils/grading";
+import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHandout, openModuleMaterial, submissionAttemptLimit, submissionParts, submissionTypeLabels } from "../../utils/sharedApi";
+import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import { lessonIcons } from "../student/lessonIcons";
 import TeacherLessonView from "./TeacherLessonView";
 import PrintAttendanceButton from "./AttendanceSheet";
@@ -43,6 +46,11 @@ import useCurrentTime from "../../hooks/useCurrentTime";
 import { formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
+import UserAvatar from "../../components/UserAvatar";
+import { competencyKey } from "../../utils/mastery";
+import { plural } from "../../utils/plural";
+import { NoFile, SubmittedFile, WrittenAnswer } from "../../components/SubmissionParts";
+import { currentView, recordView, viewBack } from "../../utils/portalHistory";
 
 const tabs = [
   "Overview",
@@ -67,7 +75,7 @@ const statusStyles = {
   Late: "bg-amber-100 text-stone-800",
   Graded: "bg-emerald-50 text-stone-800",
   Missing: "bg-red-50 text-school-red",
-  Excused: "bg-stone-100 text-stone-500",
+  "Not submitted": "bg-stone-100 text-stone-600",
 };
 
 function ClassWorkspace({
@@ -75,6 +83,8 @@ function ClassWorkspace({
   sectionId,
   initialTab = "Overview",
   initialAssignmentId = null,
+  initialStudentId = null,
+  onReturnToGradebook,
   onBack,
 }) {
   const teacherData = useTeacherData();
@@ -83,11 +93,60 @@ function ClassWorkspace({
   const modules = teacherData.getClassModules(subject, section);
   const announcements = teacherData.getClassAnnouncements(subject, section);
   const { actions } = teacherData;
+  // The open tab, assignment, student and lesson are also kept in the
+  // browser's history (utils/portalHistory), so Back and Forward, a refresh
+  // and a copied link return to them.
+  const initialView = currentView("Class Workspace", { teacherSectionId: sectionId });
   const [activeTab, setActiveTab] = useState(initialTab);
   const [selectedAssignmentId, setSelectedAssignmentId] =
     useState(initialAssignmentId);
-  const [selectedSubmissionId, setSelectedSubmissionId] = useState(null);
+  const [selectedSubmissionId, setSelectedSubmissionId] = useState(initialStudentId);
   const [submissionFilter, setSubmissionFilter] = useState(null);
+  // Grading opened from the Students or Grades tab (or the Gradebook page)
+  // goes back there.
+  const [reviewFrom, setReviewFrom] = useState(initialView?.teacherReviewFrom ?? null);
+  const [openLessonId, setOpenLessonId] = useState(initialView?.teacherLessonId ?? null);
+
+  const applyView = (view) => {
+    setActiveTab(view.tab ?? "Overview");
+    setSelectedAssignmentId(view.assignmentId ?? null);
+    setSelectedSubmissionId(view.studentId ?? null);
+    setReviewFrom(view.reviewFrom ?? null);
+    setOpenLessonId(view.lessonId ?? null);
+  };
+  // Shows a view and records it as a step in the history (mode: see recordView).
+  const showView = (view, mode = "push") => {
+    const next = {
+      tab: activeTab,
+      assignmentId: selectedAssignmentId,
+      studentId: selectedSubmissionId,
+      reviewFrom,
+      lessonId: openLessonId,
+      ...view,
+    };
+    applyView(next);
+    recordView({
+      teacherClassTab: next.tab,
+      teacherAssignmentId: next.assignmentId ?? null,
+      teacherStudentId: next.studentId ?? null,
+      teacherReviewFrom: next.reviewFrom ?? null,
+      teacherLessonId: next.lessonId ?? null,
+    }, mode);
+  };
+  // Back and Forward within this class.
+  useEffect(() => {
+    const sync = () => {
+      const view = currentView("Class Workspace", { teacherSectionId: sectionId });
+      if (!view) return;
+      setActiveTab(view.teacherClassTab ?? "Overview");
+      setSelectedAssignmentId(view.teacherAssignmentId ?? null);
+      setSelectedSubmissionId(view.teacherStudentId ?? null);
+      setReviewFrom(view.teacherReviewFrom ?? null);
+      setOpenLessonId(view.teacherLessonId ?? null);
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [sectionId]);
 
   const selectedAssignment = assignments.find(
     (assignment) => assignment.id === selectedAssignmentId,
@@ -97,18 +156,22 @@ function ClassWorkspace({
   );
 
   const changeTab = (tab) => {
-    setActiveTab(tab);
-    setSelectedSubmissionId(null);
+    setSubmissionFilter(null);
+    showView({ tab, assignmentId: null, studentId: null, reviewFrom: null, lessonId: null });
+  };
+
+  // One student's work on one assignment, ready to grade.
+  const openSubmission = (assignmentId, studentId, from) => {
+    setSubmissionFilter(null);
+    showView({ tab: "Assignments", assignmentId, studentId, reviewFrom: from, lessonId: null }, "child");
   };
 
   const saveGrade = ({ score, feedback }) =>
     actions.saveGrade(selectedAssignmentId, selectedSubmissionId, score, feedback);
 
   const openAssignment = (assignmentId) => {
-    setSelectedAssignmentId(assignmentId);
-    setSelectedSubmissionId(null);
     setSubmissionFilter(null);
-    setActiveTab("Assignments");
+    showView({ tab: "Assignments", assignmentId, studentId: null, reviewFrom: null, lessonId: null }, "child");
   };
 
   const classOptions = teacherData.teacherSubjects.flatMap((item) =>
@@ -134,10 +197,14 @@ function ClassWorkspace({
         assignments={assignments}
         subject={subject}
         section={section}
+        onOpenSubmission={(assignmentId, studentId) => openSubmission(assignmentId, studentId, "Students")}
       />
     );
   } else if (activeTab === "Assignments") {
     if (selectedAssignment && selectedSubmission) {
+      // Previous / Next student, in the submission list's order.
+      const reviewOrder = selectedAssignment.submissions;
+      const reviewIndex = reviewOrder.findIndex((item) => item.id === selectedSubmission.id);
       workspaceContent = (
         <SubmissionReview
           key={`${selectedAssignment.id}-${selectedSubmission.id}`}
@@ -145,7 +212,22 @@ function ClassWorkspace({
           submission={selectedSubmission}
           subject={subject}
           section={section}
-          onBack={() => setSelectedSubmissionId(null)}
+          backLabel={reviewFrom ? `Back to ${reviewFrom}` : "Back to Submissions"}
+          position={{ index: reviewIndex + 1, total: reviewOrder.length }}
+          // Previous / Next replace this step, so Back still returns to the list.
+          onPrev={reviewIndex > 0 ? () => showView({ studentId: reviewOrder[reviewIndex - 1].id }, "replace") : null}
+          onNext={reviewIndex < reviewOrder.length - 1 ? () => showView({ studentId: reviewOrder[reviewIndex + 1].id }, "replace") : null}
+          onBack={() => {
+            if (reviewFrom === "Gradebook") {
+              onReturnToGradebook?.();
+              return;
+            }
+            viewBack(() =>
+              showView(reviewFrom
+                ? { tab: reviewFrom, assignmentId: null, studentId: null, reviewFrom: null }
+                : { studentId: null }),
+            );
+          }}
           onSave={saveGrade}
         />
       );
@@ -156,12 +238,12 @@ function ClassWorkspace({
           subject={subject}
           section={section}
           filterBy={submissionFilter}
-          onBack={() => {
-            setSelectedAssignmentId(null);
+          onBack={() => viewBack(() => {
             setSubmissionFilter(null);
-          }}
+            showView({ assignmentId: null });
+          })}
           onFilterChange={setSubmissionFilter}
-          onSelect={setSelectedSubmissionId}
+          onSelect={(studentId) => showView({ studentId }, "child")}
         />
       );
     } else {
@@ -175,8 +257,8 @@ function ClassWorkspace({
           modulesFor={teacherData.getModulesByClassId}
           actions={actions}
           onSelect={(assignmentId) => {
-            setSelectedAssignmentId(assignmentId);
             setSubmissionFilter(null);
+            showView({ assignmentId }, "child");
           }}
         />
       );
@@ -187,6 +269,8 @@ function ClassWorkspace({
         assignments={assignments}
         subject={subject}
         section={section}
+        onOpenAssignment={openAssignment}
+        onOpenSubmission={(assignmentId, studentId) => openSubmission(assignmentId, studentId, "Grades")}
       />
     );
   } else if (activeTab === "Modules") {
@@ -201,6 +285,9 @@ function ClassWorkspace({
         onOpenAssignment={openAssignment}
         // Opened from a module on the Modules page: start on that module.
         initialModuleId={initialAssignmentId}
+        openLessonId={openLessonId}
+        onOpenLesson={(lessonId, mode = "child") => showView({ lessonId }, mode)}
+        onCloseLesson={() => viewBack(() => showView({ lessonId: null }))}
       />
     );
   } else if (activeTab === "Announcements") {
@@ -448,48 +535,52 @@ function OverviewPanel({
   );
 }
 
-function StudentsPanel({ assignments, subject, section }) {
+// Each student's standing in this class. "Missing" lists the assignments
+// past the deadline with nothing handed in. Open a student to see every assignment and
+// grade any of them.
+function StudentsPanel({ assignments, subject, section, onOpenSubmission }) {
   const { getClassRoster } = useTeacherData();
   const [searchQuery, setSearchQuery] = useState("");
+  const [openId, setOpenId] = useState(null);
   // From the class roster, so a class without assignments still lists its students.
-  const students = getClassRoster(section).map(({ user_id: id, name }) => {
-    const student = { id, name };
-    const records = assignments.map((assignment) =>
-      assignment.submissions.find((submission) => submission.id === student.id),
+  const students = getClassRoster(section).map(({ user_id: id, name, lrn }) => {
+    // Only assignments given to this student (late joiners skip earlier ones).
+    const work = assignments
+      .map((assignment) => ({
+        assignment,
+        record: assignment.submissions.find((submission) => submission.id === id),
+      }))
+      .filter((item) => item.record);
+    // The Gradebook's rule (utils/grading): percent of points, missing work as 0.
+    const { percent } = gradeTotals(
+      work.map((item) => ({ status: workStatus(item.record), score: item.record.grade, maxScore: item.assignment.maxPoints })),
     );
-    const grades = records
-      .map((record) => record?.grade)
-      .filter((grade) => grade !== null);
-    const missing = records.filter(
-      (record) => record?.status === "Missing",
-    ).length;
-    const average = grades.length
-      ? grades.reduce((total, grade) => total + grade, 0) / grades.length
-      : null;
     return {
-      id: student.id,
-      name: student.name,
-      graded: grades.length,
-      missing,
-      average,
+      id,
+      name,
+      lrn,
+      work,
+      missing: work.filter((item) => item.record.status === "Missing"),
+      average: percent,
     };
   });
   const visibleStudents = students.filter(
     (student) =>
-      student.name.toLowerCase().includes(searchQuery.trim().toLowerCase()),
+      `${student.name} ${student.lrn}`.toLowerCase().includes(searchQuery.trim().toLowerCase()),
   );
+  const columns = "grid-cols-[minmax(0,1fr)_110px_100px_24px]";
 
   return (
     <div>
       <WorkspaceHeading
         eyebrow={`${subject.name} / ${section.name}`}
         title="Students"
-        description="Search the class roster and review each learner's coursework standing."
+        description="Click a student to see each assignment and grade it."
       />
       <div className="flex flex-col gap-3 border-b border-stone-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 sm:max-w-md">
           <Search className="h-4 w-4 shrink-0 text-stone-400" />
-          <input
+          <input maxLength={100}
             type="search"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
@@ -499,40 +590,85 @@ function StudentsPanel({ assignments, subject, section }) {
         </label>
         <PrintAttendanceButton subject={subject} section={section} />
       </div>
+      <dl className="grid gap-x-6 gap-y-1 border-b border-stone-100 bg-stone-50/60 px-5 py-3 text-xs text-stone-600 sm:grid-cols-2">
+        <div><dt className="inline font-bold text-school-red">Missing:</dt> <dd className="inline">deadline passed and nothing handed in</dd></div>
+        <div><dt className="inline font-bold text-stone-800">Average:</dt> <dd className="inline">{gradingRuleText.replace(/^Average = /, "")}</dd></div>
+      </dl>
 
       <div className="overflow-x-auto">
-        <div className="min-w-[680px]">
-          <div className="grid grid-cols-[minmax(0,1fr)_140px_130px_130px] bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400">
+        <div className="min-w-[560px]">
+          <div className={`grid ${columns} bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400`}>
             <span>Student</span>
-            <span>Graded</span>
             <span>Missing</span>
             <span>Average</span>
+            <span />
           </div>
           <div className="divide-y divide-stone-100">
-            {visibleStudents.map((student) => (
-              <div
-                key={student.id}
-                className="grid grid-cols-[minmax(0,1fr)_140px_130px_130px] items-center px-5 py-3.5 hover:bg-amber-50"
-              >
-                <span className="flex items-center gap-3">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-                    {getInitials(student.name)}
-                  </span>
-                  <b className="text-sm text-stone-800">{student.name}</b>
-                </span>
-                <span className="text-sm font-bold text-stone-600">
-                  {student.graded}/{assignments.length}
-                </span>
-                <span
-                  className={`text-sm font-bold ${student.missing ? "text-school-red" : "text-stone-500"}`}
-                >
-                  {student.missing}
-                </span>
-                <span className="text-sm font-bold text-stone-800">
-                  {student.average === null ? "-" : student.average.toFixed(1)}
-                </span>
-              </div>
-            ))}
+            {visibleStudents.map((student) => {
+              const open = openId === student.id;
+              return (
+                <div key={student.id}>
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    onClick={() => setOpenId(open ? null : student.id)}
+                    className={`group grid w-full ${columns} items-center px-5 py-3.5 text-left hover:bg-amber-50 ${open ? "bg-amber-50/60" : ""}`}
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <UserAvatar userId={student.id} name={student.name} className="h-10 w-10 bg-school-red text-xs font-black text-white" />
+                      <span className="min-w-0">
+                        <b className="block text-sm text-stone-800">{student.name}</b>
+                        {student.missing.length > 0 ? (
+                          <span className="block truncate text-xs font-semibold text-school-red">
+                            Missing: {student.missing.map((item) => item.assignment.title).join(", ")}
+                          </span>
+                        ) : (
+                          student.lrn && <span className="block text-xs text-stone-500">LRN {student.lrn}</span>
+                        )}
+                      </span>
+                    </span>
+                    <span className={`text-sm font-bold ${student.missing.length ? "text-school-red" : "text-stone-500"}`}>
+                      {student.missing.length}
+                    </span>
+                    <span className="text-sm font-bold text-stone-800">
+                      {student.average === null ? "-" : `${student.average}%`}
+                    </span>
+                    <ChevronDown className={`h-4 w-4 text-stone-400 transition group-hover:text-school-red ${open ? "rotate-180" : ""}`} />
+                  </button>
+                  {open && (
+                    <div className="border-t border-stone-100 bg-stone-50/60 px-5 py-3 sm:pl-[4.75rem]">
+                      {student.work.length ? (
+                        <ul className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white">
+                          {student.work.map(({ assignment, record }) => (
+                            <li key={assignment.id}>
+                              <button
+                                type="button"
+                                onClick={() => onOpenSubmission(assignment.id, student.id)}
+                                className="group/row flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-amber-50"
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <b className="block truncate text-sm text-stone-800">{assignment.title}</b>
+                                  <span className="block text-xs text-stone-500">{assignment.gradingPeriod} • Due {assignment.due}</span>
+                                </span>
+                                <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[record.status]}`}>
+                                  {record.status}
+                                </span>
+                                <span className="w-16 shrink-0 text-right text-sm font-bold text-stone-800">
+                                  {record.grade === null ? "-" : `${record.grade}/${assignment.maxPoints}`}
+                                </span>
+                                <ChevronRight className="h-4 w-4 shrink-0 text-stone-300 group-hover/row:text-school-red" />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="py-2 text-sm text-stone-500">No assignments given to this student yet.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             {!visibleStudents.length && (
               <p className="px-5 py-10 text-center text-sm text-stone-500">
                 No students match your search.
@@ -677,12 +813,15 @@ function AddMaterialDialog({ module, onClose, onSave }) {
 
 const handoutTypes = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip";
 
-function ModulesPanel({ modules, subject, section, actions, classOptions, modulesFor, onOpenAssignment, initialModuleId = null }) {
-  const { isTermHidden, getModuleProgress } = useTeacherData();
+function ModulesPanel({ modules, subject, section, actions, classOptions, modulesFor, onOpenAssignment, initialModuleId = null, openLessonId, onOpenLesson, onCloseLesson }) {
+  const { isTermHidden, getModuleProgress, getClassArchivedModules } = useTeacherData();
+  const archivedModules = getClassArchivedModules(section);
+  const [showArchived, setShowArchived] = useState(false);
+  const [restoringId, setRestoringId] = useState(null);
   const [termBusy, setTermBusy] = useState(null);
   const [progressModuleId, setProgressModuleId] = useState(null);
   const [expandedModuleId, setExpandedModuleId] = useState(
-    modules.some((module) => module.id === initialModuleId) ? initialModuleId : modules[0]?.id ?? null,
+    modules.some((module) => module.id === initialModuleId) ? initialModuleId : null,
   );
   // Scroll to the module the teacher came to see.
   useEffect(() => {
@@ -693,7 +832,6 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
   const [editingModule, setEditingModule] = useState(null);
   const [notice, setNotice] = useState("");
   const [errorNotice, setErrorNotice] = useState("");
-  const [openLessonId, setOpenLessonId] = useState(null);
   const [handoutBusyId, setHandoutBusyId] = useState(null);
   const [removingHandout, setRemovingHandout] = useState(null);
   const [addingMaterialTo, setAddingMaterialTo] = useState(null);
@@ -808,8 +946,8 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
           module={lessonModule}
           lessonId={openLessonId}
           students={section.students}
-          onBack={() => setOpenLessonId(null)}
-          onOpenLesson={setOpenLessonId}
+          onBack={onCloseLesson}
+          onOpenLesson={(lessonId) => onOpenLesson(lessonId, "replace")}
           onOpenAssignment={onOpenAssignment}
           onGiveAssignment={setGivingAssignment}
           onSaveQuizSettings={actions.saveQuizSettings}
@@ -1020,7 +1158,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
                     const LessonIcon = lessonIcons[item.kind] ?? FileText;
                     return (
                       <div key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-stone-200 py-2.5 last:border-0">
-                        <button type="button" onClick={() => setOpenLessonId(item.id)} className="group flex min-w-0 flex-1 items-center gap-3 text-left">
+                        <button type="button" onClick={() => onOpenLesson(item.id)} className="group flex min-w-0 flex-1 items-center gap-3 text-left">
                           <LessonIcon className="h-4 w-4 shrink-0 text-school-red" />
                           <span className="min-w-0 flex-1 text-sm font-bold text-stone-700 group-hover:text-school-red group-hover:underline">{item.title}</span>
                           {item.kind === "quiz" && item.questionCount > 0 && (
@@ -1051,7 +1189,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
                         {item.kind === "activity" && item.assignmentId && !item.assignment && (
                           <span className="shrink-0 text-xs text-stone-500">Assignment archived</span>
                         )}
-                        <button type="button" onClick={() => setOpenLessonId(item.id)} aria-label={`Open ${item.title}`} className="shrink-0 rounded p-0.5 text-stone-400 hover:text-school-red">
+                        <button type="button" onClick={() => onOpenLesson(item.id)} aria-label={`Open ${item.title}`} className="shrink-0 rounded p-0.5 text-stone-400 hover:text-school-red">
                           <ChevronRight className="h-4 w-4" />
                         </button>
                       </div>
@@ -1066,6 +1204,48 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
             </article>
           );
         })}
+        {archivedModules.length > 0 && (
+          <section className="rounded-xl border border-dashed border-stone-300">
+            <button
+              type="button"
+              aria-expanded={showArchived}
+              onClick={() => setShowArchived((open) => !open)}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-amber-50"
+            >
+              <Archive className="h-4 w-4 text-stone-500" />
+              <span className="flex-1 text-sm font-semibold text-stone-700">
+                Archived modules ({archivedModules.length})
+                <span className="block text-xs font-normal text-stone-500">Students cannot see these. Restore one to bring it back to this class.</span>
+              </span>
+              <ChevronDown className={`h-4 w-4 text-stone-400 transition ${showArchived ? "rotate-180" : ""}`} />
+            </button>
+            {showArchived && (
+              <ul className="divide-y divide-stone-100 border-t border-stone-200">
+                {archivedModules.map((module) => (
+                  <li key={module.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                    <span className="min-w-0 flex-1">
+                      <b className="block text-sm text-stone-800">{module.title}</b>
+                      <span className="text-xs text-stone-500">{module.gradingPeriod} • Archived {formatRelativeTime(module.archivedAt)}</span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={restoringId === module.id}
+                      onClick={async () => {
+                        setRestoringId(module.id);
+                        await runAction(() => actions.restoreModule(module.id), `${module.title} was restored.`);
+                        setRestoringId(null);
+                      }}
+                      className="flex items-center gap-2 rounded-lg border border-stone-200 px-3 py-1.5 text-sm font-semibold text-school-red hover:bg-amber-50 disabled:opacity-60"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      {restoringId === module.id ? "Restoring..." : "Restore"}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
       </div>
       <ConfirmDialog
         open={Boolean(pendingModule)}
@@ -1123,13 +1303,13 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
       <ConfirmDialog
         open={Boolean(archivingModule)}
         title="Archive this module?"
-        message={`“${archivingModule?.title ?? "This module"}” will be removed from this class for you and your students. It is kept in the records.`}
+        message={`“${archivingModule?.title ?? "This module"}” will be removed from this class for you and your students. You can bring it back from "Archived modules" at the bottom of this page. To only hide it from students for now, use Published → Draft instead.`}
         confirmLabel="Archive module"
         processingLabel="Archiving..."
         variant="danger"
         onCancel={() => setArchivingModule(null)}
         onConfirm={async () => {
-          await runAction(() => actions.archiveModule(archivingModule.id), `${archivingModule.title} was archived.`);
+          await runAction(() => actions.archiveModule(archivingModule.id), `${archivingModule.title} was archived. Restore it from "Archived modules" at the bottom of this page.`);
           setArchivingModule(null);
         }}
       />
@@ -1201,10 +1381,10 @@ function ModuleForm({ module, subject, section, onClose, onSave }) {
       footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : "Save module"}</button></>}
     >
       <div className="space-y-4">
-        <label className="block text-sm font-semibold text-stone-700">Title<input value={form.title} onChange={update("title")} className={adminFieldClass} placeholder="e.g. Functions and Their Graphs" /></label>
-        <label className="block text-sm font-semibold text-stone-700">Description<textarea rows="3" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students will learn" /></label>
+        <label className="block text-sm font-semibold text-stone-700">Title<input maxLength={150} value={form.title} onChange={update("title")} className={adminFieldClass} placeholder="e.g. Functions and Their Graphs" /></label>
+        <label className="block text-sm font-semibold text-stone-700">Description<textarea maxLength={3000} rows="3" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students will learn" /></label>
         <label className="block text-sm font-semibold text-stone-700">Grading period<select value={form.gradingPeriod} onChange={update("gradingPeriod")} className={adminFieldClass}>{gradingPeriods.map((period) => <option key={period}>{period}</option>)}</select></label>
-        <label className="block text-sm font-semibold text-stone-700">Lessons <span className="font-normal text-stone-500">(one per line)</span><textarea rows="5" value={form.lessons} onChange={update("lessons")} className={`${adminFieldClass} resize-none`} placeholder={"1.1 Lesson Guide\n1.2 Learning Activity"} /></label>
+        <label className="block text-sm font-semibold text-stone-700">Lessons <span className="font-normal text-stone-500">(one per line)</span><textarea maxLength={5000} rows="5" value={form.lessons} onChange={update("lessons")} className={`${adminFieldClass} resize-none`} placeholder={"1.1 Lesson Guide\n1.2 Learning Activity"} /></label>
         {!module.id && <label className="flex items-center gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-700"><input type="checkbox" checked={form.published} onChange={update("published")} className="h-4 w-4 accent-school-red" />Publish now so students can see it</label>}
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
       </div>
@@ -1322,7 +1502,7 @@ function AnnouncementsPanel({ announcements, subject, section, subjects, actions
                 >
                   <input type="checkbox" checked={picked} onChange={() => toggleSection(item.id)} className="h-4 w-4 accent-school-red" />
                   {item.name}
-                  <span className="text-xs font-normal text-stone-500">{item.students} students</span>
+                  <span className="text-xs font-normal text-stone-500">{plural(item.students, "student")}</span>
                 </label>
               );
             })}
@@ -1334,7 +1514,7 @@ function AnnouncementsPanel({ announcements, subject, section, subjects, actions
           >
             Title
           </label>
-          <input
+          <input maxLength={150}
             id="announcement-title"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
@@ -1347,7 +1527,7 @@ function AnnouncementsPanel({ announcements, subject, section, subjects, actions
           >
             Message
           </label>
-          <textarea
+          <textarea maxLength={2000}
             id="announcement-message"
             rows="5"
             value={message}
@@ -1482,8 +1662,8 @@ function AssignmentList({ assignments, premade, subject, section, classOptions, 
       {errorNotice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner></div>}
       {premadeByTerm.length > 0 && (
         <section className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:mx-5">
-          <h3 className="font-semibold text-stone-900">Ready to give <span className="text-sm font-normal text-stone-500">({premade.length})</span></h3>
-          <p className="mt-1 text-sm text-stone-600">Pre-made assignments, one for each module. Students do not see them until you give them and set the deadline.</p>
+          <h3 className="font-semibold text-stone-900">Ready to give <span className="text-sm font-normal text-stone-500">({premade.length} not given yet)</span></h3>
+          <p className="mt-1 text-sm text-stone-600">Pre-made assignments students do not see until you give them and set the deadline.{assignments.length > 0 && ` The ${assignments.length} already given ${assignments.length === 1 ? "is" : "are"} listed below.`}</p>
           <div className="mt-3 space-y-4">
             {premadeByTerm.map(([term, items]) => (
               <div key={term}>
@@ -1493,7 +1673,7 @@ function AssignmentList({ assignments, premade, subject, section, classOptions, 
                     <div key={item.id} className="flex flex-wrap items-center gap-3 border-b border-stone-200 px-3 py-2.5 last:border-0">
                       <span className="min-w-0 flex-1">
                         <b className="block text-sm text-stone-900">{item.title}</b>
-                        <span className="text-xs text-stone-500">{[moduleLabel(item.moduleId), `${item.maxPoints} points`].filter(Boolean).join(" • ")}</span>
+                        <span className="text-xs text-stone-500">{[moduleLabel(item.moduleId), plural(item.maxPoints, "point")].filter(Boolean).join(" • ")}</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-1">
                         <button type="button" onClick={() => setGivingAssignment(item)} className="flex items-center gap-1.5 rounded-lg bg-school-red px-3 py-1.5 text-xs font-semibold text-white hover:bg-school-red-dark">
@@ -1658,6 +1838,13 @@ const isFutureDeadline = (value) => new Date(`${value}:00+08:00`).getTime() > Da
 // no deadline until they are given.
 function AssignmentForm({ assignment, subject, section, classOptions, modulesFor, initialModuleId = null, onClose, onSave }) {
   const isNew = !assignment.id;
+  // The subject's competencies, so the same one is not typed two ways
+  // ("Minerals & Rocks" / "Minerals and Rocks").
+  const competencyOptions = useTeacherData().getSubjectCompetencies(subject.id);
+  const matchingCompetency = (name) => competencyOptions.find((option) => competencyKey(option) === competencyKey(name)) ?? null;
+  const [addingCompetency, setAddingCompetency] = useState(
+    () => Boolean(assignment.competency) && !matchingCompetency(assignment.competency),
+  );
   const [form, setForm] = useState({
     classId: section.id,
     moduleId: initialModuleId ? String(initialModuleId) : "",
@@ -1668,6 +1855,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     maxPoints: String(assignment.maxPoints ?? 100),
     gradingPeriod: assignment.gradingPeriod ?? gradingPeriods[0],
     competency: assignment.competency ?? "",
+    submissionType: assignment.submissionType ?? "text_file",
     allowLate: assignment.allowLate ?? true,
   });
   const [baseline] = useState(() => JSON.stringify(form));
@@ -1688,12 +1876,13 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     if (!form.title.trim()) return setError("Enter an assignment title.");
     if (needsDue && !form.dueDate) return setError("Choose a due date.");
     if (isNew && needsDue && !isFutureDeadline(form.dueDate)) return setError("The deadline must be later than now.");
-    if (!Number.isInteger(points) || points < 1 || points > 1000) return setError("Points must be a whole number from 1 to 1000.");
+    if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be a whole number from 10 to 100.");
     setSaving(true);
     setError("");
     try {
       await onSave({
         ...form,
+        competency: matchingCompetency(form.competency) ?? form.competency.replace(/\s+/g, " ").trim(),
         dueDate: needsDue ? form.dueDate : "",
         gradingPeriod: module ? module.gradingPeriod : form.gradingPeriod,
       });
@@ -1740,7 +1929,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
           <p className="rounded-xl bg-stone-50 px-3 py-2.5 text-sm text-stone-600 sm:col-span-2">In Module {module.number}: {module.title}</p>
         )}
         <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Title<input value={form.title} onChange={update("title")} maxLength={200} className={adminFieldClass} placeholder="e.g. Speech Outline" /></label>
-        <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Instructions<textarea rows="4" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students need to do and submit" /></label>
+        <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Instructions<textarea maxLength={3000} rows="4" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students need to do and submit" /></label>
         {isNew && (
           <label className="flex items-start gap-3 rounded-xl border border-stone-200 px-3 py-2.5 text-sm text-stone-700 sm:col-span-2">
             <input type="checkbox" checked={form.give} onChange={(event) => setForm((current) => ({ ...current, give: event.target.checked }))} className="mt-0.5 h-4 w-4 accent-school-red" />
@@ -1761,16 +1950,57 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
         {needsDue && (
           <LateWorkOption checked={form.allowLate} onChange={(allowLate) => setForm((current) => ({ ...current, allowLate }))} />
         )}
-        <label className="text-sm font-semibold text-stone-700">Points<input type="number" min="1" max="1000" value={form.maxPoints} onChange={update("maxPoints")} className={adminFieldClass} /></label>
+        <label className="text-sm font-semibold text-stone-700">Points<input type="number" min="10" max="100" value={form.maxPoints} onChange={update("maxPoints")} className={adminFieldClass} /></label>
         <label className="text-sm font-semibold text-stone-700">
           Grading period
           {module ? (
-            <select value={module.gradingPeriod} disabled className={`${adminFieldClass} opacity-70`}><option>{module.gradingPeriod}</option></select>
+            <>
+              <select value={module.gradingPeriod} disabled className={`${adminFieldClass} opacity-70`}><option>{module.gradingPeriod}</option></select>
+              <span className="mt-1 block text-xs font-normal text-stone-500">Set by Module {module.number} ({module.gradingPeriod}). Activities follow their module&apos;s grading period.</span>
+            </>
           ) : (
             <select value={form.gradingPeriod} onChange={update("gradingPeriod")} className={adminFieldClass}>{gradingPeriods.map((period) => <option key={period}>{period}</option>)}</select>
           )}
         </label>
-        <label className="text-sm font-semibold text-stone-700">Learning competency<input value={form.competency} onChange={update("competency")} className={adminFieldClass} placeholder="Used for the mastery report" /></label>
+        <label className="text-sm font-semibold text-stone-700">
+          Students hand in
+          <select value={form.submissionType} onChange={update("submissionType")} className={adminFieldClass}>
+            {Object.entries(submissionTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
+          Learning competency <span className="font-normal text-stone-500">(used for Mastery)</span>
+          {addingCompetency ? (
+            <span className="flex gap-2">
+              <input maxLength={150} autoFocus value={form.competency} onChange={update("competency")} className={adminFieldClass} placeholder="New competency, e.g. Graphing functions" />
+              {competencyOptions.length > 0 && (
+                <button type="button" onClick={() => { setAddingCompetency(false); setForm((current) => ({ ...current, competency: "" })); }} className="mt-1.5 shrink-0 rounded-xl border border-stone-200 px-3 text-sm font-semibold text-stone-700 hover:bg-stone-50">
+                  Choose from list
+                </button>
+              )}
+            </span>
+          ) : (
+            <select
+              value={matchingCompetency(form.competency) ?? ""}
+              onChange={(event) => {
+                if (event.target.value === "__new") {
+                  setAddingCompetency(true);
+                  setForm((current) => ({ ...current, competency: "" }));
+                } else {
+                  setForm((current) => ({ ...current, competency: event.target.value }));
+                }
+              }}
+              className={adminFieldClass}
+            >
+              <option value="">No competency (not counted in Mastery)</option>
+              {competencyOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+              <option value="__new">+ Add new competency…</option>
+            </select>
+          )}
+          {addingCompetency && matchingCompetency(form.competency) && (
+            <span className="mt-1 block text-xs font-normal text-stone-500">Already in the list as “{matchingCompetency(form.competency)}”; that one will be used.</span>
+          )}
+        </label>
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red sm:col-span-2">{error}</p>}
       </div>
     </AdminModal>
@@ -1806,7 +2036,7 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
     const points = Number(maxPoints);
     if (!dueDate) return setError("Choose the deadline date and time.");
     if (!isFutureDeadline(dueDate)) return setError("The deadline must be later than now.");
-    if (!Number.isInteger(points) || points < 1 || points > 1000) return setError("Points must be a whole number from 1 to 1000.");
+    if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be a whole number from 10 to 100.");
     setSaving(true);
     setError("");
     try {
@@ -1837,12 +2067,12 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
           </label>
           <label className="text-sm font-semibold text-stone-700">
             Points
-            <input type="number" min="1" max="1000" value={maxPoints} onChange={(event) => setMaxPoints(event.target.value)} className={adminFieldClass} />
+            <input type="number" min="10" max="100" value={maxPoints} onChange={(event) => setMaxPoints(event.target.value)} className={adminFieldClass} />
           </label>
           <LateWorkOption checked={allowLate} onChange={setAllowLate} />
         </div>
         <p className="text-sm text-stone-500">
-          The {section.students} students in {section.name} will see it right away and get a notification. Its activity page appears in the module, and the grading table on that page matches the points.
+          {section.students === 1 ? "The 1 student" : `The ${section.students} students`} in {section.name} will see it right away and get a notification. Its activity page appears in the module, and the grading table on that page matches the points.
         </p>
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
       </div>
@@ -1861,7 +2091,8 @@ function SubmissionList({
 }) {
   const [messaging, setMessaging] = useState(null);
   const [notice, setNotice] = useState("");
-  const missingStudents = assignment.submissions.filter((submission) => submission.status === "Missing");
+  const [fileError, setFileError] = useState("");
+  const [viewing, setViewing] = useState(null);
   const summary = [
     ["Submitted", assignment.submitted, "bg-stone-100 text-stone-900"],
     ["Missing", assignment.missing, "bg-red-50 text-school-red"],
@@ -1890,20 +2121,11 @@ function SubmissionList({
           {assignment.title}
         </h2>
         <p className="mt-1 text-sm text-stone-500">
-          {subject.name} / {section.name} • Due {assignment.due}{assignment.allowLate ? "" : " • No late work"}
+          {subject.name} / {section.name} • {assignment.gradingPeriod} • Due {assignment.due}{assignment.allowLate ? "" : " • No late work"}
         </p>
-        {missingStudents.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setMessaging({ recipients: missingStudents, reminder: true })}
-            className="mt-3 flex items-center gap-2 rounded-lg border border-stone-200 px-3 py-2 text-sm font-semibold text-school-red hover:bg-amber-50"
-          >
-            <MessageCircle className="h-4 w-4" />
-            Remind students who have not submitted ({missingStudents.length})
-          </button>
-        )}
       </div>
       {notice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner></div>}
+      {fileError && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner type="error" onDismiss={() => setFileError("")}>{fileError}</FeedbackBanner></div>}
 
       <div className="grid grid-cols-2 gap-3 border-b border-stone-100 p-4 sm:grid-cols-5 sm:p-5">
         {summary.map(([label, value, style]) => (
@@ -1931,26 +2153,19 @@ function SubmissionList({
           <span className="text-right">Grade</span>
           <span />
         </div>
+        <span className="w-24 py-3 text-center">File</span>
       </div>
       <div className="divide-y divide-stone-100">
         {visibleSubmissions.map((submission) => {
-          const canReview = submission.status !== "Missing" && submission.status !== "Excused";
           return (
             <div key={submission.id} className="flex items-stretch">
             <button
               type="button"
-              onClick={() => canReview && onSelect(submission.id)}
-              disabled={!canReview}
-              className={`group grid min-w-0 flex-1 grid-cols-1 gap-2 px-4 py-4 text-left sm:px-5 xl:grid-cols-[minmax(0,1fr)_140px_200px_130px_24px] xl:items-center ${
-                canReview
-                  ? "hover:bg-amber-50"
-                  : "cursor-not-allowed bg-stone-50/60"
-              }`}
+              onClick={() => onSelect(submission.id)}
+              className="group grid min-w-0 flex-1 grid-cols-1 gap-2 px-4 py-4 text-left hover:bg-amber-50 sm:px-5 xl:grid-cols-[minmax(0,1fr)_140px_200px_130px_24px] xl:items-center"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-                  {getInitials(submission.name)}
-                </span>
+                <UserAvatar userId={submission.id} name={submission.name} className="h-10 w-10 bg-school-red text-xs font-black text-white" />
                 <b className="truncate text-base text-stone-800">
                   {submission.name}
                 </b>
@@ -1979,15 +2194,38 @@ function SubmissionList({
                   ? "-"
                   : `${submission.grade} / ${assignment.maxPoints}`}
               </span>
-              {canReview ? (
-                <ChevronRight className="h-4 w-4 text-stone-300 group-hover:text-school-red" />
-              ) : (
-                <span />
-              )}
+              <ChevronRight className="h-4 w-4 text-stone-300 group-hover:text-school-red" />
             </button>
+            <span className="flex w-24 shrink-0 items-center justify-center gap-1">
+              {submission.fileName && submission.submissionId && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setViewing(submission)}
+                    aria-label={`View ${submission.name}'s file`}
+                    title={`View ${submission.fileName}`}
+                    className="grid h-9 w-9 place-items-center rounded-lg text-stone-400 hover:bg-amber-50 hover:text-school-red"
+                  >
+                    <Eye className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFileError("");
+                      downloadSubmissionFile(submission.submissionId, submission.fileName).catch((error) => setFileError(error.message));
+                    }}
+                    aria-label={`Download ${submission.name}'s file`}
+                    title={`Download ${submission.fileName}`}
+                    className="grid h-9 w-9 place-items-center rounded-lg text-stone-400 hover:bg-amber-50 hover:text-school-red"
+                  >
+                    <Download className="h-5 w-5" />
+                  </button>
+                </>
+              )}
+            </span>
             <button
               type="button"
-              onClick={() => setMessaging({ recipients: [submission], reminder: submission.status === "Missing" })}
+              onClick={() => setMessaging({ recipients: [submission], reminder: submission.status === "Missing" || submission.status === "Not submitted" })}
               aria-label={`Message ${submission.name}`}
               title={`Message ${submission.name}`}
               className="grid w-14 shrink-0 place-items-center text-stone-400 hover:bg-amber-50 hover:text-school-red"
@@ -1998,6 +2236,14 @@ function SubmissionList({
           );
         })}
       </div>
+      {viewing && (
+        <SubmissionFileViewer
+          submissionId={viewing.submissionId}
+          fileName={viewing.fileName}
+          studentName={viewing.name}
+          onClose={() => setViewing(null)}
+        />
+      )}
       {messaging && (
         <MessageStudentsDialog
           recipients={messaging.recipients}
@@ -2058,7 +2304,7 @@ function MessageStudentsDialog({ recipients, reminder, assignment, subject, sect
         )}
         <label className="block text-sm font-semibold text-stone-700">
           Message
-          <textarea rows="5" value={text} onChange={(event) => setText(event.target.value)} maxLength={2000} className={`${adminFieldClass} resize-none`} />
+          <textarea maxLength={2000} rows="5" value={text} onChange={(event) => setText(event.target.value)} maxLength={2000} className={`${adminFieldClass} resize-none`} />
         </label>
         <p className="text-xs text-stone-500">Each student gets it as a direct message in Messages{recipients.length > 1 ? "; they do not see who else received it" : ""}.</p>
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
@@ -2067,10 +2313,9 @@ function MessageStudentsDialog({ recipients, reminder, assignment, subject, sect
   );
 }
 
-// "Excused" (joined the class after the deadline) is neither submitted nor
-// missing.
+// "Not submitted" (deadline not reached) is neither submitted nor missing.
 function submissionMatchesFilter(submission, filterBy) {
-  const turnedIn = submission.status !== "Missing" && submission.status !== "Excused";
+  const turnedIn = !["Missing", "Not submitted"].includes(submission.status);
   if (filterBy === "Submitted") return turnedIn;
   if (filterBy === "Missing") return submission.status === "Missing";
   if (filterBy === "Late") return submission.isLate;
@@ -2083,9 +2328,14 @@ function SubmissionReview({
   submission,
   subject,
   section,
+  backLabel,
   onBack,
   onSave,
+  position,
+  onPrev,
+  onNext,
 }) {
+  const turnedIn = !["Missing", "Not submitted"].includes(submission.status);
   const [score, setScore] = useState(submission.grade?.toString() ?? "");
   const [feedback, setFeedback] = useState(submission.feedback ?? "");
   const [showError, setShowError] = useState(false);
@@ -2093,9 +2343,11 @@ function SubmissionReview({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [confirmingGrade, setConfirmingGrade] = useState(false);
-  const [confirmingBack, setConfirmingBack] = useState(false);
+  // Leaving with an unsaved grade (Back, Previous or Next) asks first.
+  const [pendingLeave, setPendingLeave] = useState(null);
   const [messaging, setMessaging] = useState(false);
   const [messageNotice, setMessageNotice] = useState("");
+  const [fullScreenFile, setFullScreenFile] = useState(null);
   const hasUnsavedGrade =
     score !== (submission.grade?.toString() ?? "") ||
     feedback !== (submission.feedback ?? "");
@@ -2106,6 +2358,13 @@ function SubmissionReview({
     Number.isFinite(numericScore) &&
     numericScore >= 0 &&
     numericScore <= assignment.maxPoints;
+  const type = assignment.submissionType ?? "text_file";
+  const { showsText, showsFile } = submissionParts(type, Boolean(submission.text?.trim()), Boolean(submission.fileName));
+  const previousAttempts = submission.previousAttempts ?? [];
+  const leave = (action) => {
+    if (hasUnsavedGrade) setPendingLeave(() => action);
+    else action();
+  };
 
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -2137,37 +2396,55 @@ function SubmissionReview({
     }
   };
 
+  const navButton =
+    "inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-700 hover:bg-amber-50 hover:text-school-red disabled:cursor-not-allowed disabled:opacity-40";
+
   return (
     <div>
       <div className="border-b border-stone-100 px-5 py-4 sm:px-6">
-        <button
-          type="button"
-          onClick={() => {
-            if (hasUnsavedGrade) setConfirmingBack(true);
-            else onBack();
-          }}
-          className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Submission List
-        </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            // Back is a step in the browser's history: the portal asks about an
+            // unsaved grade there (asking here too would ask twice).
+            onClick={onBack}
+            className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            {backLabel}
+          </button>
+          {position && position.total > 1 && (
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={!onPrev} onClick={() => leave(onPrev)} className={navButton}>
+                <ChevronLeft className="h-4 w-4" /> Previous student
+              </button>
+              <span className="text-sm tabular-nums text-stone-500">{position.index} of {position.total}</span>
+              <button type="button" disabled={!onNext} onClick={() => leave(onNext)} className={navButton}>
+                Next student <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
         <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-school-red">
           Student Submission
         </p>
-        <h2 className="mt-1 text-2xl font-semibold text-stone-900">
-          {assignment.title}
-        </h2>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-2xl font-semibold text-stone-900">
+            {assignment.title}
+          </h2>
+          <span className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700" title="What students may hand in for this assignment">
+            Accepts: {submissionTypeLabels[type].toLowerCase()}
+          </span>
+        </div>
         <p className="mt-1 text-sm text-stone-500">
           {subject.name} / {section.name}
         </p>
       </div>
 
       <div className="grid grid-cols-1 gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <article className="space-y-5 rounded-xl border border-stone-200 bg-white p-5">
+        <article className="min-w-0 space-y-5 rounded-xl border border-stone-200 bg-white p-5">
           <div className="flex items-center gap-3">
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-              {getInitials(submission.name)}
-            </span>
+            <UserAvatar userId={submission.id} name={submission.name} className="h-12 w-12 bg-school-red text-xs font-black text-white" />
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
                 Student
@@ -2201,7 +2478,7 @@ function SubmissionReview({
             />
           )}
 
-          <dl className="grid grid-cols-1 gap-3 rounded-xl bg-stone-50 p-4 sm:grid-cols-3">
+          <dl className="grid grid-cols-2 gap-3 rounded-xl bg-stone-50 p-4 xl:grid-cols-4">
             <SubmissionDetail label="Status">
               <span
                 className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyles[submission.status]}`}
@@ -2211,48 +2488,90 @@ function SubmissionReview({
             </SubmissionDetail>
             <SubmissionDetail label="Submitted">
               {submission.submittedAt}
+              {submission.isLate && <span className="block text-xs font-bold text-school-red">Submitted late</span>}
+            </SubmissionDetail>
+            <SubmissionDetail label="Attempt">
+              {turnedIn && submission.attempts > 0
+                ? `Attempt ${submission.attempts} of ${submissionAttemptLimit}`
+                : "-"}
             </SubmissionDetail>
             <SubmissionDetail label="Maximum points">
               {assignment.maxPoints}
             </SubmissionDetail>
           </dl>
 
-          <div>
+          <div className="space-y-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">
               Submitted work
             </p>
-            <div className="mt-2 flex items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 p-4">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-red-50 text-school-red">
-                <FileText className="h-5 w-5" />
-              </span>
-              <span className="min-w-0">
-                <b className="block truncate text-sm text-stone-900">
-                  {submission.fileName || (submission.text ? "Written response" : "No file attached")}
-                </b>
-                <span className="text-xs text-stone-500">
-                  {submission.text || "Student attachment"}
-                </span>
-              </span>
-              {submission.fileName && submission.submissionId && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    downloadSubmissionFile(submission.submissionId, submission.fileName).catch((error) =>
-                      setSaveError(error.message),
-                    )
-                  }
-                  className="ml-auto shrink-0 rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-school-red hover:bg-red-50"
-                >
-                  Download
-                </button>
-              )}
-            </div>
+            {!turnedIn ? (
+              <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50 p-4">
+                <b className="block text-sm text-stone-900">Nothing handed in yet</b>
+                <span className="text-xs text-stone-500">You can still record a score, for example for work handed in on paper.</span>
+              </div>
+            ) : (
+              <>
+                {showsText && <WrittenAnswer text={submission.text} />}
+                {showsFile && (
+                  submission.fileName && submission.submissionId ? (
+                    <SubmittedFile
+                      submissionId={submission.submissionId}
+                      fileName={submission.fileName}
+                      fileSize={submission.fileSize}
+                      onFullScreen={() => setFullScreenFile({ fileName: submission.fileName, fileSize: submission.fileSize })}
+                      onError={setSaveError}
+                    />
+                  ) : (
+                    <NoFile />
+                  )
+                )}
+              </>
+            )}
+            {previousAttempts.length > 0 && (
+              <details className="rounded-xl border border-stone-200 bg-white">
+                <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-school-red">
+                  View previous attempts ({previousAttempts.length})
+                </summary>
+                <div className="space-y-4 border-t border-stone-100 p-4">
+                  {previousAttempts.map((attempt) => (
+                    <div key={attempt.attemptNo} className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+                        Attempt {attempt.attemptNo} · Submitted {attempt.submittedAt}
+                        {attempt.late && <span className="text-school-red"> · Submitted late</span>}
+                      </p>
+                      {(attempt.text || !attempt.fileName) && <WrittenAnswer text={attempt.text} />}
+                      {attempt.fileName && (
+                        <SubmittedFile
+                          submissionId={submission.submissionId}
+                          attemptNo={attempt.attemptNo}
+                          fileName={attempt.fileName}
+                          fileSize={attempt.fileSize}
+                          preview={false}
+                          onFullScreen={() => setFullScreenFile({ attemptNo: attempt.attemptNo, fileName: attempt.fileName, fileSize: attempt.fileSize })}
+                          onError={setSaveError}
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
           </div>
+          {fullScreenFile && (
+            <SubmissionFileViewer
+              submissionId={submission.submissionId}
+              attemptNo={fullScreenFile.attemptNo ?? null}
+              fileName={fullScreenFile.fileName}
+              fileSize={fullScreenFile.fileSize}
+              studentName={submission.name}
+              onClose={() => setFullScreenFile(null)}
+            />
+          )}
         </article>
 
         <form
           onSubmit={handleSubmit}
-          className="rounded-xl border border-stone-200 bg-stone-50 p-5"
+          className="rounded-xl border border-stone-200 bg-stone-50 p-5 lg:sticky lg:top-4 lg:self-start"
         >
           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
             Grade submission
@@ -2300,7 +2619,7 @@ function SubmissionReview({
             Feedback{" "}
             <span className="font-normal text-stone-500">(optional)</span>
           </label>
-          <textarea
+          <textarea maxLength={1000}
             id="submission-feedback"
             rows="5"
             value={feedback}
@@ -2319,7 +2638,7 @@ function SubmissionReview({
             className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-3 text-sm font-semibold text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70"
           >
             <Save className="h-4 w-4" />
-            {saving ? "Saving grade..." : "Save Grade"}
+            {saving ? "Saving grade..." : "Save grade"}
           </button>
           {saved && (
             <FeedbackBanner className="mt-3" onDismiss={() => setSaved(false)}>
@@ -2339,7 +2658,7 @@ function SubmissionReview({
       </div>
       <ConfirmDialog
         open={confirmingGrade}
-        title="Save This Student's Grade?"
+        title="Save this student's grade?"
         message={`Record ${numericScore} out of ${assignment.maxPoints} for ${submission.name} in “${assignment.title}”? The student submission will be marked as graded.`}
         confirmLabel="Save grade"
         processingLabel="Saving grade..."
@@ -2348,28 +2667,35 @@ function SubmissionReview({
         onConfirm={confirmGradeSave}
       />
       <ConfirmDialog
-        open={confirmingBack}
-        title="Discard Unsaved Changes?"
-        message="You have unsaved changes. If you return to the submission list, your changes will be lost."
-        confirmLabel="Discard Changes"
-        cancelLabel="Stay on Page"
+        open={Boolean(pendingLeave)}
+        title="Discard unsaved changes?"
+        message="You have an unsaved score or feedback. If you leave this student now, your changes will be lost."
+        confirmLabel="Discard changes"
+        cancelLabel="Stay on page"
         variant="warning"
-        onCancel={() => setConfirmingBack(false)}
-        onConfirm={onBack}
+        onCancel={() => setPendingLeave(null)}
+        onConfirm={() => {
+          const action = pendingLeave;
+          setPendingLeave(null);
+          action?.();
+        }}
       />
     </div>
   );
 }
 
-function GradesTable({ assignments, subject, section }) {
-  const students = assignments[0]?.submissions ?? [];
+// Scores for every assignment; click a score to grade that student's work,
+// or an assignment's name to see all its submissions.
+function GradesTable({ assignments, subject, section, onOpenAssignment, onOpenSubmission }) {
+  const { getClassRoster } = useTeacherData();
+  const students = getClassRoster(section);
 
   return (
     <div>
       <WorkspaceHeading
         eyebrow={`${subject.name} / ${section.name}`}
         title="Grades"
-        description="Consolidated scores for graded assignments in this class."
+        description="Click a score to grade or change it. Click an assignment's name to see all its submissions."
       />
       <div className="overflow-x-auto p-4 sm:p-5">
         <table className="w-full min-w-[760px] border-separate border-spacing-0 overflow-hidden rounded-xl border border-stone-200 text-left">
@@ -2381,14 +2707,21 @@ function GradesTable({ assignments, subject, section }) {
               {assignments.map((assignment) => (
                 <th
                   key={assignment.id}
-                  className="border-b border-stone-200 px-4 py-3 text-center font-semibold"
+                  className="border-b border-stone-200 px-2 py-2 text-center font-semibold"
                 >
-                  <span className="block text-stone-700 normal-case tracking-normal">
-                    {assignment.title}
-                  </span>
-                  <span className="mt-0.5 block text-[10px] font-bold">
-                    /{assignment.maxPoints}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAssignment(assignment.id)}
+                    title={`See all submissions for ${assignment.title}`}
+                    className="w-full rounded-lg px-2 py-1 hover:bg-amber-50 hover:text-school-red"
+                  >
+                    <span className="block text-stone-700 normal-case tracking-normal">
+                      {assignment.title}
+                    </span>
+                    <span className="mt-0.5 block text-xs font-bold">
+                      /{assignment.maxPoints}
+                    </span>
+                  </button>
                 </th>
               ))}
               <th className="border-b border-stone-200 px-4 py-3 text-center font-semibold">
@@ -2398,42 +2731,43 @@ function GradesTable({ assignments, subject, section }) {
           </thead>
           <tbody className="divide-y divide-stone-100">
             {students.map((student) => {
-              const grades = assignments.map(
-                (assignment) =>
-                  assignment.submissions.find(
-                    (submission) => submission.id === student.id,
-                  )?.grade ?? null,
+              const records = assignments.map((assignment) =>
+                assignment.submissions.find((submission) => submission.id === student.user_id) ?? null,
               );
-              const gradedScores = grades.filter((grade) => grade !== null);
-              const average = gradedScores.length
-                ? gradedScores.reduce((total, grade) => total + grade, 0) /
-                  gradedScores.length
-                : null;
+              // The Gradebook's rule (utils/grading): percent of points, missing work as 0.
+              const average = gradeTotals(
+                records.map((record, index) => ({ status: workStatus(record), score: record?.grade ?? null, maxScore: assignments[index].maxPoints })),
+              ).percent;
 
               return (
-                <tr key={student.id} className="hover:bg-amber-50">
+                <tr key={student.user_id} className="hover:bg-amber-50/50">
                   <td className="px-4 py-3">
                     <span className="flex items-center gap-3">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-school-red text-[9px] font-black text-white">
-                        {getInitials(student.name)}
-                      </span>
+                      <UserAvatar userId={student.user_id} name={student.name} className="h-8 w-8 bg-school-red text-xs font-black text-white" />
                       <b className="text-sm text-stone-800">{student.name}</b>
                     </span>
                   </td>
-                  {grades.map((grade, index) => (
-                    <td
-                      key={assignments[index].id}
-                      className="px-4 py-3 text-center text-sm font-bold text-stone-800"
-                    >
-                      {grade ?? "-"}
+                  {records.map((record, index) => (
+                    <td key={assignments[index].id} className="px-2 py-1.5 text-center">
+                      {record ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenSubmission(assignments[index].id, student.user_id)}
+                          aria-label={`Grade ${student.name}: ${assignments[index].title}`}
+                          title={record.grade === null ? `${record.status} – click to grade` : "Click to change the grade"}
+                          className={`w-full rounded-lg px-2 py-2 text-sm font-bold hover:bg-amber-100 hover:text-school-red ${
+                            record.grade !== null ? "text-stone-800" : record.status === "Missing" ? "text-school-red" : "text-stone-400"
+                          }`}
+                        >
+                          {record.grade ?? (record.status === "Missing" ? "Missing" : record.status === "Not submitted" ? "-" : "To grade")}
+                        </button>
+                      ) : (
+                        <span className="text-sm text-stone-300" title="Joined the class after the deadline, so this was not given to them">Not given</span>
+                      )}
                     </td>
                   ))}
                   <td className="bg-stone-50 px-4 py-3 text-center text-sm font-bold text-school-red">
-                    {average === null
-                      ? "-"
-                      : Number.isInteger(average)
-                        ? average
-                        : average.toFixed(1)}
+                    {average === null ? "-" : `${average}%`}
                   </td>
                 </tr>
               );
@@ -2448,7 +2782,7 @@ function GradesTable({ assignments, subject, section }) {
 function SubmissionDetail({ label, children }) {
   return (
     <div>
-      <dt className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+      <dt className="text-xs font-semibold uppercase tracking-wider text-stone-400">
         {label}
       </dt>
       <dd className="mt-1 text-sm font-bold text-stone-800">{children}</dd>
@@ -2469,13 +2803,6 @@ function WorkspaceHeading({ eyebrow, title, description, action }) {
       {action && <div className="shrink-0">{action}</div>}
     </div>
   );
-}
-
-function getInitials(name) {
-  return name
-    .split(" ")
-    .map((part) => part[0])
-    .join("");
 }
 
 function Placeholder({ tab, subject, section }) {

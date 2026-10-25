@@ -15,10 +15,12 @@ import {
 import useCurrentTime from "../hooks/useCurrentTime";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import { formatRelativeTime } from "../utils/dateTime";
-import { savedUserName } from "../utils/savedUser";
+import { savedUserIsOwner, savedUserName } from "../utils/savedUser";
 
 function Header({
   onMenuClick,
+  // Something new in Messages or Peer Learning: a dot on the phone menu button.
+  menuHasNew = false,
   onNavigate,
   onOpenNotification,
   darkMode,
@@ -37,7 +39,7 @@ function Header({
   const roleLabel = isAdmin ? "Administrator" : isTeacher ? "Teacher" : "Student";
   const displayName = identity?.name || savedUserName() || roleLabel;
   const displayMeta = identity?.detail || (isAdmin
-    ? "Portal Administration"
+    ? (savedUserIsOwner() ? "System Owner" : "Portal Administration")
     : isTeacher
       ? "Faculty"
       : "Student");
@@ -141,10 +143,13 @@ function Header({
         <button
           type="button"
           onClick={onMenuClick}
-          className="portal-mobile-menu-button grid h-8 w-8 shrink-0 place-items-center rounded-lg text-base text-stone-600 hover:bg-amber-50 md:h-9 md:w-9 md:rounded-xl md:text-lg lg:hidden"
-          aria-label="Open navigation"
+          className="portal-mobile-menu-button relative grid h-8 w-8 shrink-0 place-items-center rounded-lg text-base text-stone-600 hover:bg-amber-50 md:h-9 md:w-9 md:rounded-xl md:text-lg lg:hidden"
+          aria-label={menuHasNew ? "Open navigation, new messages or Peer Learning activity" : "Open navigation"}
         >
           ☰
+          {menuHasNew && (
+            <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-school-red ring-2 ring-white" />
+          )}
         </button>
 
         {/* School Name */}
@@ -319,9 +324,12 @@ function Header({
             {displayName}
           </p>
 
-          <p className="mt-0.5 text-xs font-medium text-stone-500">
-            {displayMeta}
-          </p>
+          {/* Students: name only (the section is on their profile page). */}
+          {(isAdmin || isTeacher) && (
+            <p className="mt-0.5 text-xs font-medium text-stone-500">
+              {displayMeta}
+            </p>
+          )}
         </div>
 
         {/* Profile Menu */}
@@ -371,7 +379,9 @@ function Header({
                   <p className="truncate font-semibold text-stone-900">
                     {displayName}
                   </p>
-                  <p className="mt-0.5 text-xs text-stone-500">{displayMeta}</p>
+                  {(isAdmin || isTeacher) && (
+                    <p className="mt-0.5 text-xs text-stone-500">{displayMeta}</p>
+                  )}
                 </div>
               </div>
 

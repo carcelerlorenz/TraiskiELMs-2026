@@ -10,7 +10,7 @@ import { notifyUsers } from '../utils/notify.js';
 
 const discussionTypes = ['Question', 'Study Tip', 'Resource', 'Idea'];
 // Different students reporting the same post or comment hide it until reviewed.
-const autoHideReports = 3;
+const autoHideReports = 10;
 
 const reportReasons = [
   'Inappropriate language',
@@ -69,6 +69,48 @@ const notifyPeer = (userIds, title, message) =>
   notifyUsers(userIds, { title, message, category: 'Community', page: 'Peer Learning' });
 
 const quoted = (text, max = 60) => `“${text.length > max ? `${text.slice(0, max - 1)}…` : text}”`;
+
+// For the Peer Learning menu dot: new posts by others (Peer Learning is
+// school-wide) since the user last opened it. (Replies, approvals and other events about
+// the user's own posts come as bell notifications; the page counts those.)
+export const getPeerActivity = async (req, res) => {
+  try {
+    const userId = req.user.user_id;
+    const [[profile]] = await pool.query('SELECT peer_seen_at FROM user_profiles WHERE user_id = ?', [userId]);
+    if (!profile?.peer_seen_at) {
+      // First time: start counting from now rather than from every old post.
+      await pool.query('UPDATE user_profiles SET peer_seen_at = NOW() WHERE user_id = ?', [userId]);
+      return res.json({ success: true, data: { newPosts: 0 } });
+    }
+    const [[row]] = await pool.query(
+      `SELECT COUNT(*) AS newPosts FROM discussions d
+       WHERE d.status = 'active' AND d.created_by <> ? AND d.created_at > ?`,
+      [userId, profile.peer_seen_at]
+    );
+    res.json({ success: true, data: { newPosts: Number(row.newPosts) } });
+  } catch (error) {
+    if (dbErrorResponse(res, error)) return;
+    console.error('Peer activity error:', error);
+    res.status(500).json({ success: false, message: 'Error checking Peer Learning activity' });
+  }
+};
+
+// Opening Peer Learning: new posts are seen, and the user's Peer Learning
+// notifications are read (the bell and the menu dot clear together).
+export const markPeerSeen = async (req, res) => {
+  try {
+    await pool.query('UPDATE user_profiles SET peer_seen_at = NOW() WHERE user_id = ?', [req.user.user_id]);
+    await pool.query(
+      "UPDATE notifications SET is_read = 1 WHERE user_id = ? AND link_page = 'Peer Learning' AND is_read = 0",
+      [req.user.user_id]
+    );
+    res.json({ success: true });
+  } catch (error) {
+    if (dbErrorResponse(res, error)) return;
+    console.error('Mark Peer Learning seen error:', error);
+    res.status(500).json({ success: false, message: 'Error updating Peer Learning activity' });
+  }
+};
 
 export const getDiscussions = async (req, res) => {
   try {

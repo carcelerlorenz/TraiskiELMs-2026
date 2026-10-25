@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   ArrowLeft,
@@ -8,10 +8,12 @@ import {
   Circle,
   ClipboardCheck,
   Download,
+  Eye,
   FileText,
   GraduationCap,
   Search,
   Lock,
+  Target,
   Megaphone,
   Play,
   Presentation,
@@ -22,7 +24,8 @@ import {
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
 import { maxAttempts, studentStatusLabel } from "../../utils/studentApi";
-import { downloadSubmissionFile, openModuleHandout, openModuleMaterial } from "../../utils/sharedApi";
+import { downloadFile, moduleHandoutPath, moduleMaterialPath } from "../../utils/sharedApi";
+import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import { formatRelativeTime, formatSchoolDate } from "../../utils/dateTime";
 import LessonView from "./LessonView";
@@ -37,6 +40,11 @@ import cover5 from "../../../PHOTO/optimized/Cover1 (5).webp";
 import cover6 from "../../../PHOTO/optimized/Cover1 (6).webp";
 import cover7 from "../../../PHOTO/optimized/Cover1 (7).webp";
 import cover8 from "../../../PHOTO/optimized/Cover1 (8).webp";
+import MyMastery from "./MyMastery";
+import { countWords } from "../../utils/sharedApi";
+import { plural } from "../../utils/plural";
+import YourSubmission from "./YourSubmission";
+import { currentView, recordView, viewBack } from "../../utils/portalHistory";
 
 const moduleCovers = [
   cover1,
@@ -77,6 +85,7 @@ function ProgressPie({ percent }) {
 const courseTabs = [
   ["Modules", BookOpen],
   ["Assignments", ClipboardCheck],
+  ["My Mastery", Target],
   ["Classmates", UsersRound],
   ["Teacher", GraduationCap],
 ];
@@ -93,6 +102,10 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
     actions,
   } = useStudentData();
   const activeSubject = findSubject(subjectCode) ?? enrolledSubjects[0] ?? null;
+  // The open tab, lesson and assignment are also kept in the browser's history
+  // (utils/portalHistory), so Back and Forward, a refresh and a copied link
+  // return to them.
+  const initialView = currentView("Modules", { subjectCode: activeSubject?.code });
   const currentTime = useCurrentTime();
   const assignments = activeSubject ? courseAssignments[activeSubject.code] ?? [] : [];
   const modules = getCourseModules(activeSubject);
@@ -111,27 +124,30 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
     enrolledSubjects.findIndex((course) => course.code === activeSubject?.code),
   );
   const subjectCoverStep = [1, 3, 5, 7][subjectCoverOffset % 4];
-  const [activeTab, setActiveTab] = useState(initialTab);
-  const [expandedModule, setExpandedModule] = useState(0);
-  const [openLessonId, setOpenLessonId] = useState(null);
+  const [activeTab, setActiveTab] = useState(initialView?.courseTab ?? initialTab);
+  // All modules start closed: nothing opens until the student clicks
+  // (each card's Resume / Start opens the right lesson directly).
+  const [expandedModule, setExpandedModule] = useState(-1);
+  const [openLessonId, setOpenLessonId] = useState(initialView?.lessonId ?? null);
   const openLessonModule = modules.find((module) => module.lessons.some((lesson) => lesson.id === openLessonId)) ?? null;
   const workspaceRef = useRef(null);
-  const openLesson = (lessonId) => {
-    setOpenLessonId(lessonId);
+  const openLesson = (lessonId, mode = "child") => {
+    showView({ courseTab: "Modules", lessonId, assignmentId: null }, mode);
     workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const [openingHandoutId, setOpeningHandoutId] = useState(null);
   const [handoutError, setHandoutError] = useState("");
-  const [selectedAssignmentId, setSelectedAssignmentId] = useState(null);
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState(initialView?.assignmentId ?? null);
   const selectedAssignment = assignments.find((item) => item.id === selectedAssignmentId) ?? null;
   const setSelectedAssignment = (assignment) => setSelectedAssignmentId(assignment?.id ?? null);
   const [preparingAnswer, setPreparingAnswer] = useState(false);
   const [attachmentFile, setAttachmentFile] = useState(null);
+  const [answerText, setAnswerText] = useState(() => studentSubmissions[`${activeSubject?.code}:${initialView?.assignmentId}`]?.text ?? "");
   const [saving, setSaving] = useState(false);
-  const [submissionStatus, setSubmissionStatus] = useState("");
+  const [submissionStatus, setSubmissionStatus] = useState(() => studentSubmissions[`${activeSubject?.code}:${initialView?.assignmentId}`]?.status ?? "");
   const [submissionFeedback, setSubmissionFeedback] = useState(null);
-  const [viewingSubmission, setViewingSubmission] = useState(false);
   const [confirmingSubmission, setConfirmingSubmission] = useState(false);
+  const [confirmingNewAttempt, setConfirmingNewAttempt] = useState(false);
   const [pendingAssignment, setPendingAssignment] = useState(null);
   const selectedSubmissionRecord = selectedAssignment
     ? studentSubmissions[`${activeSubject.code}:${selectedAssignment.id}`]
@@ -141,33 +157,80 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
   const attemptsUsed = selectedSubmissionRecord?.attempts ?? 0;
   const alreadySubmitted = selectedSubmissionRecord?.status === "Submitted for grading";
   const attemptsLeft = maxAttempts - attemptsUsed;
-  const hasUnsavedSubmission = Boolean(preparingAnswer && selectedAssignment && attachmentFile);
+  // What the teacher asked for: a written answer, a file, or both.
+  const takesText = selectedAssignment?.submissionType !== "file";
+  const takesFile = selectedAssignment?.submissionType !== "text";
+  const textChanged = answerText !== (selectedSubmissionRecord?.text ?? "");
+  const hasUnsavedSubmission = Boolean(preparingAnswer && selectedAssignment && (attachmentFile || textChanged));
+  const hasAnswer = selectedAssignment?.submissionType === "text"
+    ? Boolean(answerText.trim())
+    : selectedAssignment?.submissionType === "file"
+      ? Boolean(attachmentName)
+      : Boolean(attachmentName || answerText.trim());
+  const missingAnswerMessage = selectedAssignment?.submissionType === "text"
+    ? "Write your answer first."
+    : selectedAssignment?.submissionType === "file"
+      ? "Add your file first."
+      : "Write your answer or add a file first.";
   useUnsavedChanges(hasUnsavedSubmission);
 
+  // Which assignment's form is filled in, so returning to it with Forward
+  // (after Back) keeps what was typed.
+  const [formAssignmentId, setFormAssignmentId] = useState(initialView?.assignmentId ?? null);
   const loadAssignment = (assignment) => {
     const savedSubmission =
       studentSubmissions[`${activeSubject.code}:${assignment.id}`];
     setSelectedAssignment(assignment);
-    setPreparingAnswer(Boolean(savedSubmission));
+    setFormAssignmentId(assignment.id);
+    // Saved work opens read-only (Your submission); editing is a new attempt.
+    setPreparingAnswer(false);
     setAttachmentFile(null);
-    setViewingSubmission(
-      savedSubmission?.status === "Submitted for grading",
-    );
-    setSubmissionStatus(
-      savedSubmission?.status ?? (assignment.score === null
-        ? "Nothing submitted yet"
-        : "Submitted and graded"),
-    );
+    setAnswerText(savedSubmission?.text ?? "");
+    // No banner for "nothing submitted yet": the sidebar already says so.
+    setSubmissionStatus(savedSubmission?.status ?? "");
   };
 
+  const applyView = (view) => {
+    setActiveTab(view.courseTab ?? "Modules");
+    setOpenLessonId(view.lessonId ?? null);
+    const assignment = assignments.find((item) => item.id === view.assignmentId);
+    if (!assignment) setSelectedAssignmentId(null);
+    else if (assignment.id === formAssignmentId) setSelectedAssignmentId(assignment.id);
+    else loadAssignment(assignment);
+  };
+  // Shows a view and records it as a step in the history (mode: see recordView).
+  const showView = (view, mode = "push") => {
+    const next = { courseTab: activeTab, lessonId: openLessonId, assignmentId: selectedAssignmentId, ...view };
+    applyView(next);
+    recordView({
+      subjectCode: activeSubject.code,
+      courseTab: next.courseTab,
+      lessonId: next.lessonId ?? null,
+      assignmentId: next.assignmentId ?? null,
+    }, mode);
+  };
+  const applyViewRef = useRef(applyView);
+  useEffect(() => {
+    applyViewRef.current = applyView;
+  });
+  // Back and Forward within this subject.
+  useEffect(() => {
+    const sync = () => {
+      const view = currentView("Modules", { subjectCode: activeSubject?.code });
+      if (view) applyViewRef.current(view);
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [activeSubject?.code]);
+
   const saveDraft = async () => {
-    if (!attachmentName) {
-      setSubmissionStatus("Add an attachment first");
+    if (!hasAnswer) {
+      setSubmissionStatus(missingAnswerMessage);
       return;
     }
     setSaving(true);
     try {
-      await actions.saveDraft(selectedAssignment.id, attachmentFile);
+      await actions.saveDraft(selectedAssignment.id, takesFile ? attachmentFile : null, takesText ? answerText : undefined);
       setAttachmentFile(null);
       setSubmissionStatus("Draft saved");
       setSubmissionFeedback(null);
@@ -178,11 +241,13 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
     }
   };
 
-  const openMaterial = async (material) => {
-    setOpeningHandoutId(`material-${material.id}`);
+  // A handout or material: View opens TraiSki's viewer, Download saves it.
+  const [viewingFile, setViewingFile] = useState(null);
+  const downloadModuleFile = async (key, path, name) => {
+    setOpeningHandoutId(key);
     setHandoutError("");
     try {
-      await openModuleMaterial(material.id, material.name);
+      await downloadFile(path, name);
     } catch (error) {
       setHandoutError(error.message);
     } finally {
@@ -190,24 +255,11 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
     }
   };
 
-  const openHandout = async (module) => {
-    setOpeningHandoutId(module.id);
-    setHandoutError("");
-    try {
-      await openModuleHandout(module.id, module.handout.name);
-    } catch (error) {
-      setHandoutError(error.message);
-    } finally {
-      setOpeningHandoutId(null);
-    }
-  };
-
-  const openSubmittedFile = async () => {
-    try {
-      await downloadSubmissionFile(selectedSubmissionRecord.submissionId, selectedSubmissionRecord.attachmentName);
-    } catch (error) {
-      setSubmissionFeedback({ type: "error", message: error.message });
-    }
+  // Back to the saved work without changing it.
+  const cancelEditing = () => {
+    setPreparingAnswer(false);
+    setAttachmentFile(null);
+    setAnswerText(selectedSubmissionRecord?.text ?? "");
   };
 
   const openAssignment = (assignment) => {
@@ -215,15 +267,15 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
       setPendingAssignment(assignment);
       return;
     }
-    loadAssignment(assignment);
+    showView({ courseTab: "Assignments", lessonId: null, assignmentId: assignment.id }, "child");
   };
 
   const requestFinalSubmission = () => {
-    if (!attachmentName) {
-      setSubmissionStatus("Add an attachment first");
+    if (!hasAnswer) {
+      setSubmissionStatus(missingAnswerMessage);
       setSubmissionFeedback({
         type: "error",
-        message: "Add an attachment before submitting this assignment.",
+        message: `${missingAnswerMessage.replace(" first.", "")} before submitting this assignment.`,
       });
       return;
     }
@@ -240,10 +292,10 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
 
   const submitForGrading = async () => {
     try {
-      await actions.submitAssignment(selectedAssignment.id, attachmentFile);
+      await actions.submitAssignment(selectedAssignment.id, takesFile ? attachmentFile : null, takesText ? answerText : undefined);
       setAttachmentFile(null);
       setSubmissionStatus("Submitted for grading");
-      setViewingSubmission(true);
+      setPreparingAnswer(false);
       setSubmissionFeedback({
         type: "success",
         message: `${selectedAssignment.title} was submitted successfully.`,
@@ -312,11 +364,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
             <button
               key={label}
               type="button"
-              onClick={() => {
-                setActiveTab(label);
-                setSelectedAssignment(null);
-                setOpenLessonId(null);
-              }}
+              onClick={() => showView({ courseTab: label, lessonId: null, assignmentId: null })}
               className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-3 text-left text-sm font-medium transition 2xl:w-full 2xl:gap-3 ${
                 activeTab === label
                   ? "bg-school-red text-white shadow-sm"
@@ -343,13 +391,10 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
             <LessonView
               module={openLessonModule}
               lessonId={openLessonId}
-              onBack={() => setOpenLessonId(null)}
-              onOpenLesson={openLesson}
-              onOpenAssignment={(assignment) => {
-                setOpenLessonId(null);
-                setActiveTab("Assignments");
-                openAssignment(assignments.find((item) => item.id === assignment.id) ?? assignment);
-              }}
+              onBack={() => viewBack(() => showView({ lessonId: null }))}
+              // The next or previous lesson replaces this step, so Back returns to the module list.
+              onOpenLesson={(lessonId) => openLesson(lessonId, "replace")}
+              onOpenAssignment={(assignment) => showView({ courseTab: "Assignments", lessonId: null, assignmentId: assignment.id })}
             />
           )}
 
@@ -366,7 +411,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
               {modules.length > 1 && (
                 <label className="flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5">
                   <Search className="h-4 w-4 shrink-0 text-stone-400" />
-                  <input
+                  <input maxLength={100}
                     id="module-search"
                     type="search"
                     value={moduleQuery}
@@ -462,47 +507,25 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                     {isExpanded && (
                       <div className="border-t border-stone-100 bg-stone-50/70">
                         {module.handout && (
-                          <button
-                            type="button"
-                            onClick={() => openHandout(module)}
-                            disabled={openingHandoutId === module.id}
-                            className="flex w-full items-center gap-3 border-b border-stone-100 px-4 py-3 text-left text-sm font-semibold text-school-red transition hover:underline disabled:opacity-60"
-                          >
-                            <FileText className="h-4 w-4 shrink-0" />
-                            <span className="min-w-0 flex-1">
-                              <span className="block">Handout</span>
-                              <span className="block truncate text-xs font-medium text-stone-500">
-                                {module.handout.name}
-                                {module.handout.size ? ` · ${Math.max(1, Math.round(module.handout.size / 1024))} KB` : ""}
-                              </span>
-                            </span>
-                            <span className="flex items-center gap-1.5 text-xs font-bold">
-                              <Download className="h-4 w-4" />
-                              {openingHandoutId === module.id ? "Opening..." : "Open"}
-                            </span>
-                          </button>
+                          <ModuleFileRow
+                            icon={FileText}
+                            title="Handout"
+                            detail={`${module.handout.name}${module.handout.size ? ` · ${Math.max(1, Math.round(module.handout.size / 1024))} KB` : ""}`}
+                            busy={openingHandoutId === `handout-${module.id}`}
+                            onView={() => setViewingFile({ path: moduleHandoutPath(module.id), name: module.handout.name, size: module.handout.size, label: `${module.title} · Handout` })}
+                            onDownload={() => downloadModuleFile(`handout-${module.id}`, moduleHandoutPath(module.id), module.handout.name)}
+                          />
                         )}
                         {module.materials.map((material) => (
-                          <button
+                          <ModuleFileRow
                             key={material.id}
-                            type="button"
-                            onClick={() => openMaterial(material)}
-                            disabled={openingHandoutId === `material-${material.id}`}
-                            className="flex w-full items-center gap-3 border-b border-stone-100 px-4 py-3 text-left text-sm font-semibold text-school-red transition hover:underline disabled:opacity-60"
-                          >
-                            <Presentation className="h-4 w-4 shrink-0" />
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate">{material.title}</span>
-                              <span className="block truncate text-xs font-medium text-stone-500">
-                                From your teacher · {material.name}
-                                {material.size ? ` · ${Math.max(1, Math.round(material.size / 1024))} KB` : ""}
-                              </span>
-                            </span>
-                            <span className="flex items-center gap-1.5 text-xs font-bold">
-                              <Download className="h-4 w-4" />
-                              {openingHandoutId === `material-${material.id}` ? "Opening..." : "Open"}
-                            </span>
-                          </button>
+                            icon={Presentation}
+                            title={material.title}
+                            detail={`From your teacher · ${material.name}${material.size ? ` · ${Math.max(1, Math.round(material.size / 1024))} KB` : ""}`}
+                            busy={openingHandoutId === `material-${material.id}`}
+                            onView={() => setViewingFile({ path: moduleMaterialPath(material.id), name: material.name, size: material.size, label: `${module.title} · From your teacher` })}
+                            onDownload={() => downloadModuleFile(`material-${material.id}`, moduleMaterialPath(material.id), material.name)}
+                          />
                         ))}
                         {!module.lessons.length && !module.handout && !module.materials.length && <p className="px-4 py-3 text-sm text-stone-500">{module.description || "No lessons listed yet."}</p>}
                         {module.lessons.length > 0 && (
@@ -569,7 +592,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
               <div className="p-4 sm:p-5">
                 <button
                   type="button"
-                  onClick={() => setSelectedAssignment(null)}
+                  onClick={() => viewBack(() => showView({ assignmentId: null }))}
                   className="mb-4 flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
                 >
                   <ArrowLeft className="h-4 w-4" /> Back to assignments
@@ -586,12 +609,6 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                     <p className="mt-2 text-sm leading-6 text-stone-600">
                       {selectedAssignment.instructions}
                     </p>
-                    {selectedAssignment.score !== null && selectedAssignment.feedback && (
-                      <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Teacher feedback</p>
-                        <p className="mt-2 text-sm leading-6 text-stone-700">{selectedAssignment.feedback}</p>
-                      </div>
-                    )}
 
                     {selectedAssignment.closed && selectedAssignment.score === null && (
                       <div className="mt-6 flex items-start gap-3 rounded-xl border border-stone-200 bg-stone-50 p-4 text-sm text-stone-600">
@@ -603,7 +620,34 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       <p className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-stone-600">The deadline has passed, but your teacher accepts late work. It will be marked late.</p>
                     )}
 
-                    {selectedAssignment.score === null && !preparingAnswer && !selectedAssignment.closed && (
+                    {selectedSubmissionRecord && !preparingAnswer && (
+                      <YourSubmission record={selectedSubmissionRecord} submissionType={selectedAssignment.submissionType}>
+                        {selectedAssignment.score !== null || selectedSubmissionRecord.status === "Graded" ? (
+                          <p className="text-sm text-stone-500">Graded work is final. Talk to your teacher if you have questions about your grade.</p>
+                        ) : selectedSubmissionRecord.status === "Draft saved" ? (
+                          !selectedAssignment.closed && (
+                            <button type="button" onClick={() => setPreparingAnswer(true)} className="rounded-xl bg-school-red px-4 py-2.5 text-sm font-bold text-white hover:bg-school-red-dark">
+                              Continue editing
+                            </button>
+                          )
+                        ) : selectedAssignment.closed ? (
+                          <p className="text-sm text-stone-500">Your submission is waiting to be graded.</p>
+                        ) : attemptsLeft > 0 ? (
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <p className="text-sm text-stone-600">
+                              You have {plural(attemptsLeft, "attempt")} left. Your new submission will replace your current one for grading.
+                            </p>
+                            <button type="button" onClick={() => setConfirmingNewAttempt(true)} className="shrink-0 rounded-xl border border-school-red px-4 py-2.5 text-sm font-bold text-school-red hover:bg-red-50">
+                              Submit another attempt
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="text-sm font-semibold text-stone-600">No attempts left. Your latest submission will be graded.</p>
+                        )}
+                      </YourSubmission>
+                    )}
+
+                    {selectedAssignment.score === null && !preparingAnswer && !selectedAssignment.closed && !selectedSubmissionRecord && (
                       <button
                         type="button"
                         onClick={() => setPreparingAnswer(true)}
@@ -615,18 +659,45 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
 
                     {selectedAssignment.score === null && preparingAnswer && !selectedAssignment.closed && (
                       <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
-                        <h4 className="font-semibold text-stone-900">
-                          Your answer
-                        </h4>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h4 className="font-semibold text-stone-900">
+                            {alreadySubmitted ? `New attempt (attempt ${attemptsUsed + 1} of ${maxAttempts})` : "Your answer"}
+                          </h4>
+                          {selectedSubmissionRecord && (
+                            <button type="button" onClick={cancelEditing} className="text-sm font-semibold text-stone-600 hover:text-school-red">
+                              Cancel
+                            </button>
+                          )}
+                        </div>
                         <p className="mt-1 text-sm text-stone-500">
-                          Add your file, then save it as a draft or submit it
-                          for grading.
+                          {takesText && takesFile
+                            ? "Write your answer, add a file, or both. Then save it as a draft or submit it for grading."
+                            : takesText
+                              ? "Write your answer, then save it as a draft or submit it for grading."
+                              : "Add your file, then save it as a draft or submit it for grading."}
                         </p>
+                        {takesText && (
+                          <label className="mt-4 block text-sm font-semibold text-stone-800">
+                            Written answer
+                            <textarea
+                              maxLength={20000}
+                              rows={8}
+                              value={answerText}
+                              onChange={(event) => setAnswerText(event.target.value)}
+                              placeholder="Type your answer here. Press Enter to start a new paragraph."
+                              className="mt-2 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-normal leading-6 text-stone-900 outline-none focus:border-school-red"
+                            />
+                            <span className="mt-1 block text-xs font-normal text-stone-500">
+                              {plural(countWords(answerText), "word")} · {answerText.length.toLocaleString("en-US")} / 20,000 characters
+                            </span>
+                          </label>
+                        )}
+                        {takesFile && (<>
                         <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-xl border-2 border-dashed border-school-gold/60 bg-white p-4 text-sm font-bold text-school-red transition hover:border-school-red">
                           <Upload className="h-5 w-5" />
                           <span className="min-w-0 truncate">
                             {attachmentName ||
-                              "Add attachment (PDF, DOCX, image)"}
+                              "Add attachment"}
                           </span>
                           <input
                             type="file"
@@ -640,6 +711,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                           />
                         </label>
                         <p className="mt-2 text-xs text-stone-500">PDF, Word, PowerPoint, Excel, text, image, or ZIP • up to 10 MB</p>
+                        </>)}
                         <div className="mt-4 flex flex-wrap gap-2">
                           {!alreadySubmitted && (
                             <button
@@ -669,61 +741,13 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                         )}
                         {submissionStatus && (
                           <FeedbackBanner
-                            type={submissionStatus === "Add an attachment first" ? "error" : "success"}
+                            type={submissionStatus === missingAnswerMessage ? "error" : "success"}
                             className="mt-3"
                             onDismiss={() => setSubmissionStatus("")}
                           >
                             {submissionStatus}
                           </FeedbackBanner>
                         )}
-                        {submissionStatus === "Submitted for grading" && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setViewingSubmission((current) => !current)
-                            }
-                            className="mt-3 text-sm font-semibold text-school-red hover:underline"
-                          >
-                            {viewingSubmission
-                              ? "Hide submission"
-                              : "View submission →"}
-                          </button>
-                        )}
-                        {viewingSubmission &&
-                          submissionStatus === "Submitted for grading" && (
-                            <div className="mt-3 rounded-xl border border-stone-200 bg-white p-4">
-                              <div className="flex items-center gap-3">
-                                <FileText className="h-5 w-5 shrink-0 text-school-red" />
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-semibold text-stone-800">
-                                    {attachmentName}
-                                  </p>
-                                  <p className="text-xs text-stone-500">
-                                    Submitted {selectedSubmissionRecord?.updatedAt
-                                      ? formatRelativeTime(
-                                          selectedSubmissionRecord.updatedAt,
-                                          currentTime.getTime(),
-                                        )
-                                      : "just now"} • Attempt {Math.max(1, attemptsUsed)} of {maxAttempts}
-                                  </p>
-                                </div>
-                              </div>
-                              <div className="mt-3 flex items-center justify-between border-t border-stone-100 pt-3">
-                                <span className="text-xs font-bold text-emerald-700">
-                                  Submitted for grading
-                                </span>
-                                {selectedSubmissionRecord?.submissionId && selectedSubmissionRecord.attachmentName && !attachmentFile && (
-                                  <button
-                                    type="button"
-                                    onClick={openSubmittedFile}
-                                    className="text-xs font-semibold text-school-red hover:underline"
-                                  >
-                                    Open attached file
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          )}
                       </div>
                     )}
                   </section>
@@ -735,7 +759,13 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       </p>
                       <dl className="mt-3 space-y-3 text-sm">
                         <div className="flex justify-between gap-2">
-                          <dt className="text-stone-500">Type</dt>
+                          <dt className="text-stone-500">Grading period</dt>
+                          <dd className="font-bold text-stone-800">
+                            {selectedAssignment.gradingPeriod || "-"}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-stone-500">Accepts</dt>
                           <dd className="font-bold text-stone-800">
                             {selectedAssignment.type}
                           </dd>
@@ -767,15 +797,39 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       <p className="mt-1 text-xs text-stone-500">
                         {selectedAssignment.score === null
                           ? "Not graded yet"
-                          : "Graded by your teacher"}
+                          : selectedSubmissionRecord?.gradedBy
+                            ? `Graded by ${selectedSubmissionRecord.gradedBy}`
+                            : "Graded by your teacher"}
                       </p>
                     </div>
+                    {selectedAssignment.score !== null && (
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                        <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Teacher feedback</p>
+                        {selectedAssignment.feedback ? (
+                          <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-stone-700">{selectedAssignment.feedback}</p>
+                        ) : (
+                          <p className="mt-2 text-sm text-stone-600">Your teacher didn&apos;t add written feedback.</p>
+                        )}
+                        {(selectedSubmissionRecord?.gradedBy || selectedSubmissionRecord?.gradedAt) && (
+                          <p className="mt-2 text-xs text-stone-500">
+                            {[
+                              selectedSubmissionRecord.gradedBy,
+                              selectedSubmissionRecord.gradedAt && formatSchoolDate(new Date(selectedSubmissionRecord.gradedAt), { month: "short", day: "numeric", year: "numeric" }),
+                            ].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
+                      </div>
+                    )}
                     <div className="rounded-xl border border-stone-200 bg-stone-50 p-4">
                       <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
                         Submission
                       </p>
                       <p className="mt-2 text-sm font-semibold text-stone-600">
-                        {submissionStatus}
+                        {selectedSubmissionRecord?.status === "Draft saved"
+                          ? "Draft (not submitted)"
+                          : selectedSubmissionRecord?.status === "Submitted for grading"
+                            ? "Submitted"
+                            : selectedSubmissionRecord?.status ?? (selectedAssignment.score !== null ? "Graded" : "Nothing submitted yet")}
                       </p>
                       <p className="mt-2 text-xs text-stone-500">
                         Attempts used: {attemptsUsed} of {maxAttempts}
@@ -837,6 +891,14 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                 </div>
               </div>
             ))}
+
+          {activeTab === "My Mastery" && activeSubject && (
+            <MyMastery
+              subject={activeSubject}
+              assignments={assignments}
+              onOpenPeerLearning={() => onNavigate?.("Peer Learning")}
+            />
+          )}
 
           {activeTab === "Classmates" && (
             <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2">
@@ -956,27 +1018,72 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
       <ConfirmDialog
         open={confirmingSubmission}
         title="Submit this assignment for grading?"
-        message={`You are submitting “${selectedAssignment?.title ?? "this assignment"}” with ${attachmentName || "the selected attachment"}. Review the file before continuing.`}
+        message={`You are submitting “${selectedAssignment?.title ?? "this assignment"}” with ${[answerText.trim() && takesText ? "your written answer" : "", attachmentName && takesFile ? attachmentName : ""].filter(Boolean).join(" and ") || "your work"}.${alreadySubmitted ? " It will replace your current submission for grading." : ""} Review it before continuing.`}
         confirmLabel="Submit for grading"
         processingLabel="Submitting..."
         variant="warning"
         onCancel={() => setConfirmingSubmission(false)}
         onConfirm={submitForGrading}
       />
+      {viewingFile && (
+        <SubmissionFileViewer
+          filePath={viewingFile.path}
+          fileName={viewingFile.name}
+          fileSize={viewingFile.size}
+          eyebrow={viewingFile.label}
+          onClose={() => setViewingFile(null)}
+        />
+      )}
+      <ConfirmDialog
+        open={confirmingNewAttempt}
+        title="Start another attempt?"
+        message={`You have ${plural(attemptsLeft, "attempt")} left. Your new submission will replace your current one for grading. Your current work stays in Previous attempts.`}
+        confirmLabel="Start new attempt"
+        variant="warning"
+        onCancel={() => setConfirmingNewAttempt(false)}
+        onConfirm={() => {
+          setConfirmingNewAttempt(false);
+          setAttachmentFile(null);
+          setAnswerText(selectedSubmissionRecord?.text ?? "");
+          setPreparingAnswer(true);
+        }}
+      />
       <ConfirmDialog
         open={Boolean(pendingAssignment)}
-        title="Discard Unsaved Changes?"
+        title="Discard unsaved changes?"
         message="You have unsaved changes. If you open another assignment, your changes will be lost."
-        confirmLabel="Discard Changes"
-        cancelLabel="Stay on Page"
+        confirmLabel="Discard changes"
+        cancelLabel="Stay on page"
         variant="warning"
         onCancel={() => setPendingAssignment(null)}
         onConfirm={() => {
           const assignment = pendingAssignment;
           setPendingAssignment(null);
-          loadAssignment(assignment);
+          showView({ courseTab: "Assignments", lessonId: null, assignmentId: assignment.id }, "child");
         }}
       />
+    </div>
+  );
+}
+
+// A module's handout or teacher material: View (in TraiSki) and Download.
+function ModuleFileRow({ icon: Icon, title, detail, busy, onView, onDownload }) {
+  const action = "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold text-school-red hover:bg-red-50 disabled:opacity-60";
+  return (
+    <div className="flex items-center gap-3 border-b border-stone-100 px-4 py-3 text-sm">
+      <Icon className="h-4 w-4 shrink-0 text-school-red" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold text-school-red">{title}</span>
+        <span className="block truncate text-xs font-medium text-stone-500">{detail}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1">
+        <button type="button" onClick={onView} className={action}>
+          <Eye className="h-4 w-4" /> View
+        </button>
+        <button type="button" onClick={onDownload} disabled={busy} className={action}>
+          <Download className="h-4 w-4" /> {busy ? "Saving..." : "Download"}
+        </button>
+      </span>
     </div>
   );
 }

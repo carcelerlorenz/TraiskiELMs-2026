@@ -5,17 +5,11 @@ import {
   ChevronRight,
   CircleCheck,
   ClipboardList,
-  Lightbulb,
   Search,
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
+import { gradeAndStrand } from "../../utils/studentApi";
 import { savedUserFirstName } from "../../utils/savedUser";
-import {
-  BookOpenIcon,
-  ChartIcon,
-  ClipboardCheckIcon,
-  MessageIcon,
-} from "../../components/PortalIcons";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import useRememberedState from "../../hooks/useRememberedState";
@@ -25,9 +19,9 @@ import {
   getGreeting,
   getMonthMeta,
   getSchoolDateParts,
-  parsePortalDate,
   shiftMonth,
 } from "../../utils/dateTime";
+import DashboardSlides from "../../components/DashboardSlides";
 
 // Unsubmitted work (before or after its deadline), per subject, soonest due
 // first: [{ subject, count, next }], where `next` is the most urgent one.
@@ -74,14 +68,13 @@ function getDeadlineGroups(enrolledSubjects, courseAssignments, now) {
 function Dashboard({
   onNavigate,
   onOpenCalendar,
-  unreadMessages = 0,
 }) {
   const {
     identity,
     enrolledSubjects,
     completedSubjects,
     courseAssignments,
-    studentSubmissions,
+    calendarEvents,
   } = useStudentData();
   const taskGroups = [
     { key: "assignments", label: (count) => `${count} ${count === 1 ? "assignment" : "assignments"}`, icon: ClipboardList, color: "text-school-red" },
@@ -91,7 +84,6 @@ function Dashboard({
       return { ...group, subjects, total: subjects.reduce((sum, item) => sum + item.count, 0) };
     })
     .filter((group) => group.total > 0);
-  const needsPhoto = !identity.avatar && !identity.pendingAvatar;
   const [openTaskGroup, setOpenTaskGroup] = useState(null);
   // To-do arranged by subject (counts) or by deadline date.
   const [todoView, setTodoView] = useRememberedState("dashboard.todoView", "subject");
@@ -115,61 +107,16 @@ function Dashboard({
     ...Array(calendar.firstWeekday).fill(null),
     ...Array.from({ length: calendar.days }, (_, index) => index + 1),
   ];
+  // Days with a deadline, exam, quiz or other event from a teacher.
   const taskDates = useMemo(
     () =>
       new Set(
-        Object.values(courseAssignments)
-          .flat()
-          .map((assignment) => parsePortalDate(assignment.due))
-          .filter(Boolean)
-          .map(
-            (date) =>
-              `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
-          ),
+        calendarEvents.map(
+          ({ date }) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
+        ),
       ),
-    [courseAssignments],
+    [calendarEvents],
   );
-  const allAssignments = Object.values(courseAssignments).flat();
-  const pendingTasks = allAssignments.filter(
-    (assignment) => {
-      if (assignment.status !== "To submit") return false;
-      const subject = enrolledSubjects.find((item) =>
-        (courseAssignments[item.code] ?? []).includes(assignment),
-      );
-      return (
-        studentSubmissions[`${subject?.code}:${assignment.id}`]?.status !==
-        "Submitted for grading"
-      );
-    },
-  ).length;
-  const overallProgress = enrolledSubjects.length
-    ? Math.round(
-        enrolledSubjects.reduce((total, subject) => total + subject.progress, 0) /
-          enrolledSubjects.length,
-      )
-    : 0;
-  const stats = [
-    {
-      value: enrolledSubjects.length,
-      label: "Enrolled Subjects",
-      Icon: BookOpenIcon,
-    },
-    {
-      value: pendingTasks,
-      label: "Pending Tasks",
-      Icon: ClipboardCheckIcon,
-    },
-    {
-      value: unreadMessages,
-      label: "Unread Messages",
-      Icon: MessageIcon,
-    },
-    {
-      value: `${overallProgress}%`,
-      label: "Overall Progress",
-      Icon: ChartIcon,
-    },
-  ];
   // Search by subject name, code or teacher.
   const courseSearch = courseQuery.trim().toLowerCase();
   const visibleSubjects = (courseTab === "enrolled" ? enrolledSubjects : completedSubjects).filter(
@@ -194,98 +141,55 @@ function Dashboard({
 
   return (
     <div className="student-dashboard space-y-5">
-      {/* Welcome */}
-      <section className="student-welcome-banner relative overflow-hidden rounded-2xl bg-school-red shadow-lg">
-        <div className="student-welcome-decoration absolute -right-12 -top-16 h-48 w-48 rounded-full bg-school-gold/20" />
-        <div className="student-welcome-decoration absolute -bottom-24 right-24 h-40 w-40 rounded-full bg-white/5" />
+      {/* Welcome, then the school's events and news (Dashboard Slides) */}
+      <DashboardSlides
+        welcome={
+          <section className="student-welcome-banner relative overflow-hidden rounded-2xl bg-school-red shadow-lg">
+            <div className="student-welcome-decoration absolute -right-12 -top-16 h-48 w-48 rounded-full bg-school-gold/20" />
+            <div className="student-welcome-decoration absolute -bottom-24 right-24 h-40 w-40 rounded-full bg-white/5" />
 
-        <div className="student-welcome-content relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
-          <div>
-            <div className="student-welcome-label mb-3 inline-flex items-center rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-amber-100">
-              STUDENT PORTAL
-            </div>
-
-            <h1 className="student-welcome-title text-2xl font-bold text-white sm:text-4xl">
-              {getGreeting(currentTime)}, {identity.firstName || savedUserFirstName() || "there"}! 👋
-            </h1>
-
-            <p className="student-welcome-copy mt-2 max-w-xl text-sm leading-6 text-red-100">
-              Welcome back to SRTVHS. Keep learning, complete your tasks, and
-              continue building your skills.
-            </p>
-          </div>
-
-          <div className="student-welcome-date shrink-0 rounded-xl border border-white/20 bg-white/10 px-5 py-4 backdrop-blur-sm">
-            <p className="text-xs font-semibold uppercase tracking-wider text-amber-100">
-              Today
-            </p>
-            <p className="mt-1 text-lg font-bold text-white">
-              {formatSchoolDate(currentTime, {
-                weekday: "long",
-                month: "short",
-                day: "numeric",
-              })}
-            </p>
-            <p className="mt-1 text-xs text-red-100">
-              {formatSchoolDate(currentTime, {
-                hour: "numeric",
-                minute: "2-digit",
-                second: "2-digit",
-              })}{" "}
-              • {academicContext.semester} • {identity.section}
-            </p>
-          </div>
-        </div>
-
-        <div className="h-1.5 bg-school-gold" />
-      </section>
-
-      {/* Announcement */}
-      <section className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-white p-4 shadow-sm sm:p-6">
-        <div className="flex gap-4">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-school-gold text-xl text-white">
-            !
-          </div>
-
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-              Announcement
-            </p>
-
-            <h2 className="mt-1 font-semibold text-stone-900">
-              Welcome to the TraiSki Student Portal
-            </h2>
-
-            <p className="mt-1 text-sm leading-6 text-stone-600">
-              Check your subjects, modules, activities, and messages regularly to
-              stay updated with your training.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Statistics */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((stat) => (
-          <article
-            key={stat.label}
-            className="group rounded-2xl border border-stone-200 bg-stone-50 p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-          >
-            <div className="flex items-center gap-4">
-              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-school-red">
-                <stat.Icon className="h-6 w-6" />
-              </div>
-
+            <div className="student-welcome-content relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
               <div>
-                <p className="text-2xl font-bold text-stone-900">
-                  {stat.value}
+                <div className="student-welcome-label mb-3 inline-flex items-center rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-amber-100">
+                  STUDENT PORTAL
+                </div>
+
+                <h1 className="student-welcome-title text-2xl font-bold text-white sm:text-4xl">
+                  {getGreeting(currentTime)}, {identity.firstName || savedUserFirstName() || "there"}! 👋
+                </h1>
+
+                <p className="student-welcome-copy mt-2 max-w-xl text-sm leading-6 text-red-100">
+                  Welcome back to SRTVHS. Keep learning, complete your tasks, and
+                  continue building your skills.
                 </p>
-                <p className="text-sm text-stone-500">{stat.label}</p>
+              </div>
+
+              <div className="student-welcome-date shrink-0 rounded-xl border border-white/20 bg-white/10 px-5 py-4 backdrop-blur-sm">
+                <p className="text-xs font-semibold uppercase tracking-wider text-amber-100">
+                  Today
+                </p>
+                <p className="mt-1 text-lg font-bold text-white">
+                  {formatSchoolDate(currentTime, {
+                    weekday: "long",
+                    month: "short",
+                    day: "numeric",
+                  })}
+                </p>
+                <p className="mt-1 text-xs text-red-100">
+                  {formatSchoolDate(currentTime, {
+                    hour: "numeric",
+                    minute: "2-digit",
+                    second: "2-digit",
+                  })}{" "}
+                  • {academicContext.semester}
+                </p>
               </div>
             </div>
-          </article>
-        ))}
-      </section>
+
+            <div className="absolute inset-x-0 bottom-0 h-1.5 bg-school-gold" />
+          </section>
+        }
+      />
 
       {/* Courses + Right Sidebar */}
       {/* items-start: opening the To-do must not stretch the course cards. */}
@@ -308,7 +212,7 @@ function Dashboard({
             </div>
             <label className="flex w-full items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 sm:w-64">
               <Search className="h-4 w-4 shrink-0 text-stone-400" />
-              <input
+              <input maxLength={100}
                 id="course-search"
                 type="search"
                 value={courseQuery}
@@ -350,7 +254,7 @@ function Dashboard({
                   >
                     {label}
                     <span
-                      className={`ml-2 rounded-full px-2 py-0.5 text-[10px] ${
+                      className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
                         isActive
                           ? "bg-white/20 text-white"
                           : "bg-white text-stone-500"
@@ -394,12 +298,21 @@ function Dashboard({
             role="tabpanel"
             className={`grid flex-1 items-stretch gap-4 p-3 sm:p-5 ${stackedCourses ? "grid-cols-1" : coursesPerPage === 3 ? "grid-cols-3" : "grid-cols-2"}`}
           >
+            {!displayedSubjects.length && (
+              <p className="col-span-full rounded-xl bg-stone-50 px-4 py-10 text-center text-sm leading-6 text-stone-500">
+                {courseSearch
+                  ? "No subjects match your search."
+                  : courseTab === "enrolled"
+                    ? "You are not in any class yet. Your school's TraiSki administrator will add you to your section's classes."
+                    : "No completed subjects yet."}
+              </p>
+            )}
             {displayedSubjects.map((subject) => (
+              <div key={subject.name} className="relative">
               <button
-                key={subject.name}
                 type="button"
                 onClick={() => onNavigate("Modules", subject)}
-                className="group flex h-full min-h-[325px] flex-col overflow-hidden rounded-xl border border-stone-200 bg-white text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:border-school-red/30 hover:shadow-xl"
+                className="group flex h-full min-h-[325px] w-full flex-col overflow-hidden rounded-xl border border-stone-200 bg-white text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:border-school-red/30 hover:shadow-xl"
               >
                 {/* Course Image */}
                 <div className="relative min-h-44 flex-1 overflow-hidden">
@@ -466,7 +379,7 @@ function Dashboard({
                     <span className="text-sm font-medium text-stone-500">
                       {courseTab === "completed"
                         ? "Subject completed"
-                        : "Grade 11 STEM"}
+                        : gradeAndStrand(subject.section)}
                     </span>
 
                     <span className="text-sm font-semibold text-school-red">
@@ -475,6 +388,7 @@ function Dashboard({
                   </div>
                 </div>
               </button>
+              </div>
             ))}
           </div>
         </section>
@@ -526,7 +440,7 @@ function Dashboard({
               </button>
             </div>
 
-            <div className="mt-3 grid grid-cols-7 gap-0.5 text-center text-[10px] font-semibold text-stone-400">
+            <div className="mt-3 grid grid-cols-7 gap-0.5 text-center text-xs font-semibold text-stone-400">
               {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
                 <span key={`${day}-${index}`} className="py-2">
                   {day}
@@ -546,7 +460,7 @@ function Dashboard({
                       })
                     }
                     aria-label={`Open calendar for ${calendar.name} ${day}, ${calendar.year}`}
-                    className={`relative grid h-7 place-items-center rounded-md text-[11px] transition-colors duration-200 ${
+                    className={`relative grid h-7 place-items-center rounded-md text-xs transition-colors duration-200 ${
                       schoolDate.day === day &&
                       schoolDate.monthIndex === calendar.monthIndex &&
                       schoolDate.year === calendar.year
@@ -585,16 +499,6 @@ function Dashboard({
               <TodoSwitch value={todoView} onChange={setTodoView} />
             </div>
             <div className="divide-y divide-stone-100">
-              {needsPhoto && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate("Profile")}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-school-red transition-colors duration-200 hover:bg-amber-100"
-                >
-                  <Lightbulb className="h-4 w-4 shrink-0" />
-                  Add a profile photo
-                </button>
-              )}
 
               {taskGroups.map(({ key, label, icon: Icon, color, subjects, total }) => {
                 const isOpen = openTaskGroup === key;
@@ -639,7 +543,7 @@ function Dashboard({
                 );
               })}
 
-              {!needsPhoto && !taskGroups.length && (
+              {!taskGroups.length && (
                 <p className="flex items-center gap-3 px-4 py-4 text-sm text-stone-500">
                   <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600" />
                   You're all caught up. Nothing to do right now.

@@ -3,6 +3,7 @@ import {
     addModuleMaterial,
     archiveAssignment,
     archiveModule,
+    restoreModule,
     createAssignment,
     createModule,
     getLesson,
@@ -38,6 +39,7 @@ router.post("/classes/:classId/modules", createModule);
 router.put("/classes/:classId/hidden-terms/:period", setTermHidden);
 router.put("/modules/:id", updateModule);
 router.patch("/modules/:id/archive", archiveModule);
+router.patch("/modules/:id/restore", restoreModule);
 router.put("/modules/:id/handout", saveModuleHandout);
 router.delete("/modules/:id/handout", removeModuleHandout);
 router.post("/modules/:id/materials", addModuleMaterial);

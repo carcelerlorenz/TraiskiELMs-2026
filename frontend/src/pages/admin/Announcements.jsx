@@ -48,15 +48,15 @@ function Announcements({ store }) {
   return (
     <div className="space-y-5">
       <AdminPageHeader eyebrow="Portal communications" title="Announcements" description="Publish targeted portal updates for all users, a role, or a specific class, then review the announcement history." />
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
+      <section className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(320px,0.8fr)_minmax(0,1.2fr)]">
         <article className="h-fit rounded-2xl border border-stone-200 bg-white shadow-sm">
           <header className="border-b border-stone-100 px-5 py-4"><p className="text-xs font-semibold uppercase tracking-wider text-school-red">New announcement</p><h2 className="mt-1 text-xl font-semibold text-stone-900">Compose update</h2></header>
           <div className="space-y-4 p-5">
             {feedback && <FeedbackBanner type={feedback.type} onDismiss={() => setFeedback(null)}>{feedback.message}</FeedbackBanner>}
             <label className="block text-sm font-semibold text-stone-700">Audience<select value={form.audienceType} onChange={(event) => { setFeedback(null); setForm((current) => ({ ...current, audienceType: event.target.value })); }} className={adminFieldClass}><option>All users</option><option>Students</option><option>Teachers</option><option>Specific class</option></select></label>
             {form.audienceType === "Specific class" && <label className="block text-sm font-semibold text-stone-700">Class<select value={form.classId} onChange={(event) => setForm((current) => ({ ...current, classId: event.target.value }))} className={adminFieldClass}>{store.classes.map((item) => { const subject = store.subjects.find((entry) => entry.id === item.subjectId); return <option key={item.id} value={item.id}>{item.name} — {subject?.name}</option>; })}</select></label>}
-            <label className="block text-sm font-semibold text-stone-700">Title<input value={form.title} onChange={(event) => { setFeedback(null); setForm((current) => ({ ...current, title: event.target.value })); }} placeholder="Announcement title" className={adminFieldClass} /></label>
-            <label className="block text-sm font-semibold text-stone-700">Message<textarea rows="6" value={form.message} onChange={(event) => { setFeedback(null); setForm((current) => ({ ...current, message: event.target.value })); }} placeholder="Write the complete portal announcement..." className={`${adminFieldClass} resize-none`} /></label>
+            <label className="block text-sm font-semibold text-stone-700">Title<input maxLength={150} value={form.title} onChange={(event) => { setFeedback(null); setForm((current) => ({ ...current, title: event.target.value })); }} placeholder="Announcement title" className={adminFieldClass} /></label>
+            <label className="block text-sm font-semibold text-stone-700">Message<textarea maxLength={2000} rows="6" value={form.message} onChange={(event) => { setFeedback(null); setForm((current) => ({ ...current, message: event.target.value })); }} placeholder="Write the complete portal announcement..." className={`${adminFieldClass} resize-none`} /></label>
             <button type="button" onClick={requestPublish} disabled={publishing || !form.title.trim() || !form.message.trim()} className={`flex w-full items-center justify-center gap-2 ${adminPrimaryButton}`}><Send className="h-4 w-4" />{publishing ? "Publishing..." : "Publish announcement"}</button>
             <p className="text-xs leading-5 text-stone-500">Review the audience and message before publishing. The announcement will also appear in the history.</p>
           </div>
@@ -73,7 +73,7 @@ function Announcements({ store }) {
       </section>
       <ConfirmDialog
         open={Boolean(pendingAnnouncement)}
-        title="Publish This Announcement?"
+        title="Publish this announcement?"
         message={pendingAnnouncement ? `“${pendingAnnouncement.title}” will be published to ${pendingAnnouncement.audience}.` : ""}
         confirmLabel="Publish announcement"
         processingLabel="Publishing..."

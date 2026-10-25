@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import {
-  Check,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -10,13 +9,9 @@ import {
 } from "lucide-react";
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
+import { passwordRules } from "../utils/passwordRules";
+import PasswordChecklist from "./PasswordChecklist";
 
-const passwordRules = [
-  ["At least 8 characters", (value) => value.length >= 8],
-  ["At least one uppercase letter", (value) => /[A-Z]/.test(value)],
-  ["At least one lowercase letter", (value) => /[a-z]/.test(value)],
-  ["At least one number", (value) => /\d/.test(value)],
-];
 
 function PasswordField({
   label,
@@ -33,7 +28,7 @@ function PasswordField({
         className={`mt-2 flex items-center gap-3 rounded-xl border bg-white px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${invalid ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
       >
         <LockKeyhole className="h-5 w-5 shrink-0 text-[#a8a29e]" />
-        <input
+        <input maxLength={128}
           type={visible ? "text" : "password"}
           value={value}
           onChange={onChange}
@@ -168,7 +163,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                       Account security
                     </p>
                     <h1 className="mt-1 text-3xl font-bold text-school-red sm:text-4xl">
-                      Create a New Password
+                      Create a new password
                     </h1>
                   </div>
                 </div>
@@ -179,7 +174,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
 
                 <form onSubmit={submit} className="mt-7 space-y-5">
                   <PasswordField
-                    label="New Password"
+                    label="New password"
                     value={form.password}
                     onChange={(event) => {
                       setSubmitted(false);
@@ -190,24 +185,12 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                     invalid={submitted && !meetsRequirements}
                   />
 
-                  <div className="grid grid-cols-1 gap-2 rounded-xl bg-[#f5f0e9] p-4 sm:grid-cols-2">
-                    {ruleResults.map(([label, passed]) => (
-                      <p
-                        key={label}
-                        className={`flex items-center gap-2 text-xs ${passed ? "font-semibold text-emerald-700" : "text-[#78716c]"}`}
-                      >
-                        <span
-                          className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${passed ? "border-emerald-600 bg-emerald-600 text-white" : "border-[#a8a29e]"}`}
-                        >
-                          {passed && <Check className="h-3 w-3" />}
-                        </span>
-                        {label}
-                      </p>
-                    ))}
+                  <div className="rounded-xl bg-[#f5f0e9] p-4">
+                    <PasswordChecklist value={form.password} />
                   </div>
 
                   <PasswordField
-                    label="Confirm New Password"
+                    label="Confirm new password"
                     value={form.confirmPassword}
                     onChange={(event) => {
                       setSubmitted(false);
@@ -249,7 +232,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                     disabled={saving}
                     className="w-full rounded-xl bg-school-red px-5 py-4 text-base font-semibold text-white shadow-lg shadow-school-red/20 transition hover:-translate-y-0.5 hover:bg-school-red-dark"
                   >
-                    {saving ? "Saving password..." : "Change Password"}
+                    {saving ? "Saving password..." : "Change password"}
                   </button>
                 </form>
               </>

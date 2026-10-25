@@ -16,7 +16,7 @@ Run these in `backend/` (the main README has the full first-time steps):
 5. `npm run dev`: starts the API on port 4000.
 
 Demo logins: `admin`, `teacher123`, `student123`, `teacher456`, `student456`
-(password `12345` outside production).
+(password `Srtvhs@2026` outside production).
 
 ## How the code is organized
 

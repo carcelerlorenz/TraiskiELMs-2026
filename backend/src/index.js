@@ -48,6 +48,9 @@ async function startServer() {
 
         const server = app.listen(PORT, () => {
             console.log(`TraiSki server running on port ${PORT}`);
+            if (!process.env.SEMAPHORE_API_KEY) {
+                console.warn("SMS is in demo mode (no SEMAPHORE_API_KEY): codes are not texted. They show on the page only for a browser on this computer, never in production. Do not put TraiSki online like this.");
+            }
         });
 
         // Stalled clients cannot hold connections open: headers must arrive

@@ -48,7 +48,7 @@ export default function MiniCalendar({ markedDates, onOpenDay }) {
         </button>
       </div>
 
-      <div className="mt-3 grid grid-cols-7 gap-0.5 text-center text-[10px] font-semibold text-stone-400">
+      <div className="mt-3 grid grid-cols-7 gap-0.5 text-center text-xs font-semibold text-stone-400">
         {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
           <span key={`${day}-${index}`} className="py-2">
             {day}
@@ -62,7 +62,7 @@ export default function MiniCalendar({ markedDates, onOpenDay }) {
               type="button"
               onClick={() => onOpenDay({ year: calendar.year, monthIndex: calendar.monthIndex, day })}
               aria-label={`Open calendar for ${calendar.name} ${day}, ${calendar.year}`}
-              className={`relative grid h-7 place-items-center rounded-md text-[11px] transition-colors duration-200 ${
+              className={`relative grid h-7 place-items-center rounded-md text-xs transition-colors duration-200 ${
                 schoolDate.day === day &&
                 schoolDate.monthIndex === calendar.monthIndex &&
                 schoolDate.year === calendar.year

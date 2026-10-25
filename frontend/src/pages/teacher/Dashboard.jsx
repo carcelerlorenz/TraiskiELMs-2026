@@ -24,6 +24,9 @@ import {
   parsePortalDate,
 } from "../../utils/dateTime";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
+import DashboardSlides from "../../components/DashboardSlides";
+import { openAssignmentsOn } from "../../utils/teacherNav";
+import { plural } from "../../utils/plural";
 
 const statusStyle = {
   Ungraded: "bg-red-50 text-school-red",
@@ -230,57 +233,63 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
     setScheduleOpen(false);
     if (label === "Active Classes") onNavigate("Classes");
     if (label === "Total Students") onNavigate("Students");
+    // Straight to the work waiting for a grade.
     if (label === "To Grade") {
-      setTodoGroup("grade");
-      todoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      openAssignmentsOn("to-grade");
+      onNavigate("Assignments");
     }
     if (label === "Submission Rate") focusSubmissions();
   };
 
   return (
     <div className="space-y-5">
-      <section className="relative overflow-hidden rounded-2xl bg-school-red text-white shadow-lg">
-        <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-school-gold/20" />
-        <div className="relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
-          <div>
-            <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-100">
-              Teacher Portal
-            </span>
-            <h1 className="mt-4 text-2xl font-bold sm:text-4xl">
-              {getGreeting(currentTime)}, {profile?.firstName || savedUserFirstName() || "Teacher"}!
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-red-100">
-              Manage your classes, review student work, and keep your learners
-              on track.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setScheduleOpen((value) => !value);
-            }}
-            className="flex w-full items-center justify-between gap-4 rounded-xl border border-white/20 bg-white/10 px-5 py-4 text-left backdrop-blur-sm transition hover:bg-white/15 sm:min-w-56 md:w-auto"
-          >
-            <span>
-              <span className="block text-xs font-semibold uppercase tracking-wider text-amber-100">
-                Today&apos;s classes
-              </span>
-              <span className="mt-1 block text-2xl font-bold">
-                {todaysSchedule.length}
-              </span>
-              <span className="block text-xs text-red-100">
-                {nextClass
-                  ? `Next: ${nextClass.section} • ${nextClass.time}`
-                  : "No more classes scheduled today"}
-              </span>
-            </span>
-            <ChevronDown
-              className={`h-5 w-5 transition ${scheduleOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-        </div>
-        <div className="h-1.5 bg-school-gold" />
-      </section>
+      {/* Welcome, then the school's events and news (Dashboard Slides) */}
+      <DashboardSlides
+        welcome={
+          <section className="relative overflow-hidden rounded-2xl bg-school-red text-white shadow-lg">
+            <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-school-gold/20" />
+            <div className="relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
+              <div>
+                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-100">
+                  Teacher Portal
+                </span>
+                <h1 className="mt-4 text-2xl font-bold sm:text-4xl">
+                  {getGreeting(currentTime)}, {profile?.firstName || savedUserFirstName() || "Teacher"}!
+                </h1>
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-red-100">
+                  Manage your classes, review student work, and keep your learners
+                  on track.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setScheduleOpen((value) => !value);
+                }}
+                className="flex w-full items-center justify-between gap-4 rounded-xl border border-white/20 bg-white/10 px-5 py-4 text-left backdrop-blur-sm transition hover:bg-white/15 sm:min-w-56 md:w-auto"
+              >
+                <span>
+                  <span className="block text-xs font-semibold uppercase tracking-wider text-amber-100">
+                    Today&apos;s classes
+                  </span>
+                  <span className="mt-1 block text-2xl font-bold">
+                    {todaysSchedule.length}
+                  </span>
+                  <span className="block text-xs text-red-100">
+                    {nextClass
+                      ? `Next: ${nextClass.section} • ${nextClass.time}`
+                      : "No more classes scheduled today"}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`h-5 w-5 transition ${scheduleOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+            </div>
+            <div className="absolute inset-x-0 bottom-0 h-1.5 bg-school-gold" />
+          </section>
+        }
+      />
 
       {scheduleOpen && (
         <section className="rounded-2xl border border-stone-200 bg-white shadow-sm">
@@ -393,8 +402,7 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
                       {subject.name}
                     </p>
                     <p className="mt-1 text-xs font-bold text-white/80">
-                      {subject.sections.length} sections •{" "}
-                      {subject.studentCount} students
+                      {plural(subject.sections.length, "section")} • {plural(subject.studentCount, "student")}
                     </p>
                   </div>
                 </div>
@@ -426,7 +434,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
             ref={todoRef}
             now={currentTime.getTime()}
             onOpenClass={onOpenClass}
-            onNavigate={onNavigate}
             openGroup={todoGroup}
             onOpenGroupChange={setTodoGroup}
           />
@@ -502,7 +509,7 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
                     ))}
                   </select>
                 )}
-                <textarea
+                <textarea maxLength={2000}
                   value={message}
                   onChange={(event) => setMessage(event.target.value)}
                   rows="3"
@@ -525,7 +532,7 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
       </section>
       <ConfirmDialog
         open={confirmingAnnouncement}
-        title="Post This Announcement?"
+        title="Post this announcement?"
         message={`Your message will be published to ${announcementAudience}. Review the audience and message before continuing.`}
         confirmLabel="Post announcement"
         processingLabel="Posting..."
@@ -571,7 +578,7 @@ function SubmissionsPanel({
               value={filters[key]}
               onChange={(event) => setFilter(key, event.target.value)}
               aria-label={`Filter by ${key}`}
-              className="min-w-0 rounded-lg border border-stone-200 bg-stone-50 px-2 py-2 text-xs font-semibold text-stone-700"
+              className="min-w-0 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-2 text-sm font-semibold text-stone-700"
             >
               {values.map((value) => (
                 <option key={value}>{value}</option>
@@ -580,16 +587,16 @@ function SubmissionsPanel({
           ))}
         </div>
       </div>
-      <div className="max-h-96 divide-y divide-stone-100 overflow-y-auto">
+      <div className="max-h-[30rem] divide-y divide-stone-100 overflow-y-auto">
         {filtered.length ? (
           filtered.slice(0, 5).map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => onNavigate("Assignments")}
-              className="flex w-full gap-3 px-4 py-3 text-left hover:bg-amber-50"
+              className="flex w-full gap-3 px-4 py-3.5 text-left hover:bg-amber-50"
             >
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-[10px] font-semibold text-white">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-school-red text-sm font-semibold text-white">
                 {item.student
                   .split(" ")
                   .map((part) => part[0])
@@ -597,23 +604,23 @@ function SubmissionsPanel({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex justify-between gap-2">
-                  <b className="truncate text-sm text-stone-800">
+                  <b className="truncate text-base text-stone-900">
                     {item.student}
                   </b>
                   <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold ${statusStyle[item.status]}`}
+                    className={`shrink-0 self-start rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusStyle[item.status]}`}
                   >
                     {item.status}
                   </span>
                 </span>
-                <span className="block truncate text-xs text-stone-500">
+                <span className="block truncate text-sm font-medium text-stone-700">
                   {item.activity}
                 </span>
-                <span className="block truncate text-[10px] text-stone-400">
+                <span className="block truncate text-sm text-stone-500">
                   {item.subject} • {item.section}
                 </span>
-                <span className="mt-1 flex items-center gap-1 text-[10px] text-stone-400">
-                  <Clock3 className="h-3 w-3" />
+                <span className="mt-1 flex items-center gap-1.5 text-sm text-stone-500">
+                  <Clock3 className="h-4 w-4" />
                   {item.submittedAt}
                 </span>
               </span>
@@ -628,7 +635,7 @@ function SubmissionsPanel({
       <button
         type="button"
         onClick={() => onNavigate("Assignments")}
-        className="w-full border-t border-stone-100 px-4 py-3 text-left text-xs font-semibold text-school-red hover:bg-amber-50"
+        className="w-full border-t border-stone-100 px-4 py-3 text-left text-sm font-semibold text-school-red hover:bg-amber-50"
       >
         View all submissions →
       </button>

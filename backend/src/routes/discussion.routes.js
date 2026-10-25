@@ -6,6 +6,8 @@ import {
   deleteDiscussion,
   deleteReply,
   getDiscussions,
+  getPeerActivity,
+  markPeerSeen,
   reportContent,
   resolveReports,
   setReplyHelpful,
@@ -19,6 +21,8 @@ const router = express.Router();
 router.use(authenticateToken, requireRole('student', 'teacher'));
 
 router.get('/', getDiscussions);
+router.get('/activity', getPeerActivity);
+router.post('/seen', markPeerSeen);
 router.post('/', createDiscussion);
 router.post('/reports', reportContent);
 router.patch('/replies/:id/helpful', setReplyHelpful);

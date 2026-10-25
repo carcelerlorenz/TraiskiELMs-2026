@@ -32,7 +32,7 @@ function Ring({ value, total }) {
 function Cell({ label, children }) {
   return (
     <div className="min-w-0">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-400 xl:hidden">{label}</p>
+      <p className="text-xs font-semibold uppercase tracking-wider text-stone-400 xl:hidden">{label}</p>
       {children}
     </div>
   );
@@ -97,7 +97,7 @@ export default function SubjectProgress({ subjects, onOpenSubject }) {
                         <Ring value={report.modulesFinished} total={report.modulesTotal} />
                         <span className="text-sm font-semibold tabular-nums text-stone-800">
                           {report.modulesFinished}/{report.modulesTotal}
-                          <span className="block text-[11px] font-normal text-stone-500">finished</span>
+                          <span className="block text-xs font-normal text-stone-500">finished</span>
                         </span>
                       </span>
                     </Cell>
@@ -107,7 +107,7 @@ export default function SubjectProgress({ subjects, onOpenSubject }) {
                         {report.submitted}/{report.assignmentsTotal}
                       </span>
                       {report.notSubmitted > 0 && (
-                        <span className="block text-[11px] font-semibold text-school-red">{report.notSubmitted} not submitted</span>
+                        <span className="block text-xs font-semibold text-school-red">{report.notSubmitted} not submitted</span>
                       )}
                     </Cell>
 
@@ -115,7 +115,7 @@ export default function SubjectProgress({ subjects, onOpenSubject }) {
                       <span className="block text-sm font-bold tabular-nums text-stone-900">
                         {report.average === null ? "–" : `${report.average}%`}
                       </span>
-                      <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${standingStyles[report.standing]}`}>
+                      <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${standingStyles[report.standing]}`}>
                         {report.standing}
                       </span>
                     </Cell>
@@ -126,7 +126,7 @@ export default function SubjectProgress({ subjects, onOpenSubject }) {
                           <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-school-red" />
                           <span className="min-w-0">
                             <span className="block truncate font-semibold text-stone-800">{report.nextDeadline.title}</span>
-                            <span className="block text-[11px] text-stone-500">{report.nextDeadline.due}</span>
+                            <span className="block text-xs text-stone-500">{report.nextDeadline.due}</span>
                           </span>
                         </span>
                       ) : report.notSubmitted === 0 && report.assignmentsTotal > 0 ? (
@@ -144,7 +144,7 @@ export default function SubjectProgress({ subjects, onOpenSubject }) {
                           <Target className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
                           <span className="min-w-0">
                             <span className="block truncate font-semibold text-stone-800">{report.weakest.name}</span>
-                            <span className="block text-[11px] text-stone-500">{report.weakest.percent}% so far</span>
+                            <span className="block text-xs text-stone-500">{report.weakest.percent}% so far</span>
                           </span>
                         </span>
                       ) : (

@@ -5,7 +5,6 @@ import {
   EyeOff,
   FileStack,
   GraduationCap,
-  ImageUp,
   ListChecks,
   Megaphone,
   School,
@@ -46,7 +45,6 @@ function AdminDashboard({ store, onNavigate }) {
   // with nothing waiting are left out.
   const isActive = (user) => user.status === "Active";
   const attention = [
-    [store.photoRequests.length, "profile photo waiting for approval", "profile photos waiting for approval", ImageUp, "User Management", "Review"],
     [pendingConcerns, "support concern to answer", "support concerns to answer", CircleHelp, "Help & Support", "Answer"],
     [store.peerPosts.filter((post) => post.reports > 0 || post.comments.some((comment) => (comment.reportEntries ?? []).some((report) => report.status !== "Resolved"))).length,
       "reported Peer Learning discussion", "reported Peer Learning discussions", ShieldCheck, "Peer Moderation", "Check"],
@@ -121,7 +119,7 @@ function AdminDashboard({ store, onNavigate }) {
         ))}
       </section>
 
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.8fr)]">
+      <section className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.8fr)]">
         <article className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
           <header className="flex items-center justify-between gap-3 border-b border-stone-100 px-5 py-4">
             <div>

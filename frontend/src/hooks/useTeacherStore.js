@@ -127,6 +127,8 @@ export default function useTeacherStore(sessionKey) {
         run(() => teacherRequests.updateModule(moduleId, changes), "Could not save the module."),
       archiveModule: (moduleId) =>
         run(() => teacherRequests.archiveModule(moduleId), "Could not archive the module."),
+      restoreModule: (moduleId) =>
+        run(() => teacherRequests.restoreModule(moduleId), "Could not restore the module."),
       saveHandout: (moduleId, file) =>
         run(() => teacherRequests.saveHandout(moduleId, file), "Could not upload the handout."),
       removeHandout: (moduleId) =>

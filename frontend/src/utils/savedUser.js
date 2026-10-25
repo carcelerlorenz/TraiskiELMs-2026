@@ -16,3 +16,6 @@ export function savedUserName() {
 export function savedUserFirstName() {
   return savedUser()?.first_name?.trim() ?? "";
 }
+
+// The System Owner (super admin): the one admin who manages admin accounts.
+export const savedUserIsOwner = () => Boolean(savedUser()?.isOwner);

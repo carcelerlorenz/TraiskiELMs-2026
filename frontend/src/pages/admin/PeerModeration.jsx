@@ -20,7 +20,9 @@ import {
   adminFieldClass,
 } from "../../components/admin/AdminUI";
 import usePaged from "../../hooks/usePaged";
+import TextWithLinks from "../../components/admin/TextWithLinks";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
+import { plural } from "../../utils/plural";
 
 function getOpenReports(post) {
   const postReports = (post.reportEntries ?? [])
@@ -50,6 +52,7 @@ function BlockedWords({ store, onNotice, onError }) {
   const [formError, setFormError] = useState("");
   const [showList, setShowList] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [unblocking, setUnblocking] = useState(null);
   const languages = [...new Set(["English", ...store.blockedWords.map((item) => item.language)])].sort();
   const byLanguage = languages.map((name) => [name, store.blockedWords.filter((item) => item.language === name)]);
 
@@ -104,7 +107,7 @@ function BlockedWords({ store, onNotice, onError }) {
       <form onSubmit={add} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_200px_auto] sm:items-end">
         <label className="text-sm font-semibold text-stone-700" htmlFor="blocked-word">
           Word or phrase
-          <input
+          <input maxLength={50}
             id="blocked-word"
             value={word}
             onChange={(event) => {
@@ -137,7 +140,7 @@ function BlockedWords({ store, onNotice, onError }) {
         {language === OTHER_LANGUAGE && (
           <label className="text-sm font-semibold text-stone-700 sm:col-start-2" htmlFor="blocked-word-other-language">
             New language
-            <input
+            <input maxLength={40}
               id="blocked-word-other-language"
               value={otherLanguage}
               onChange={(event) => {
@@ -152,6 +155,20 @@ function BlockedWords({ store, onNotice, onError }) {
         )}
         {formError && <p className="text-sm font-semibold text-school-red sm:col-span-3" role="alert">{formError}</p>}
       </form>
+      <ConfirmDialog
+        open={Boolean(unblocking)}
+        title={`Unblock “${unblocking?.word ?? ""}”?`}
+        message="It will show again in Peer Learning posts, comments and tags. You can block it again anytime."
+        confirmLabel="Unblock word"
+        processingLabel="Unblocking..."
+        variant="warning"
+        onCancel={() => setUnblocking(null)}
+        onConfirm={async () => {
+          const item = unblocking;
+          setUnblocking(null);
+          await save(() => store.actions.removeBlockedWord(item.id), `“${item.word}” is no longer blocked.`);
+        }}
+      />
       {showList && (
         <div className="mt-4 space-y-3 border-t border-stone-100 pt-4">
           {byLanguage.map(([name, items]) => (
@@ -164,7 +181,7 @@ function BlockedWords({ store, onNotice, onError }) {
                     <button
                       type="button"
                       disabled={saving}
-                      onClick={() => save(() => store.actions.removeBlockedWord(item.id), `“${item.word}” is no longer blocked.`)}
+                      onClick={() => setUnblocking(item)}
                       aria-label={`Unblock ${item.word}`}
                       className="grid h-6 w-6 place-items-center rounded-full text-stone-400 hover:bg-red-50 hover:text-school-red"
                     >
@@ -381,10 +398,10 @@ function PeerModeration({ store }) {
                       {post.title}
                     </h2>
                     <p className="mt-2 line-clamp-2 text-sm leading-6 text-stone-600">
-                      {post.body}
+                      <TextWithLinks text={post.body} />
                     </p>
                     <p className="mt-3 text-xs text-stone-400">
-                      {post.author} • {post.created} • {post.comments.length} comments
+                      {post.author} • {post.created} • {plural(post.comments.length, "comment")}
                     </p>
                     {openReports.length > 0 && (
                       <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3">
@@ -479,7 +496,7 @@ function PeerModeration({ store }) {
             <span className="font-normal text-stone-400">• {selected.created}</span>
           </p>
           <p className="mt-3 rounded-xl bg-stone-50 p-4 text-sm leading-6 text-stone-600">
-            {selected.body}
+            <TextWithLinks text={selected.body} />
           </p>
 
           {getOpenReports(selected).length > 0 && (
@@ -525,7 +542,7 @@ function PeerModeration({ store }) {
                     <p className="text-sm font-semibold text-stone-800">{comment.author}</p>
                     <AdminStatusBadge value={comment.status} />
                   </div>
-                  <p className="mt-2 text-sm text-stone-600">{comment.body}</p>
+                  <p className="mt-2 text-sm text-stone-600"><TextWithLinks text={comment.body} /></p>
                   {comment.approvedBy && (
                     <p className="mt-2 text-xs font-semibold text-emerald-700">
                       ✓ Approved as the correct answer by Teacher {comment.approvedBy}

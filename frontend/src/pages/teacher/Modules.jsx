@@ -5,6 +5,7 @@ import { EmptyState } from "../../components/UIFeedback";
 import { useTeacherData } from "../../contexts/teacherData";
 import { gradingPeriods } from "../../utils/teacherApi";
 import useRememberedState from "../../hooks/useRememberedState";
+import { plural } from "../../utils/plural";
 
 const allValue = "all";
 
@@ -79,7 +80,7 @@ function TeacherModules({ onOpenClass }) {
       <section className="space-y-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
         <label className="flex items-center gap-3 rounded-xl border border-stone-200 bg-white px-4 py-2.5">
           <Search className="h-5 w-5 shrink-0 text-stone-400" />
-          <input
+          <input maxLength={100}
             id="module-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -164,7 +165,7 @@ function TeacherModules({ onOpenClass }) {
                 <div className="absolute bottom-4 left-5 right-5 text-white">
                   <h2 className="text-xl font-black">{subject.name}</h2>
                   <p className="mt-1 text-xs font-semibold text-white/80">
-                    {published} of {total} modules published
+                    {published} of {plural(total, "module")} published
                   </p>
                 </div>
               </div>
@@ -194,7 +195,7 @@ function TeacherModules({ onOpenClass }) {
                         {module.termHidden && " • Term hidden from students"}
                       </span>
                     </span>
-                    <span className="text-[10px] font-black uppercase text-stone-400">
+                    <span className="text-xs font-black uppercase text-stone-400">
                       {module.published ? "Published" : "Draft"}
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-stone-300" />
