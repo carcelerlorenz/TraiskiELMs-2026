@@ -425,7 +425,7 @@ function MessagesPage({ role = "student", onActivity }) {
           </p>
           <h1 className="mt-1 text-2xl font-black text-stone-900">Messages</h1>
           <p className="mt-1 text-sm text-stone-500">
-            Connect with your teachers and classmates.
+            {role === "teacher" ? "Connect with your students and fellow teachers." : "Connect with your teachers and classmates."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">

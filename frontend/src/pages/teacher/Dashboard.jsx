@@ -301,7 +301,7 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
                 Teaching
               </p>
               <h2 className="mt-1 text-xl font-semibold text-stone-900">
-                My Classes
+                My classes
               </h2>
             </div>
             <button
@@ -498,7 +498,7 @@ function SubmissionsPanel({
           Review queue
         </p>
         <h2 className="mt-1 text-lg font-semibold text-stone-900">
-          Recent Submissions
+          Recent submissions
         </h2>
         <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
           {options.map(([key, values]) => (

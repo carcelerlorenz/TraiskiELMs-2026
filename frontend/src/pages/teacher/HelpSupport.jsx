@@ -84,7 +84,7 @@ function TeacherHelpSupport({ onNavigate }) {
 
   return (
     <div className="space-y-5">
-      <TeacherPageHeader eyebrow="Faculty assistance" title="Help & Support" description="Find teacher portal guides, troubleshoot common concerns, and contact the correct SRTVHS support team." />
+      <TeacherPageHeader eyebrow="Teacher assistance" title="Help & Support" description="Find teacher portal guides, troubleshoot common concerns, and contact the correct SRTVHS support team." />
 
       <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm"><label className="flex items-center gap-3 rounded-xl bg-stone-100 px-4 py-3"><Search className="h-5 w-5 text-stone-400" /><input maxLength={100} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search teacher guides and frequently asked questions" className="min-w-0 flex-1 bg-transparent text-sm outline-none" /></label></section>
 

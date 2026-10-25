@@ -284,7 +284,7 @@ async function addSchoolExamples(db) {
             "INSERT INTO announcements (created_by, title, content, audience, class_id, status, created_at) VALUES ?",
             [[
                 [adminId, "STEM General Assembly", "The STEM assembly will be held on Friday at 9:00 AM.", "All users", null, "published", at(0, -2)],
-                [adminId, "Faculty Portal Maintenance", "Teacher tools will undergo a short maintenance window after class hours.", "Teachers", null, "published", at(-1, -4)],
+                [adminId, "Teacher Portal Maintenance", "Teacher tools will undergo a short maintenance window after class hours.", "Teachers", null, "published", at(-1, -4)],
                 [adminId, "STEM 11-A Submission Reminder", "Complete all missing first-quarter activities before the review week.", "STEM 11-A", oral11A.classId, "published", at(-14)],
                 ...["STEM 11-A", "STEM 11-B", "STEM 11-C"].flatMap((section) => {
                     const record = classOf("ORALCOM", section);
@@ -511,7 +511,7 @@ async function addTeacherExamples(db) {
                 .slice(0, 3)
                 .map((item, index) => [teacherId, `${item.class_name} • ${item.subject_code}`, `${item.first_name} ${item.last_name} submitted ${item.title}`, "Assignment", "Assignments", item.class_id, item.assignment_id, index < 2 ? 0 : 1, item.submitted_at]),
             [teacherId, "Peer Learning", "A discussion in Oral Communication was reported for review.", "Community", "Peer Learning", null, null, 1, at(0, -3)],
-            [teacherId, "School announcement", "Faculty Portal Maintenance", "Announcement", null, null, null, 1, at(-1, -4)],
+            [teacherId, "School announcement", "Teacher Portal Maintenance", "Announcement", null, null, null, 1, at(-1, -4)],
         ]);
         await db.query(
             "INSERT INTO notifications (user_id, title, message, category, link_page, class_id, assignment_id, is_read, created_at) VALUES ?",

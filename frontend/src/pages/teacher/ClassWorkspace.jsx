@@ -424,7 +424,7 @@ function OverviewPanel({
     <div>
       <WorkspaceHeading
         eyebrow={section.name}
-        title="Class Overview"
+        title="Class overview"
         description="A quick view of your class activity and learning materials."
       />
       <div className="grid grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">

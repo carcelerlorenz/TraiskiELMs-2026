@@ -43,7 +43,7 @@ function Classes({
           <p className="text-xs font-semibold uppercase tracking-wider text-amber-100">
             Teaching
           </p>
-          <h1 className="mt-2 text-2xl font-bold sm:text-3xl">My Classes</h1>
+          <h1 className="mt-2 text-2xl font-bold sm:text-3xl">My classes</h1>
           <p className="mt-2 text-sm text-red-100">
             Choose a subject, then select one of the sections you handle.
           </p>
