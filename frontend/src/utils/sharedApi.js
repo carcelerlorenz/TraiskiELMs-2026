@@ -151,6 +151,34 @@ export function formatFileSize(bytes) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+// A protected file (a module's handout or material) for TraiSki's viewer.
+export async function fetchFileBlob(path) {
+  try {
+    const response = await API.get(path, { responseType: "blob", timeout: 5 * 60_000 });
+    return response.data;
+  } catch (error) {
+    throw new Error(await fileErrorMessage(error, "The file could not be opened."), { cause: error });
+  }
+}
+
+// Saves a protected file under its own name.
+export async function downloadFile(path, fileName) {
+  const blob = await fetchFileBlob(path).catch((error) => {
+    throw new Error(error.message.replace("opened", "downloaded"), { cause: error });
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName || "file";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export const moduleHandoutPath = (moduleId) => `/student/modules/${moduleId}/handout`;
+export const moduleMaterialPath = (materialId) => `/student/materials/${materialId}/file`;
+
 // Opens a teacher's material (PowerPoint, extra handout) like a handout.
 export function openModuleMaterial(materialId, fileName) {
   return openModuleFile(`/student/materials/${materialId}/file`, fileName);

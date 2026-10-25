@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, FileText, X } from "lucide-react";
 import {
+  downloadFile,
   downloadSubmissionFile,
+  fetchFileBlob,
   fetchSubmissionPreview,
   filePreviewKind,
   fileTypeLabel,
@@ -13,11 +15,12 @@ const autoPreviewBytes = 25 * 1024 * 1024;
 const previewableKinds = ["pdf", "image", "text", "docx", "xlsx"];
 const unavailable = "Preview isn't available for this file. Please download it to view.";
 
-// Shows a submitted file inside TraiSki, fetched through the same protected
-// route as Download (no public link): PDFs in the browser's viewer (pages and
-// zoom), pictures, text, Word (.docx) and Excel (.xlsx). PowerPoint, older
-// Office files and ZIPs are download only.
-export function FilePreview({ submissionId, attemptNo = null, fileName, fileSize = null, tall = false, onEnlarge }) {
+// Shows a submitted file (or, with filePath, another protected file such as
+// a module handout) inside TraiSki, fetched through the same protected route
+// as Download (no public link): PDFs in the browser's viewer (pages and zoom),
+// pictures, text, Word (.docx) and Excel (.xlsx). PowerPoint, older Office
+// files and ZIPs are download only.
+export function FilePreview({ submissionId, attemptNo = null, filePath = null, fileName, fileSize = null, tall = false, onEnlarge }) {
   const kind = filePreviewKind(fileName);
   const viewable = previewableKinds.includes(kind);
   const [requested, setRequested] = useState(!fileSize || fileSize <= autoPreviewBytes);
@@ -31,7 +34,7 @@ export function FilePreview({ submissionId, attemptNo = null, fileName, fileSize
     let url = null;
     let cancelled = false;
     (async () => {
-      const blob = await fetchSubmissionPreview(submissionId, attemptNo);
+      const blob = filePath ? await fetchFileBlob(filePath) : await fetchSubmissionPreview(submissionId, attemptNo);
       if (cancelled) return;
       if (kind === "text") return setPreview({ text: await blob.text() });
       if (kind === "xlsx") {
@@ -52,7 +55,7 @@ export function FilePreview({ submissionId, attemptNo = null, fileName, fileSize
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [submissionId, attemptNo, kind, viewable, requested]);
+  }, [submissionId, attemptNo, filePath, kind, viewable, requested]);
 
   // Word files are drawn into the page by docx-preview (loaded only when needed).
   useEffect(() => {
@@ -140,7 +143,7 @@ export function FilePreview({ submissionId, attemptNo = null, fileName, fileSize
 }
 
 // "Open full screen": the same preview filling the window, with Download.
-export default function SubmissionFileViewer({ submissionId, attemptNo = null, fileName, fileSize = null, studentName, onClose }) {
+export default function SubmissionFileViewer({ submissionId, attemptNo = null, filePath = null, fileName, fileSize = null, studentName, eyebrow, onClose }) {
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState("");
   const closeRef = useRef(null);
@@ -165,7 +168,8 @@ export default function SubmissionFileViewer({ submissionId, attemptNo = null, f
     setDownloading(true);
     setError("");
     try {
-      await downloadSubmissionFile(submissionId, fileName, attemptNo);
+      if (filePath) await downloadFile(filePath, fileName);
+      else await downloadSubmissionFile(submissionId, fileName, attemptNo);
     } catch (downloadError) {
       setError(downloadError.message);
     } finally {
@@ -179,7 +183,7 @@ export default function SubmissionFileViewer({ submissionId, attemptNo = null, f
         <header className="flex flex-wrap items-center gap-3 border-b border-stone-100 px-4 py-3">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-              {studentName ? `Submitted by ${studentName}` : fileTypeLabel(fileName)}
+              {eyebrow ?? (studentName ? `Submitted by ${studentName}` : fileTypeLabel(fileName))}
               {attemptNo ? ` · Attempt ${attemptNo}` : ""}
             </p>
             <h2 className="truncate text-lg font-semibold text-stone-900">{fileName}</h2>
@@ -194,7 +198,7 @@ export default function SubmissionFileViewer({ submissionId, attemptNo = null, f
         </header>
         {error && <p role="alert" className="mx-4 mt-3 rounded-xl bg-red-50 px-4 py-2 text-sm font-semibold text-school-red">{error}</p>}
         <div className="min-h-0 flex-1 overflow-auto p-3 sm:p-4">
-          <FilePreview submissionId={submissionId} attemptNo={attemptNo} fileName={fileName} fileSize={fileSize} tall />
+          <FilePreview submissionId={submissionId} attemptNo={attemptNo} filePath={filePath} fileName={fileName} fileSize={fileSize} tall />
         </div>
       </section>
     </div>

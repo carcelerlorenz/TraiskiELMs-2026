@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   ArrowLeft,
@@ -8,6 +8,7 @@ import {
   Circle,
   ClipboardCheck,
   Download,
+  Eye,
   FileText,
   GraduationCap,
   Search,
@@ -23,7 +24,8 @@ import {
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
 import { maxAttempts, studentStatusLabel } from "../../utils/studentApi";
-import { openModuleHandout, openModuleMaterial } from "../../utils/sharedApi";
+import { downloadFile, moduleHandoutPath, moduleMaterialPath } from "../../utils/sharedApi";
+import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import { formatRelativeTime, formatSchoolDate } from "../../utils/dateTime";
 import LessonView from "./LessonView";
@@ -42,6 +44,7 @@ import MyMastery from "./MyMastery";
 import { countWords } from "../../utils/sharedApi";
 import { plural } from "../../utils/plural";
 import YourSubmission from "./YourSubmission";
+import { currentView, recordView, viewBack } from "../../utils/portalHistory";
 
 const moduleCovers = [
   cover1,
@@ -99,6 +102,10 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
     actions,
   } = useStudentData();
   const activeSubject = findSubject(subjectCode) ?? enrolledSubjects[0] ?? null;
+  // The open tab, lesson and assignment are also kept in the browser's history
+  // (utils/portalHistory), so Back and Forward, a refresh and a copied link
+  // return to them.
+  const initialView = currentView("Modules", { subjectCode: activeSubject?.code });
   const currentTime = useCurrentTime();
   const assignments = activeSubject ? courseAssignments[activeSubject.code] ?? [] : [];
   const modules = getCourseModules(activeSubject);
@@ -117,25 +124,27 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
     enrolledSubjects.findIndex((course) => course.code === activeSubject?.code),
   );
   const subjectCoverStep = [1, 3, 5, 7][subjectCoverOffset % 4];
-  const [activeTab, setActiveTab] = useState(initialTab);
-  const [expandedModule, setExpandedModule] = useState(0);
-  const [openLessonId, setOpenLessonId] = useState(null);
+  const [activeTab, setActiveTab] = useState(initialView?.courseTab ?? initialTab);
+  // All modules start closed: nothing opens until the student clicks
+  // (each card's Resume / Start opens the right lesson directly).
+  const [expandedModule, setExpandedModule] = useState(-1);
+  const [openLessonId, setOpenLessonId] = useState(initialView?.lessonId ?? null);
   const openLessonModule = modules.find((module) => module.lessons.some((lesson) => lesson.id === openLessonId)) ?? null;
   const workspaceRef = useRef(null);
-  const openLesson = (lessonId) => {
-    setOpenLessonId(lessonId);
+  const openLesson = (lessonId, mode = "child") => {
+    showView({ courseTab: "Modules", lessonId, assignmentId: null }, mode);
     workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   const [openingHandoutId, setOpeningHandoutId] = useState(null);
   const [handoutError, setHandoutError] = useState("");
-  const [selectedAssignmentId, setSelectedAssignmentId] = useState(null);
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState(initialView?.assignmentId ?? null);
   const selectedAssignment = assignments.find((item) => item.id === selectedAssignmentId) ?? null;
   const setSelectedAssignment = (assignment) => setSelectedAssignmentId(assignment?.id ?? null);
   const [preparingAnswer, setPreparingAnswer] = useState(false);
   const [attachmentFile, setAttachmentFile] = useState(null);
-  const [answerText, setAnswerText] = useState("");
+  const [answerText, setAnswerText] = useState(() => studentSubmissions[`${activeSubject?.code}:${initialView?.assignmentId}`]?.text ?? "");
   const [saving, setSaving] = useState(false);
-  const [submissionStatus, setSubmissionStatus] = useState("");
+  const [submissionStatus, setSubmissionStatus] = useState(() => studentSubmissions[`${activeSubject?.code}:${initialView?.assignmentId}`]?.status ?? "");
   const [submissionFeedback, setSubmissionFeedback] = useState(null);
   const [confirmingSubmission, setConfirmingSubmission] = useState(false);
   const [confirmingNewAttempt, setConfirmingNewAttempt] = useState(false);
@@ -165,10 +174,14 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
       : "Write your answer or add a file first.";
   useUnsavedChanges(hasUnsavedSubmission);
 
+  // Which assignment's form is filled in, so returning to it with Forward
+  // (after Back) keeps what was typed.
+  const [formAssignmentId, setFormAssignmentId] = useState(initialView?.assignmentId ?? null);
   const loadAssignment = (assignment) => {
     const savedSubmission =
       studentSubmissions[`${activeSubject.code}:${assignment.id}`];
     setSelectedAssignment(assignment);
+    setFormAssignmentId(assignment.id);
     // Saved work opens read-only (Your submission); editing is a new attempt.
     setPreparingAnswer(false);
     setAttachmentFile(null);
@@ -176,6 +189,39 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
     // No banner for "nothing submitted yet": the sidebar already says so.
     setSubmissionStatus(savedSubmission?.status ?? "");
   };
+
+  const applyView = (view) => {
+    setActiveTab(view.courseTab ?? "Modules");
+    setOpenLessonId(view.lessonId ?? null);
+    const assignment = assignments.find((item) => item.id === view.assignmentId);
+    if (!assignment) setSelectedAssignmentId(null);
+    else if (assignment.id === formAssignmentId) setSelectedAssignmentId(assignment.id);
+    else loadAssignment(assignment);
+  };
+  // Shows a view and records it as a step in the history (mode: see recordView).
+  const showView = (view, mode = "push") => {
+    const next = { courseTab: activeTab, lessonId: openLessonId, assignmentId: selectedAssignmentId, ...view };
+    applyView(next);
+    recordView({
+      subjectCode: activeSubject.code,
+      courseTab: next.courseTab,
+      lessonId: next.lessonId ?? null,
+      assignmentId: next.assignmentId ?? null,
+    }, mode);
+  };
+  const applyViewRef = useRef(applyView);
+  useEffect(() => {
+    applyViewRef.current = applyView;
+  });
+  // Back and Forward within this subject.
+  useEffect(() => {
+    const sync = () => {
+      const view = currentView("Modules", { subjectCode: activeSubject?.code });
+      if (view) applyViewRef.current(view);
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [activeSubject?.code]);
 
   const saveDraft = async () => {
     if (!hasAnswer) {
@@ -195,23 +241,13 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
     }
   };
 
-  const openMaterial = async (material) => {
-    setOpeningHandoutId(`material-${material.id}`);
+  // A handout or material: View opens TraiSki's viewer, Download saves it.
+  const [viewingFile, setViewingFile] = useState(null);
+  const downloadModuleFile = async (key, path, name) => {
+    setOpeningHandoutId(key);
     setHandoutError("");
     try {
-      await openModuleMaterial(material.id, material.name);
-    } catch (error) {
-      setHandoutError(error.message);
-    } finally {
-      setOpeningHandoutId(null);
-    }
-  };
-
-  const openHandout = async (module) => {
-    setOpeningHandoutId(module.id);
-    setHandoutError("");
-    try {
-      await openModuleHandout(module.id, module.handout.name);
+      await downloadFile(path, name);
     } catch (error) {
       setHandoutError(error.message);
     } finally {
@@ -231,7 +267,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
       setPendingAssignment(assignment);
       return;
     }
-    loadAssignment(assignment);
+    showView({ courseTab: "Assignments", lessonId: null, assignmentId: assignment.id }, "child");
   };
 
   const requestFinalSubmission = () => {
@@ -328,11 +364,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
             <button
               key={label}
               type="button"
-              onClick={() => {
-                setActiveTab(label);
-                setSelectedAssignment(null);
-                setOpenLessonId(null);
-              }}
+              onClick={() => showView({ courseTab: label, lessonId: null, assignmentId: null })}
               className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-3 text-left text-sm font-medium transition 2xl:w-full 2xl:gap-3 ${
                 activeTab === label
                   ? "bg-school-red text-white shadow-sm"
@@ -359,13 +391,10 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
             <LessonView
               module={openLessonModule}
               lessonId={openLessonId}
-              onBack={() => setOpenLessonId(null)}
-              onOpenLesson={openLesson}
-              onOpenAssignment={(assignment) => {
-                setOpenLessonId(null);
-                setActiveTab("Assignments");
-                openAssignment(assignments.find((item) => item.id === assignment.id) ?? assignment);
-              }}
+              onBack={() => viewBack(() => showView({ lessonId: null }))}
+              // The next or previous lesson replaces this step, so Back returns to the module list.
+              onOpenLesson={(lessonId) => openLesson(lessonId, "replace")}
+              onOpenAssignment={(assignment) => showView({ courseTab: "Assignments", lessonId: null, assignmentId: assignment.id })}
             />
           )}
 
@@ -478,47 +507,25 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                     {isExpanded && (
                       <div className="border-t border-stone-100 bg-stone-50/70">
                         {module.handout && (
-                          <button
-                            type="button"
-                            onClick={() => openHandout(module)}
-                            disabled={openingHandoutId === module.id}
-                            className="flex w-full items-center gap-3 border-b border-stone-100 px-4 py-3 text-left text-sm font-semibold text-school-red transition hover:underline disabled:opacity-60"
-                          >
-                            <FileText className="h-4 w-4 shrink-0" />
-                            <span className="min-w-0 flex-1">
-                              <span className="block">Handout</span>
-                              <span className="block truncate text-xs font-medium text-stone-500">
-                                {module.handout.name}
-                                {module.handout.size ? ` · ${Math.max(1, Math.round(module.handout.size / 1024))} KB` : ""}
-                              </span>
-                            </span>
-                            <span className="flex items-center gap-1.5 text-xs font-bold">
-                              <Download className="h-4 w-4" />
-                              {openingHandoutId === module.id ? "Opening..." : "Open"}
-                            </span>
-                          </button>
+                          <ModuleFileRow
+                            icon={FileText}
+                            title="Handout"
+                            detail={`${module.handout.name}${module.handout.size ? ` · ${Math.max(1, Math.round(module.handout.size / 1024))} KB` : ""}`}
+                            busy={openingHandoutId === `handout-${module.id}`}
+                            onView={() => setViewingFile({ path: moduleHandoutPath(module.id), name: module.handout.name, size: module.handout.size, label: `${module.title} · Handout` })}
+                            onDownload={() => downloadModuleFile(`handout-${module.id}`, moduleHandoutPath(module.id), module.handout.name)}
+                          />
                         )}
                         {module.materials.map((material) => (
-                          <button
+                          <ModuleFileRow
                             key={material.id}
-                            type="button"
-                            onClick={() => openMaterial(material)}
-                            disabled={openingHandoutId === `material-${material.id}`}
-                            className="flex w-full items-center gap-3 border-b border-stone-100 px-4 py-3 text-left text-sm font-semibold text-school-red transition hover:underline disabled:opacity-60"
-                          >
-                            <Presentation className="h-4 w-4 shrink-0" />
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate">{material.title}</span>
-                              <span className="block truncate text-xs font-medium text-stone-500">
-                                From your teacher · {material.name}
-                                {material.size ? ` · ${Math.max(1, Math.round(material.size / 1024))} KB` : ""}
-                              </span>
-                            </span>
-                            <span className="flex items-center gap-1.5 text-xs font-bold">
-                              <Download className="h-4 w-4" />
-                              {openingHandoutId === `material-${material.id}` ? "Opening..." : "Open"}
-                            </span>
-                          </button>
+                            icon={Presentation}
+                            title={material.title}
+                            detail={`From your teacher · ${material.name}${material.size ? ` · ${Math.max(1, Math.round(material.size / 1024))} KB` : ""}`}
+                            busy={openingHandoutId === `material-${material.id}`}
+                            onView={() => setViewingFile({ path: moduleMaterialPath(material.id), name: material.name, size: material.size, label: `${module.title} · From your teacher` })}
+                            onDownload={() => downloadModuleFile(`material-${material.id}`, moduleMaterialPath(material.id), material.name)}
+                          />
                         ))}
                         {!module.lessons.length && !module.handout && !module.materials.length && <p className="px-4 py-3 text-sm text-stone-500">{module.description || "No lessons listed yet."}</p>}
                         {module.lessons.length > 0 && (
@@ -585,7 +592,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
               <div className="p-4 sm:p-5">
                 <button
                   type="button"
-                  onClick={() => setSelectedAssignment(null)}
+                  onClick={() => viewBack(() => showView({ assignmentId: null }))}
                   className="mb-4 flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
                 >
                   <ArrowLeft className="h-4 w-4" /> Back to assignments
@@ -1018,6 +1025,15 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
         onCancel={() => setConfirmingSubmission(false)}
         onConfirm={submitForGrading}
       />
+      {viewingFile && (
+        <SubmissionFileViewer
+          filePath={viewingFile.path}
+          fileName={viewingFile.name}
+          fileSize={viewingFile.size}
+          eyebrow={viewingFile.label}
+          onClose={() => setViewingFile(null)}
+        />
+      )}
       <ConfirmDialog
         open={confirmingNewAttempt}
         title="Start another attempt?"
@@ -1043,9 +1059,31 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
         onConfirm={() => {
           const assignment = pendingAssignment;
           setPendingAssignment(null);
-          loadAssignment(assignment);
+          showView({ courseTab: "Assignments", lessonId: null, assignmentId: assignment.id }, "child");
         }}
       />
+    </div>
+  );
+}
+
+// A module's handout or teacher material: View (in TraiSki) and Download.
+function ModuleFileRow({ icon: Icon, title, detail, busy, onView, onDownload }) {
+  const action = "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold text-school-red hover:bg-red-50 disabled:opacity-60";
+  return (
+    <div className="flex items-center gap-3 border-b border-stone-100 px-4 py-3 text-sm">
+      <Icon className="h-4 w-4 shrink-0 text-school-red" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold text-school-red">{title}</span>
+        <span className="block truncate text-xs font-medium text-stone-500">{detail}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1">
+        <button type="button" onClick={onView} className={action}>
+          <Eye className="h-4 w-4" /> View
+        </button>
+        <button type="button" onClick={onDownload} disabled={busy} className={action}>
+          <Download className="h-4 w-4" /> {busy ? "Saving..." : "Download"}
+        </button>
+      </span>
     </div>
   );
 }

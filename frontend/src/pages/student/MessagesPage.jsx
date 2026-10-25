@@ -23,6 +23,7 @@ import { formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
 import { apiErrorMessage, messageRequests } from "../../utils/sharedApi";
 import UserAvatar from "../../components/UserAvatar";
+import { currentView, recordView, viewBack } from "../../utils/portalHistory";
 
 const refreshMs = 10_000;
 const contactsMaxAgeMs = 5 * 60_000;
@@ -90,7 +91,10 @@ function MessagesPage({ role = "student", onActivity }) {
   const [contacts, setContacts] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState(null);
+  // The open conversation is also kept in the browser's history, so on a
+  // phone Back returns from the chat to the list (and a refresh keeps it open).
+  const initialConversationId = currentView("Messages")?.conversationId ?? null;
+  const [selectedId, setSelectedId] = useState(initialConversationId);
   const [messages, setMessages] = useState({});
   const [deletingMessage, setDeletingMessage] = useState(null);
   const [draft, setDraft] = useState("");
@@ -102,7 +106,7 @@ function MessagesPage({ role = "student", onActivity }) {
   const [selectedMembers, setSelectedMembers] = useState([]);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [contactSearch, setContactSearch] = useState("");
-  const [mobileView, setMobileView] = useState("list");
+  const [mobileView, setMobileView] = useState(initialConversationId ? "chat" : "list");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorNotice, setErrorNotice] = useState("");
@@ -118,6 +122,30 @@ function MessagesPage({ role = "student", onActivity }) {
   useEffect(() => {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
+
+  // Back and Forward between the list and a conversation.
+  useEffect(() => {
+    const sync = () => {
+      const view = currentView("Messages");
+      if (!view) return;
+      if (view.conversationId) {
+        setSelectedId(view.conversationId);
+        setMobileView("chat");
+      } else {
+        setMobileView("list");
+      }
+      setChatMenuOpen(false);
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  // On a phone, opening a conversation is a step (the next one replaces it,
+  // so Back returns to the list). On wider screens the list stays beside the
+  // chat, so only the address changes.
+  const recordConversation = (id) => {
+    const wide = window.matchMedia?.("(min-width: 768px)").matches;
+    recordView({ conversationId: id }, wide || currentView("Messages")?.conversationId ? "replace" : "child");
+  };
 
   const showError = useCallback((error) => {
     setNotice("");
@@ -250,6 +278,7 @@ function MessagesPage({ role = "student", onActivity }) {
   };
 
   const openConversation = (id) => {
+    recordConversation(id);
     setSelectedId(id);
     setChatMenuOpen(false);
     setMobileView("chat");
@@ -282,6 +311,7 @@ function MessagesPage({ role = "student", onActivity }) {
       });
       setSelectedId(remaining[0]?.id ?? null);
       setMobileView("list");
+      recordView({ conversationId: null }, "replace");
       setNotice(`${deletedName} was removed from your conversations.`);
       onActivity?.();
     } catch (error) {
@@ -351,6 +381,7 @@ function MessagesPage({ role = "student", onActivity }) {
       setNewChatOpen(false);
       setContactSearch("");
       await refresh();
+      recordConversation(conversationId);
       setSelectedId(conversationId);
       setMobileView("chat");
       loadMessages(conversationId, false);
@@ -376,6 +407,7 @@ function MessagesPage({ role = "student", onActivity }) {
       setSelectedMembers([]);
       setGroupModalOpen(false);
       await refresh();
+      recordConversation(conversationId);
       setSelectedId(conversationId);
       loadMessages(conversationId, true);
       setNotice(`${name} was created.`);
@@ -660,10 +692,11 @@ function MessagesPage({ role = "student", onActivity }) {
           <div className="flex items-center gap-2 border-b border-stone-100 px-3 py-3.5 sm:gap-3 sm:px-5">
             <button
               type="button"
-              onClick={() => {
+              onClick={() => viewBack(() => {
                 setMobileView("list");
                 setChatMenuOpen(false);
-              }}
+                recordView({ conversationId: null }, "replace");
+              })}
               aria-label="Back to conversations"
               className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-stone-500 hover:bg-stone-100 md:hidden"
             >

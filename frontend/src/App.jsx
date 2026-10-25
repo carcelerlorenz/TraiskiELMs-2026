@@ -37,6 +37,7 @@ import useTeacherStore from "./hooks/useTeacherStore";
 import useIdleSignOut, { idleLimitMinutes } from "./hooks/useIdleSignOut";
 import useVisibleInterval from "./hooks/useVisibleInterval";
 import { UnsavedChangesContext } from "./contexts/unsavedChanges";
+import { portalPath, slug, stateFromPath } from "./utils/portalHistory";
 
 const legalPageNames = new Set([
   "Privacy Notice",
@@ -141,8 +142,11 @@ function readSavedSignIn() {
 
 // The portal page this tab showed before a refresh (kept in its history entry).
 function readSavedPortalView(signIn) {
-  const view = window.history.state;
   if (!signIn || signIn.mustChangePassword) return null;
+  // A refresh keeps the history entry; a copied link or a new tab only has the address.
+  const view = window.history.state?.traiski
+    ? window.history.state
+    : stateFromPath(window.location.pathname, signIn.role, [...(rolePages[signIn.role] ?? [])]);
   if (!view?.traiski || view.view !== "portal" || view.role !== signIn.role) return null;
   if (!rolePages[signIn.role]?.has(view.page) && !legalPageNames.has(view.page)) return null;
   return view;
@@ -182,6 +186,9 @@ function App() {
   // A student's submission to open straight away (from the Gradebook).
   const [selectedTeacherStudentId, setSelectedTeacherStudentId] =
     useState(null);
+  // Counts openings of a subject or class from outside it, so each opening
+  // starts it fresh; moves inside it (tabs, lessons...) keep it as it is.
+  const [workspaceOpenings, setWorkspaceOpenings] = useState(0);
   const [loadingMessage, setLoadingMessage] = useState(null);
   const [dirtySources, setDirtySources] = useState({});
   const [pendingNavigation, setPendingNavigation] = useState(null);
@@ -240,6 +247,7 @@ function App() {
     window.history.replaceState(
       { traiski: true, view: "login", page: null, role: null },
       "",
+      "/",
     );
   }, []);
 
@@ -352,15 +360,11 @@ function App() {
 
   useEffect(() => {
     if (!window.history.state?.traiski) {
-      window.history.replaceState(
-        {
-          traiski: true,
-          view: isAuthenticated ? "portal" : "login",
-          page: isAuthenticated ? "Dashboard" : null,
-          role: isAuthenticated ? userRole : null,
-        },
-        "",
-      );
+      const initial = isAuthenticated
+        ? savedView ?? { traiski: true, view: "portal", page: "Dashboard", role: userRole }
+        : { traiski: true, view: "login", page: null, role: null };
+      // Signed out, the address stays: after signing in, that page opens.
+      window.history.replaceState(initial, "", isAuthenticated ? portalPath(initial) : window.location.pathname);
     }
 
     const restoreHistory = (event) => {
@@ -398,6 +402,7 @@ function App() {
         window.history.replaceState(
           { traiski: true, view: "login", page: null, role: null },
           "",
+          "/",
         );
         return;
       }
@@ -443,26 +448,25 @@ function App() {
 
     window.addEventListener("popstate", restoreHistory);
     return () => window.removeEventListener("popstate", restoreHistory);
-  }, [findSection, findSubject, isAuthenticated, userRole]);
+  }, [findSection, findSubject, isAuthenticated, userRole, savedView]);
 
   const pushPortalHistory = (page, details = {}) => {
     setPendingRestore(null);
-    window.history.pushState(
-      {
-        traiski: true,
-        view: "portal",
-        page,
-        role: userRole,
-        ...details,
-      },
-      "",
-    );
+    const entry = {
+      traiski: true,
+      view: "portal",
+      page,
+      role: userRole,
+      ...details,
+    };
+    window.history.pushState(entry, "", portalPath(entry));
   };
 
   const openPublicLegalPage = (page) => {
     window.history.pushState(
       { traiski: true, view: "public-legal", page, role: null },
       "",
+      `/${slug(page)}`,
     );
     setPublicLegalPage(page);
   };
@@ -560,17 +564,13 @@ function App() {
     setUserRole(role);
     setPendingPasswordAccount(null);
     setPublicLegalPage(null);
-    setActivePage("Dashboard");
+    // A copied link opened before signing in: go there now.
+    const target = stateFromPath(window.location.pathname, role, [...(rolePages[role] ?? [])]);
+    if (target.page === "Modules") setSelectedCourseTab(target.courseTab ?? "Modules");
+    if (target.page === "Class Workspace" || target.subjectCode) setPendingRestore(target);
+    setActivePage(target.page === "Class Workspace" ? "Classes" : target.page);
     setIsAuthenticated(true);
-    window.history.replaceState(
-      {
-        traiski: true,
-        view: "portal",
-        page: "Dashboard",
-        role,
-      },
-      "",
-    );
+    window.history.replaceState(target, "", portalPath(target));
   };
 
   const handleSuccessfulLogin = (account) => {
@@ -602,6 +602,7 @@ function App() {
       setSelectedSubject(subject);
       setSelectedCourseTab(courseTab);
     }
+    if (page === "Modules") setWorkspaceOpenings((count) => count + 1);
     setActivePage(page);
     setSidebarOpen(false);
     pushPortalHistory(page, {
@@ -626,8 +627,10 @@ function App() {
     tab = "Overview",
     assignmentId = null,
     studentId = null,
+    reviewFrom = null,
   ) => requestNavigation(() => {
     showPortalLoading(`Getting ${section.name} ready`);
+    setWorkspaceOpenings((count) => count + 1);
     setSelectedTeacherClass({ subject, section });
     setSelectedTeacherClassTab(tab);
     setSelectedTeacherAssignmentId(assignmentId);
@@ -640,6 +643,7 @@ function App() {
       teacherClassTab: tab,
       teacherAssignmentId: assignmentId,
       teacherStudentId: studentId,
+      teacherReviewFrom: reviewFrom,
     });
   });
 
@@ -703,6 +707,7 @@ function App() {
     window.history.pushState(
       { traiski: true, view: "login", page: null, role: null },
       "",
+      "/",
     );
   });
 
@@ -875,7 +880,7 @@ function App() {
             selectedTeacherClass &&
             findSection(selectedTeacherClass.subject.id, selectedTeacherClass.section.id) ? (
             <TeacherClassWorkspace
-              key={`${selectedTeacherClass.subject.id}:${selectedTeacherClass.section.id}:${selectedTeacherClassTab}:${selectedTeacherAssignmentId ?? "root"}:${selectedTeacherStudentId ?? ""}`}
+              key={`${selectedTeacherClass.subject.id}:${selectedTeacherClass.section.id}:${workspaceOpenings}`}
               subjectId={selectedTeacherClass.subject.id}
               sectionId={selectedTeacherClass.section.id}
               initialTab={selectedTeacherClassTab}
@@ -899,7 +904,7 @@ function App() {
           ) : userRole === "teacher" && activePage === "Gradebook" ? (
             <TeacherGradebook
               onOpenSubmission={(subject, section, assignmentId, studentId) =>
-                openTeacherClass(subject, section, "Assignments", assignmentId, studentId)}
+                openTeacherClass(subject, section, "Assignments", assignmentId, studentId, "Gradebook")}
             />
           ) : userRole === "teacher" && activePage === "Mastery" ? (
             <TeacherMastery onOpenClass={openTeacherClass} />
@@ -918,7 +923,7 @@ function App() {
             />
           ) : activePage === "Modules" ? (
             <CourseWorkspace
-              key={selectedSubject?.code ?? "first"}
+              key={`${selectedSubject?.code ?? "first"}:${workspaceOpenings}`}
               subjectCode={selectedSubject?.code}
               initialTab={selectedCourseTab}
               onNavigate={goToPage}

@@ -50,6 +50,7 @@ import UserAvatar from "../../components/UserAvatar";
 import { competencyKey } from "../../utils/mastery";
 import { plural } from "../../utils/plural";
 import { NoFile, SubmittedFile, WrittenAnswer } from "../../components/SubmissionParts";
+import { currentView, recordView, viewBack } from "../../utils/portalHistory";
 
 const tabs = [
   "Overview",
@@ -92,6 +93,10 @@ function ClassWorkspace({
   const modules = teacherData.getClassModules(subject, section);
   const announcements = teacherData.getClassAnnouncements(subject, section);
   const { actions } = teacherData;
+  // The open tab, assignment, student and lesson are also kept in the
+  // browser's history (utils/portalHistory), so Back and Forward, a refresh
+  // and a copied link return to them.
+  const initialView = currentView("Class Workspace", { teacherSectionId: sectionId });
   const [activeTab, setActiveTab] = useState(initialTab);
   const [selectedAssignmentId, setSelectedAssignmentId] =
     useState(initialAssignmentId);
@@ -99,7 +104,49 @@ function ClassWorkspace({
   const [submissionFilter, setSubmissionFilter] = useState(null);
   // Grading opened from the Students or Grades tab (or the Gradebook page)
   // goes back there.
-  const [reviewFrom, setReviewFrom] = useState(initialStudentId ? "Gradebook" : null);
+  const [reviewFrom, setReviewFrom] = useState(initialView?.teacherReviewFrom ?? null);
+  const [openLessonId, setOpenLessonId] = useState(initialView?.teacherLessonId ?? null);
+
+  const applyView = (view) => {
+    setActiveTab(view.tab ?? "Overview");
+    setSelectedAssignmentId(view.assignmentId ?? null);
+    setSelectedSubmissionId(view.studentId ?? null);
+    setReviewFrom(view.reviewFrom ?? null);
+    setOpenLessonId(view.lessonId ?? null);
+  };
+  // Shows a view and records it as a step in the history (mode: see recordView).
+  const showView = (view, mode = "push") => {
+    const next = {
+      tab: activeTab,
+      assignmentId: selectedAssignmentId,
+      studentId: selectedSubmissionId,
+      reviewFrom,
+      lessonId: openLessonId,
+      ...view,
+    };
+    applyView(next);
+    recordView({
+      teacherClassTab: next.tab,
+      teacherAssignmentId: next.assignmentId ?? null,
+      teacherStudentId: next.studentId ?? null,
+      teacherReviewFrom: next.reviewFrom ?? null,
+      teacherLessonId: next.lessonId ?? null,
+    }, mode);
+  };
+  // Back and Forward within this class.
+  useEffect(() => {
+    const sync = () => {
+      const view = currentView("Class Workspace", { teacherSectionId: sectionId });
+      if (!view) return;
+      setActiveTab(view.teacherClassTab ?? "Overview");
+      setSelectedAssignmentId(view.teacherAssignmentId ?? null);
+      setSelectedSubmissionId(view.teacherStudentId ?? null);
+      setReviewFrom(view.teacherReviewFrom ?? null);
+      setOpenLessonId(view.teacherLessonId ?? null);
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [sectionId]);
 
   const selectedAssignment = assignments.find(
     (assignment) => assignment.id === selectedAssignmentId,
@@ -109,29 +156,22 @@ function ClassWorkspace({
   );
 
   const changeTab = (tab) => {
-    setActiveTab(tab);
-    setSelectedSubmissionId(null);
-    setReviewFrom(null);
+    setSubmissionFilter(null);
+    showView({ tab, assignmentId: null, studentId: null, reviewFrom: null, lessonId: null });
   };
 
   // One student's work on one assignment, ready to grade.
   const openSubmission = (assignmentId, studentId, from) => {
-    setSelectedAssignmentId(assignmentId);
-    setSelectedSubmissionId(studentId);
     setSubmissionFilter(null);
-    setReviewFrom(from);
-    setActiveTab("Assignments");
+    showView({ tab: "Assignments", assignmentId, studentId, reviewFrom: from, lessonId: null }, "child");
   };
 
   const saveGrade = ({ score, feedback }) =>
     actions.saveGrade(selectedAssignmentId, selectedSubmissionId, score, feedback);
 
   const openAssignment = (assignmentId) => {
-    setSelectedAssignmentId(assignmentId);
-    setSelectedSubmissionId(null);
     setSubmissionFilter(null);
-    setReviewFrom(null);
-    setActiveTab("Assignments");
+    showView({ tab: "Assignments", assignmentId, studentId: null, reviewFrom: null, lessonId: null }, "child");
   };
 
   const classOptions = teacherData.teacherSubjects.flatMap((item) =>
@@ -174,19 +214,19 @@ function ClassWorkspace({
           section={section}
           backLabel={reviewFrom ? `Back to ${reviewFrom}` : "Back to Submissions"}
           position={{ index: reviewIndex + 1, total: reviewOrder.length }}
-          onPrev={reviewIndex > 0 ? () => setSelectedSubmissionId(reviewOrder[reviewIndex - 1].id) : null}
-          onNext={reviewIndex < reviewOrder.length - 1 ? () => setSelectedSubmissionId(reviewOrder[reviewIndex + 1].id) : null}
+          // Previous / Next replace this step, so Back still returns to the list.
+          onPrev={reviewIndex > 0 ? () => showView({ studentId: reviewOrder[reviewIndex - 1].id }, "replace") : null}
+          onNext={reviewIndex < reviewOrder.length - 1 ? () => showView({ studentId: reviewOrder[reviewIndex + 1].id }, "replace") : null}
           onBack={() => {
             if (reviewFrom === "Gradebook") {
               onReturnToGradebook?.();
               return;
             }
-            setSelectedSubmissionId(null);
-            if (reviewFrom) {
-              setSelectedAssignmentId(null);
-              setActiveTab(reviewFrom);
-              setReviewFrom(null);
-            }
+            viewBack(() =>
+              showView(reviewFrom
+                ? { tab: reviewFrom, assignmentId: null, studentId: null, reviewFrom: null }
+                : { studentId: null }),
+            );
           }}
           onSave={saveGrade}
         />
@@ -198,12 +238,12 @@ function ClassWorkspace({
           subject={subject}
           section={section}
           filterBy={submissionFilter}
-          onBack={() => {
-            setSelectedAssignmentId(null);
+          onBack={() => viewBack(() => {
             setSubmissionFilter(null);
-          }}
+            showView({ assignmentId: null });
+          })}
           onFilterChange={setSubmissionFilter}
-          onSelect={setSelectedSubmissionId}
+          onSelect={(studentId) => showView({ studentId }, "child")}
         />
       );
     } else {
@@ -217,8 +257,8 @@ function ClassWorkspace({
           modulesFor={teacherData.getModulesByClassId}
           actions={actions}
           onSelect={(assignmentId) => {
-            setSelectedAssignmentId(assignmentId);
             setSubmissionFilter(null);
+            showView({ assignmentId }, "child");
           }}
         />
       );
@@ -245,6 +285,9 @@ function ClassWorkspace({
         onOpenAssignment={openAssignment}
         // Opened from a module on the Modules page: start on that module.
         initialModuleId={initialAssignmentId}
+        openLessonId={openLessonId}
+        onOpenLesson={(lessonId, mode = "child") => showView({ lessonId }, mode)}
+        onCloseLesson={() => viewBack(() => showView({ lessonId: null }))}
       />
     );
   } else if (activeTab === "Announcements") {
@@ -770,7 +813,7 @@ function AddMaterialDialog({ module, onClose, onSave }) {
 
 const handoutTypes = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip";
 
-function ModulesPanel({ modules, subject, section, actions, classOptions, modulesFor, onOpenAssignment, initialModuleId = null }) {
+function ModulesPanel({ modules, subject, section, actions, classOptions, modulesFor, onOpenAssignment, initialModuleId = null, openLessonId, onOpenLesson, onCloseLesson }) {
   const { isTermHidden, getModuleProgress, getClassArchivedModules } = useTeacherData();
   const archivedModules = getClassArchivedModules(section);
   const [showArchived, setShowArchived] = useState(false);
@@ -789,7 +832,6 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
   const [editingModule, setEditingModule] = useState(null);
   const [notice, setNotice] = useState("");
   const [errorNotice, setErrorNotice] = useState("");
-  const [openLessonId, setOpenLessonId] = useState(null);
   const [handoutBusyId, setHandoutBusyId] = useState(null);
   const [removingHandout, setRemovingHandout] = useState(null);
   const [addingMaterialTo, setAddingMaterialTo] = useState(null);
@@ -904,8 +946,8 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
           module={lessonModule}
           lessonId={openLessonId}
           students={section.students}
-          onBack={() => setOpenLessonId(null)}
-          onOpenLesson={setOpenLessonId}
+          onBack={onCloseLesson}
+          onOpenLesson={(lessonId) => onOpenLesson(lessonId, "replace")}
           onOpenAssignment={onOpenAssignment}
           onGiveAssignment={setGivingAssignment}
           onSaveQuizSettings={actions.saveQuizSettings}
@@ -1116,7 +1158,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
                     const LessonIcon = lessonIcons[item.kind] ?? FileText;
                     return (
                       <div key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-stone-200 py-2.5 last:border-0">
-                        <button type="button" onClick={() => setOpenLessonId(item.id)} className="group flex min-w-0 flex-1 items-center gap-3 text-left">
+                        <button type="button" onClick={() => onOpenLesson(item.id)} className="group flex min-w-0 flex-1 items-center gap-3 text-left">
                           <LessonIcon className="h-4 w-4 shrink-0 text-school-red" />
                           <span className="min-w-0 flex-1 text-sm font-bold text-stone-700 group-hover:text-school-red group-hover:underline">{item.title}</span>
                           {item.kind === "quiz" && item.questionCount > 0 && (
@@ -1147,7 +1189,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
                         {item.kind === "activity" && item.assignmentId && !item.assignment && (
                           <span className="shrink-0 text-xs text-stone-500">Assignment archived</span>
                         )}
-                        <button type="button" onClick={() => setOpenLessonId(item.id)} aria-label={`Open ${item.title}`} className="shrink-0 rounded p-0.5 text-stone-400 hover:text-school-red">
+                        <button type="button" onClick={() => onOpenLesson(item.id)} aria-label={`Open ${item.title}`} className="shrink-0 rounded p-0.5 text-stone-400 hover:text-school-red">
                           <ChevronRight className="h-4 w-4" />
                         </button>
                       </div>
@@ -2363,7 +2405,9 @@ function SubmissionReview({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => leave(onBack)}
+            // Back is a step in the browser's history: the portal asks about an
+            // unsaved grade there (asking here too would ask twice).
+            onClick={onBack}
             className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
           >
             <ArrowLeft className="h-4 w-4" />

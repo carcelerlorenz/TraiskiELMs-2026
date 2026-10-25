@@ -130,6 +130,10 @@ password only. See `backend/.env.example` for the SMS settings.
   `root` with no password, and put that user in `DB_USER` / `DB_PASSWORD`.
 - Set `CORS_ORIGIN` to the website's address and use HTTPS.
 - Keep `backend/.env` private; it is never uploaded to GitHub.
+- Every page has its own address (for example `/subjects/ELS/assignments`), so
+  the web host must send any address it does not know to `index.html` (the
+  usual "single-page app" or "SPA fallback" setting). Otherwise a refresh or a
+  copied link shows "Not found".
 
 ## Useful commands (in `backend/`)
 
