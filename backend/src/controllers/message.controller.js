@@ -154,6 +154,22 @@ export const getConversationMessages = async (req, res) => {
       'UPDATE conversation_members SET last_read_at = NOW(3) WHERE conversation_id = ? AND user_id = ?',
       [req.params.id, req.user.user_id]
     );
+    // The bell's notifications for this conversation (titled with the group's
+    // or the other person's name) are read too, so the bell and the Messages
+    // badge agree.
+    const [[other]] = membership.type === 'group'
+      ? [[{ name: membership.name }]]
+      : await pool.query(
+        `SELECT CONCAT(u.first_name, ' ', u.last_name) AS name FROM conversation_members cm
+         JOIN users u ON u.user_id = cm.user_id WHERE cm.conversation_id = ? AND cm.user_id <> ? LIMIT 1`,
+        [req.params.id, req.user.user_id]
+      );
+    if (other?.name) {
+      await pool.query(
+        "UPDATE notifications SET is_read = 1 WHERE user_id = ? AND category = 'Message' AND title = ? AND is_read = 0",
+        [req.user.user_id, other.name]
+      );
+    }
 
     await maskRows(rows, ['body']);
     for (const row of rows) {

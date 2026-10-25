@@ -13,6 +13,7 @@ import adminRoutes from './routes/admin.routes.js';
 import teacherRoutes from './routes/teacher.routes.js';
 import studentRoutes from './routes/student.routes.js';
 import slideRoutes from './routes/slide.routes.js';
+import calendarNoteRoutes from './routes/calendarNote.routes.js';
 import {
     announcementLimit,
     apiLimit,
@@ -122,6 +123,7 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/teacher', teacherRoutes);
 app.use('/api/student', studentRoutes);
 app.use('/api/slides', slideRoutes);
+app.use('/api/calendar-notes', calendarNoteRoutes);
 
 // Unknown API paths answer in JSON like every other endpoint.
 app.use("/api", (req, res) => {

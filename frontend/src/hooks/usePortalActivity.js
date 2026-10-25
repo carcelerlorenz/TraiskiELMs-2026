@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRelativeTime } from "../utils/dateTime";
-import { messageRequests, notificationRequests } from "../utils/sharedApi";
+import { discussionRequests, messageRequests, notificationRequests } from "../utils/sharedApi";
 import useVisibleInterval from "./useVisibleInterval";
 
 const refreshMs = 30_000;
@@ -23,14 +23,16 @@ function toNotification(row) {
   };
 }
 
-// Notifications and the unread-message count for the signed-in user,
-// refreshed every 30 seconds while the tab is visible (admins have no
-// Messages, so no count).
+// Notifications, the unread-message count and new Peer Learning posts for the
+// signed-in user, refreshed every 30 seconds while the tab is visible (admins
+// have no Messages or Peer Learning, so no counts). The sidebar badges use
+// the same data as the bell, so they always agree.
 // `setNotifications(updater)` works like a state setter: the pages change the
 // list locally and each change (read, unread, removed) is sent to the backend.
 export default function usePortalActivity(sessionKey, { withMessages = true } = {}) {
-  const [state, setState] = useState({ key: null, notifications: [], unreadMessages: 0 });
-  const current = state.key === sessionKey ? state : { key: sessionKey, notifications: [], unreadMessages: 0 };
+  const empty = { key: sessionKey, notifications: [], unreadMessages: 0, peerNewPosts: 0 };
+  const [state, setState] = useState({ ...empty, key: null });
+  const current = state.key === sessionKey ? state : empty;
   const notificationsRef = useRef(current.notifications);
 
   useEffect(() => {
@@ -42,8 +44,9 @@ export default function usePortalActivity(sessionKey, { withMessages = true } = 
     return Promise.allSettled([
       notificationRequests.list(),
       withMessages ? messageRequests.conversations() : Promise.resolve([]),
+      withMessages ? discussionRequests.activity() : Promise.resolve({ newPosts: 0 }),
     ]).then(
-      ([notifications, conversations]) =>
+      ([notifications, conversations, peer]) =>
         setState((previous) => ({
           key: sessionKey,
           notifications:
@@ -54,6 +57,10 @@ export default function usePortalActivity(sessionKey, { withMessages = true } = 
             conversations.status === "fulfilled"
               ? conversations.value.reduce((total, item) => total + (item.muted ? 0 : Number(item.unread)), 0)
               : previous.key === sessionKey ? previous.unreadMessages : 0,
+          peerNewPosts:
+            peer.status === "fulfilled"
+              ? peer.value.newPosts
+              : previous.key === sessionKey ? previous.peerNewPosts : 0,
         })),
     );
   }, [sessionKey, withMessages]);
@@ -87,10 +94,22 @@ export default function usePortalActivity(sessionKey, { withMessages = true } = 
     [refresh, sessionKey],
   );
 
+  // Opening Peer Learning: its new posts are seen and its notifications read.
+  const markPeerSeen = useCallback(
+    () => discussionRequests.markSeen().then(refresh, () => {}),
+    [refresh],
+  );
+
   return {
     notifications: current.notifications,
     setNotifications,
     unreadMessages: current.unreadMessages,
+    // A dot on Peer Learning: unread Peer Learning notifications (replies,
+    // approvals...) or new posts in the user's subjects.
+    peerHasNew:
+      current.peerNewPosts > 0 ||
+      current.notifications.some((item) => item.unread && item.page === "Peer Learning"),
+    markPeerSeen,
     refreshActivity: refresh,
   };
 }

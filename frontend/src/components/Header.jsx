@@ -19,6 +19,8 @@ import { savedUserIsOwner, savedUserName } from "../utils/savedUser";
 
 function Header({
   onMenuClick,
+  // Something new in Messages or Peer Learning: a dot on the phone menu button.
+  menuHasNew = false,
   onNavigate,
   onOpenNotification,
   darkMode,
@@ -141,10 +143,13 @@ function Header({
         <button
           type="button"
           onClick={onMenuClick}
-          className="portal-mobile-menu-button grid h-8 w-8 shrink-0 place-items-center rounded-lg text-base text-stone-600 hover:bg-amber-50 md:h-9 md:w-9 md:rounded-xl md:text-lg lg:hidden"
-          aria-label="Open navigation"
+          className="portal-mobile-menu-button relative grid h-8 w-8 shrink-0 place-items-center rounded-lg text-base text-stone-600 hover:bg-amber-50 md:h-9 md:w-9 md:rounded-xl md:text-lg lg:hidden"
+          aria-label={menuHasNew ? "Open navigation, new messages or Peer Learning activity" : "Open navigation"}
         >
           ☰
+          {menuHasNew && (
+            <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-school-red ring-2 ring-white" />
+          )}
         </button>
 
         {/* School Name */}

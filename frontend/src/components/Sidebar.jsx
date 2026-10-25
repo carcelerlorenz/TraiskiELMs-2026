@@ -69,6 +69,9 @@ function Sidebar({
   onNavigate,
   onLogout,
   role = "student",
+  // New activity per menu item: a number (shown as a count, "9+" above 9)
+  // or true (shown as a dot). E.g. { Messages: 3, "Peer Learning": true }.
+  badges = {},
 }) {
   const enrolledSubjects = useOptionalStudentData()?.enrolledSubjects ?? [];
   const menuItems =
@@ -129,6 +132,14 @@ function Sidebar({
           {menuItems.map(([label, Icon, group], index) => {
             const hasCourseFlyout = label === "Subjects";
             const startsGroup = group && group !== menuItems[index - 1]?.[2];
+            const badge = badges[label];
+            const count = typeof badge === "number" ? badge : 0;
+            const badgeLabel = count
+              ? `${count} unread ${count === 1 ? "message" : "messages"}`
+              : badge === true
+                ? "new activity"
+                : "";
+            const active = activePage === label;
 
             return (
               <div
@@ -147,6 +158,7 @@ function Sidebar({
                       ? () => setSubjectsOpen((current) => !current)
                       : () => onNavigate(label)
                   }
+                  aria-label={badgeLabel ? `${label}, ${badgeLabel}` : undefined}
                   aria-haspopup={hasCourseFlyout ? "menu" : undefined}
                   aria-expanded={hasCourseFlyout ? subjectsOpen : undefined}
                   className={`group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium transition-all duration-200 ${
@@ -167,6 +179,20 @@ function Sidebar({
                   </span>
 
                   <span>{label}</span>
+                  {count > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className={`ml-auto min-w-6 rounded-full px-1.5 py-0.5 text-center text-xs font-bold ${active ? "bg-white text-school-red" : "bg-school-red text-white"}`}
+                    >
+                      {count > 9 ? "9+" : count}
+                    </span>
+                  )}
+                  {badge === true && (
+                    <span
+                      aria-hidden="true"
+                      className={`ml-auto h-2.5 w-2.5 rounded-full ${active ? "bg-white" : "bg-school-red ring-2 ring-white"}`}
+                    />
+                  )}
                 </button>
 
                 {hasCourseFlyout && (

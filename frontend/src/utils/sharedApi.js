@@ -28,8 +28,19 @@ export const messageRequests = {
   deleteMessage: (messageId) => API.delete(`/messages/messages/${messageId}`),
 };
 
+// Personal calendar notes (only the signed-in user's own).
+export const calendarNoteRequests = {
+  list: () => API.get("/calendar-notes").then((response) => response.data.data),
+  create: (note) => API.post("/calendar-notes", note).then((response) => response.data.data),
+  update: (noteId, note) => API.put(`/calendar-notes/${noteId}`, note).then((response) => response.data.data),
+  remove: (noteId) => API.delete(`/calendar-notes/${noteId}`),
+};
+
 export const discussionRequests = {
   list: () => API.get("/discussions").then((response) => response.data.data),
+  // New posts in the user's subjects since they last opened Peer Learning.
+  activity: () => API.get("/discussions/activity").then((response) => response.data.data),
+  markSeen: () => API.post("/discussions/seen"),
   create: (discussion) => API.post("/discussions", discussion),
   reply: (discussionId, content) => API.post(`/discussions/${discussionId}/replies`, { content }),
   toggleLike: (discussionId) => API.post(`/discussions/${discussionId}/like`),

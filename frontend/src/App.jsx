@@ -201,8 +201,10 @@ function App() {
   const { findSection, teacherSubjects } = teacherStore;
   const studentStore = useStudentStore(userRole === "student" ? sessionKey : null);
   const { findSubject } = studentStore;
-  const { notifications, setNotifications, unreadMessages, refreshActivity } =
+  const { notifications, setNotifications, unreadMessages, peerHasNew, markPeerSeen, refreshActivity } =
     usePortalActivity(sessionKey, { withMessages: userRole !== "admin" });
+  // Menu badges for students and teachers: unread chats and new Peer Learning activity.
+  const menuBadges = userRole === "admin" ? {} : { Messages: unreadMessages, "Peer Learning": peerHasNew };
 
   if (pendingRestore) {
     if (pendingRestore.page === "Class Workspace") {
@@ -274,6 +276,12 @@ function App() {
     30_000,
     isAuthenticated && userRole === "student",
   );
+
+  // On Peer Learning, its new activity is seen: the menu dot and its bell
+  // notifications clear (also when something new arrives while it is open).
+  useEffect(() => {
+    if (activePage === "Peer Learning" && peerHasNew && userRole !== "admin") markPeerSeen();
+  }, [activePage, peerHasNew, userRole, markPeerSeen]);
 
   const signOutWhenIdle = useCallback(() => {
     API.post("/auth/logout").catch(() => {});
@@ -748,6 +756,7 @@ function App() {
       {loadingMessage && <PortalLoadingScreen message={loadingMessage} />}
       <Header
         onMenuClick={() => setSidebarOpen(true)}
+        menuHasNew={unreadMessages > 0 || peerHasNew}
         onNavigate={goToPage}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((current) => !current)}
@@ -785,6 +794,7 @@ function App() {
         onNavigate={goToPage}
         onLogout={logOut}
         role={userRole}
+        badges={menuBadges}
       />
       <main className="portal-main-shell min-h-screen min-w-0 bg-[#f5f0e9] pt-14 md:pt-16 lg:pl-64 lg:pt-20">
         <div className="mx-auto w-full min-w-0 max-w-[1800px] px-3 py-4 sm:px-5 sm:py-5 lg:px-8 lg:py-7 2xl:px-10">
