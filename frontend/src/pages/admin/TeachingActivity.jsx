@@ -62,7 +62,7 @@ export default function TeachingActivity() {
             onClick={() => setAttentionOnly((current) => !current)}
             className={`rounded-xl px-3 py-2 text-sm font-semibold ${attentionOnly ? "bg-school-red text-white" : "bg-amber-50 text-amber-800 hover:bg-amber-100"}`}
           >
-            Needs attention ({needingAttention})
+            {attentionOnly ? "Show all classes" : `Needs attention (${needingAttention})`}
           </button>
         </div>
       </header>
@@ -73,6 +73,11 @@ export default function TeachingActivity() {
         <AdminEmptyState icon={Presentation} title="No classes to show" text={attentionOnly ? "No class needs attention right now." : "No class matches your search."} />
       )}
 
+      {attentionOnly && rows && (
+        <p className="border-b border-amber-100 bg-amber-50 px-5 py-2.5 text-sm font-semibold text-amber-800">
+          Showing only the {needingAttention} {needingAttention === 1 ? "class" : "classes"} that need attention.
+        </p>
+      )}
       {visible.length > 0 && (
         <div className="divide-y divide-stone-100">
           <div className="hidden grid-cols-[1.5fr_1fr_1fr_1.2fr_1fr] gap-4 bg-stone-50 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-stone-500 lg:grid">

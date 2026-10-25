@@ -62,10 +62,10 @@ function AdminHelpSupport({ store, onNavigate }) {
         <AdminStatCard label="Resolved" value={count("Resolved")} icon={CircleHelp} />
       </section>
       <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-        <AdminToolbar query={query} onQueryChange={setQuery} placeholder="Search concern ID, requester, category, or subject">
+        <AdminToolbar query={query} onQueryChange={setQuery} placeholder="Search request ID, requester, category, or subject">
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700"><option>All statuses</option><option>Open</option><option>In progress</option><option>Resolved</option></select>
         </AdminToolbar>
-        <div className="hidden grid-cols-[110px_minmax(170px,1fr)_120px_100px_120px_210px] bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400 xl:grid"><span>Ticket</span><span>Requester / Concern</span><span>Category</span><span>Priority</span><span>Status</span><span className="text-right">Update</span></div>
+        <div className="hidden grid-cols-[110px_minmax(170px,1fr)_120px_100px_120px_210px] bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400 xl:grid"><span>Request</span><span>Requester / Subject</span><span>Category</span><span>Priority</span><span>Status</span><span className="text-right">Update</span></div>
         <div className="divide-y divide-stone-100">
           {visible.map((item) => (
             <article key={item.id} className="grid grid-cols-1 gap-3 px-4 py-4 sm:px-5 xl:grid-cols-[110px_minmax(170px,1fr)_120px_100px_120px_210px] xl:items-center">
