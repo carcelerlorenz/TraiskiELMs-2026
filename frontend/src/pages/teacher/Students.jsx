@@ -89,11 +89,11 @@ function TeacherStudents({ onOpenClass }) {
             Open full roster
           </button>
         </div>
-        <div className="hidden grid-cols-[minmax(0,1fr)_170px_130px_130px_24px] bg-stone-50 px-5 py-3 text-xs font-black uppercase tracking-wider text-stone-400 md:grid">
+        <div className="hidden grid-cols-[minmax(0,1fr)_150px_170px_130px_24px] bg-stone-50 px-5 py-3 text-xs font-black uppercase tracking-wider text-stone-400 md:grid">
           <span>Student</span>
           <span>Class</span>
-          <span>Graded</span>
-          <span>Missing</span>
+          <span>Assignments graded</span>
+          <span>Not handed in</span>
           <span />
         </div>
         <div className="divide-y divide-stone-100">
@@ -102,7 +102,7 @@ function TeacherStudents({ onOpenClass }) {
               key={student.id}
               type="button"
               onClick={() => onOpenClass(subject, section, "Students")}
-              className="group grid grid-cols-1 w-full gap-2 px-4 py-4 text-left hover:bg-amber-50 sm:px-5 md:grid-cols-[minmax(0,1fr)_170px_130px_130px_24px] md:items-center"
+              className="group grid grid-cols-1 w-full gap-2 px-4 py-4 text-left hover:bg-amber-50 sm:px-5 md:grid-cols-[minmax(0,1fr)_150px_170px_130px_24px] md:items-center"
             >
               <span className="flex min-w-0 items-center gap-3">
                 <UserAvatar userId={student.id} name={student.name} className="h-10 w-10 bg-school-red text-xs font-black text-white" />
@@ -118,7 +118,7 @@ function TeacherStudents({ onOpenClass }) {
               </span>
               <span className="text-sm font-bold text-emerald-700">
                 <span className="font-semibold text-stone-400 md:hidden">
-                  Graded: {" "}
+                  Assignments graded: {" "}
                 </span>
                 {student.graded} of {assignments.length}
               </span>
@@ -126,7 +126,7 @@ function TeacherStudents({ onOpenClass }) {
                 className={`text-sm font-black ${student.missing ? "text-school-red" : "text-stone-400"}`}
               >
                 <span className="font-semibold text-stone-400 md:hidden">
-                  Missing: {" "}
+                  Not handed in: {" "}
                 </span>
                 {student.missing}
               </span>

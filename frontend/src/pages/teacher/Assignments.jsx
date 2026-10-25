@@ -5,10 +5,11 @@ import { EmptyState } from "../../components/UIFeedback";
 import { useTeacherData } from "../../contexts/teacherData";
 
 // Which assignments the list shows.
+// [key, tab label, which assignments it shows, what it means]
 const views = [
-  ["all", "All assignments", () => true],
-  ["to-grade", "Needs grading", (assignment) => assignment.ungraded > 0],
-  ["missing", "Has missing work", (assignment) => assignment.missing > 0],
+  ["all", "All assignments", () => true, "Every assignment you gave."],
+  ["to-grade", "To grade", (assignment) => assignment.ungraded > 0, "Students handed in work that you have not graded yet."],
+  ["missing", "Not handed in", (assignment) => assignment.missing > 0, "The deadline passed and some students handed in nothing."],
 ];
 
 function TeacherAssignments({ onOpenClass }) {
@@ -30,7 +31,7 @@ function TeacherAssignments({ onOpenClass }) {
   const stats = [
     [totals.submitted, "Submissions received", "Work students handed in", "text-stone-900"],
     [totals.ungraded, "Waiting for a grade", "Handed in but not graded yet", "text-amber-700"],
-    [totals.missing, "Missing submissions", "Deadline passed, nothing handed in", "text-school-red"],
+    [totals.missing, "Not handed in", "Deadline passed, nothing handed in", "text-school-red"],
   ];
 
   return (
@@ -66,6 +67,7 @@ function TeacherAssignments({ onOpenClass }) {
               </button>
             );
           })}
+          <p className="w-full text-xs text-stone-500">{views.find(([key]) => key === view)?.[3]}</p>
         </div>
         <div className="divide-y divide-stone-100">
           {visibleAssignments.map((assignment) => {
@@ -84,7 +86,7 @@ function TeacherAssignments({ onOpenClass }) {
                   <b className="block text-sm text-stone-800">{assignment.submitted} of {given} handed in</b>
                   <span className="mt-1 flex flex-wrap gap-1.5">
                     {assignment.ungraded > 0 && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">{assignment.ungraded} to grade</span>}
-                    {assignment.missing > 0 && <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-school-red">{assignment.missing} missing</span>}
+                    {assignment.missing > 0 && <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-bold text-school-red">{assignment.missing} not handed in</span>}
                     {!assignment.ungraded && !assignment.missing && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">{assignment.submitted ? "All graded" : "Not due yet"}</span>}
                   </span>
                 </span>
@@ -98,7 +100,7 @@ function TeacherAssignments({ onOpenClass }) {
             icon={ClipboardList}
             title={scopedAssignments.length ? "Nothing here" : assignments.length ? "No assignments for this subject" : "No assignments yet"}
             description={scopedAssignments.length
-              ? (view === "to-grade" ? "Everything handed in is graded." : "No assignment has missing work.")
+              ? (view === "to-grade" ? "Everything handed in is graded." : "Every student handed in their work.")
               : assignments.length ? "Choose another subject or clear the search." : "Give an assignment from a class's Modules or Assignments tab."}
           />
         )}

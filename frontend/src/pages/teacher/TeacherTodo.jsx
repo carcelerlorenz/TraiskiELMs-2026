@@ -65,7 +65,7 @@ export default function TeacherTodo({ now, onOpenClass, openGroup, onOpenGroupCh
     return [
       { key: "grade", icon: ClipboardCheck, label: `${plural(submissionsToGrade, "submission")} to grade`, items: toGrade },
       { key: "due", icon: CalendarClock, label: `${plural(dueSoon.length, "assignment")} due in ${dueSoonDays} days`, items: dueSoon },
-      { key: "missing", icon: CircleAlert, label: `${plural(missing.length, "assignment")} with missing work`, items: missing },
+      { key: "missing", icon: CircleAlert, label: `${plural(missing.length, "assignment")} not handed in by some students`, items: missing },
     ].filter((group) => group.items.length > 0);
   }, [getClassAssignments, now, teacherSubjects]);
 
