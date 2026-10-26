@@ -68,7 +68,8 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     const data = await run(() => API.post("/auth/recover/start", { identifier: identifier.trim() }).then((r) => r.data.data), messages.connection);
     if (!data) return;
     setRecovery(data);
-    setMethod(data.methods.sms ? "sms" : "app");
+    // The server lists only methods OTP_CHANNEL allows and the account has set up.
+    setMethod(data.methods.sms ? "sms" : data.methods.app ? "app" : null);
     setSent(null);
     setPhone("");
     setCode("");
@@ -152,12 +153,11 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
   );
 
   const methods = recovery?.methods ?? { sms: null, app: false };
-  const notSetUp = "Not set up. Add one in My Profile.";
-  // [key, icon, label, hint, available]
+  // Only the ways this account can use; nothing greyed out.
   const methodOptions = [
-    ["sms", MessageSquareText, "Text my mobile phone", methods.sms ? `Number ending in ${methods.sms.slice(-2)}` : "No mobile number", Boolean(methods.sms)],
-    ["app", Smartphone, "Enter a code from my authenticator app", methods.app ? "Google or Microsoft Authenticator" : notSetUp, methods.app],
-  ];
+    methods.sms && ["sms", MessageSquareText, "Text my mobile phone", `Number ending in ${methods.sms.slice(-2)}`],
+    methods.app && ["app", Smartphone, "Enter a code from my authenticator app", "Google or Microsoft Authenticator"],
+  ].filter(Boolean);
 
   return (
     <div className="mt-6 space-y-5">
@@ -185,19 +185,26 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
         </form>
       )}
 
-      {step === "verify" && recovery && (
+      {/* Unknown account, or no way to verify: the same message, no fields. */}
+      {step === "verify" && recovery && !methodOptions.length && (
+        <p role="status" className="rounded-xl border border-[#e7e5e4] bg-[#fafaf9] px-4 py-3 text-sm font-semibold text-[#44403c]">
+          No recovery method available. Contact your school administrator to reset your password.
+        </p>
+      )}
+
+      {step === "verify" && recovery && methodOptions.length > 0 && (
         <div className="space-y-5">
           <fieldset>
             <legend className="text-sm font-semibold text-[#57534e]">Verification method</legend>
             <div className="mt-2 space-y-2">
-              {methodOptions.map(([key, Icon, label, hint, available]) => {
+              {methodOptions.map(([key, Icon, label, hint]) => {
                 const selected = method === key;
                 return (
                   <label
                     key={key}
-                    className={`flex items-center gap-3 rounded-xl border-2 px-3.5 py-3 transition ${!available ? "cursor-not-allowed border-[#e7e5e4] opacity-60" : selected ? "cursor-pointer border-school-red bg-[#fef2f2]" : "cursor-pointer border-[#e7e5e4] hover:border-[#d6d3d1]"}`}
+                    className={`flex items-center gap-3 rounded-xl border-2 px-3.5 py-3 transition ${selected ? "cursor-pointer border-school-red bg-[#fef2f2]" : "cursor-pointer border-[#e7e5e4] hover:border-[#d6d3d1]"}`}
                   >
-                    <input type="radio" name="recover-method" value={key} checked={selected} disabled={!available || busy} onChange={() => chooseMethod(key)} className="h-4 w-4 accent-school-red" />
+                    <input type="radio" name="recover-method" value={key} checked={selected} disabled={busy} onChange={() => chooseMethod(key)} className="h-4 w-4 accent-school-red" />
                     <Icon className={`h-5 w-5 shrink-0 ${selected ? "text-school-red" : "text-[#78716c]"}`} />
                     <span className="min-w-0">
                       <span className="block text-sm font-black text-[#292524]">{label}</span>
@@ -292,7 +299,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
           </button>
         </div>
       )}
-      {step !== "done" && (
+      {step !== "done" && !(step === "verify" && recovery && !methodOptions.length) && (
         <p className="text-sm text-[#6b625f]">Contact your school administrator for help.</p>
       )}
     </div>

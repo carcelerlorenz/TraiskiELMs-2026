@@ -9,6 +9,7 @@ import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsEr
 import { forgetTrustedDevices } from "./auth.controller.js";
 import { matchingStep } from "../utils/totp.js";
 import { messages } from "../utils/messages.js";
+import { otpChannel, smsCodesAllowed } from "../utils/otpChannel.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 
 // "Can't access your account?": 1. who are you, 2. verify it is you, by
@@ -48,7 +49,12 @@ async function sendCode(challenge) {
          WHERE challenge_id = ?`,
         [hashCode(challenge.challenge_id, code), challenge.challenge_id]
     );
-    await sendSms(challenge.phone, `{otp} is your TraiSki code to reset your password. It expires in ${codeLifetimeMinutes} minutes. If you did not request this, ignore this message.`, code);
+    if (otpChannel === "demo") {
+        // OTP_CHANNEL=demo: nothing is texted; the code is in the console and on screen.
+        console.log(`[demo] Password reset code for ${phoneHint(challenge.phone)}: ${code}`);
+    } else {
+        await sendSms(challenge.phone, `{otp} is your TraiSki code to reset your password. It expires in ${codeLifetimeMinutes} minutes. If you did not request this, ignore this message.`, code);
+    }
     return code;
 }
 
@@ -58,8 +64,8 @@ const codeResponse = (req, challenge, code) => ({
     sent_to: phoneHint(challenge.phone),
     expires_minutes: codeLifetimeMinutes,
     resend_after: resendWaitSeconds,
-    demo: smsDemoMode,
-    ...(demoCodeAllowed(req) && code ? { demo_code: code } : {})
+    demo: smsDemoMode || otpChannel === "demo",
+    ...((otpChannel === "demo" ? process.env.NODE_ENV !== "production" : demoCodeAllowed(req)) && code ? { demo_code: code } : {})
 });
 
 // A send that failed: too many, or the SMS service did not answer.
@@ -94,7 +100,10 @@ const expired = (res) => fail(res, 410, messages.sessionExpired, "CHALLENGE_EXPI
 
 // 1. POST /auth/recover/start  body: { identifier }
 // Answers { challenge, methods: { sms: "09•• ••• ••67" | null, app: bool } };
-// nothing is sent until a way to verify is chosen.
+// nothing is sent until a way to verify is chosen. Only methods allowed by
+// OTP_CHANNEL (utils/otpChannel.js) that the account has set up are listed.
+// An unknown, inactive or unverifiable account gets the same answer with no
+// methods ({ challenge: null }), so the page does not reveal which exist.
 export async function startRecovery(req, res) {
     try {
         const identifier = String(req.body.identifier ?? "").trim().toLowerCase();
@@ -105,11 +114,10 @@ export async function startRecovery(req, res) {
              WHERE LOWER(u.username) = ? OR LOWER(u.email) = ? LIMIT 1`,
             [identifier, identifier]
         );
-        if (!user) return fail(res, 404, "Account not found.", "NOT_FOUND");
-        if (user.status !== "active") return fail(res, 403, "Account inactive.");
-        const phone = normalizePhone(user.contact_number);
-        if (!phone && !user.totp_secret) {
-            return fail(res, 400, "No mobile number or authenticator app on this account.", "NO_PHONE");
+        const phone = smsCodesAllowed ? normalizePhone(user?.contact_number) : null;
+        const app = Boolean(user?.totp_secret);
+        if (!user || user.status !== "active" || (!phone && !app)) {
+            return res.status(200).json({ success: true, data: { challenge: null, methods: { sms: null, app: false }, channel: otpChannel } });
         }
 
         await pool.query("DELETE FROM password_reset_challenges WHERE created_at < NOW() - INTERVAL 1 DAY");
@@ -122,7 +130,8 @@ export async function startRecovery(req, res) {
             success: true,
             data: {
                 challenge: challengeId,
-                methods: { sms: phone ? phoneHint(phone) : null, app: Boolean(user.totp_secret) },
+                methods: { sms: phone ? phoneHint(phone) : null, app },
+                channel: otpChannel,
                 expires_minutes: codeLifetimeMinutes
             }
         });
@@ -141,7 +150,7 @@ export async function textRecoveryCode(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || challenge.verified_at) return expired(res);
-        if (!challenge.phone) return fail(res, 400, "No mobile number on this account.");
+        if (!smsCodesAllowed || !challenge.phone) return fail(res, 400, "Not available.");
         if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many attempts. Try again in 15 minutes.");
         if (normalizePhone(req.body.phone) !== challenge.phone) {
             return mismatch(res, challenge, "Mobile number does not match.", "PHONE_MISMATCH");
@@ -165,6 +174,7 @@ export async function resendRecoveryCode(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || challenge.verified_at || !challenge.last_sent_at) return expired(res);
+        if (!smsCodesAllowed) return fail(res, 400, "Not available.");
         if (Number(challenge.seconds_since_send) < resendWaitSeconds) {
             return fail(res, 429, `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.`);
         }
@@ -182,6 +192,7 @@ export async function resendRecoveryCode(req, res) {
 export async function verifyRecoveryCode(req, res) {
     try {
         if (req.body.method === "app") return await verifyAppCode(req, res);
+        if (!smsCodesAllowed) return fail(res, 400, "Not available.");
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || !challenge.code_hash) return expired(res);
         if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many attempts. Request a new code.");
