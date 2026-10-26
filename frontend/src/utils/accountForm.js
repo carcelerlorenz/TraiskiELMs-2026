@@ -2,52 +2,59 @@ import { schoolDomain } from "./accountHelpers";
 import { localMobile, meetsPhoneRule } from "./phone";
 
 // The admin's add/edit account form (pages/admin/AccountForm.jsx): checks and the starting values.
+// The server checks the same things (backend/src/controllers/user.controller.js).
 
-// Letters (ñ and accents too), spaces, hyphens, periods and apostrophes.
-export const notNameCharacters = /[^\p{L}\p{M} .'-]/gu;
+// Letters (ñ and accents too), spaces, hyphens, periods and apostrophes,
+// starting with a letter: "Ma. Clara", "Dela Cruz", "Santo-Tomas", "O'Neil".
 const namePattern = /^\p{L}[\p{L}\p{M} .'-]*$/u;
 
 // Letters without accents, lower case, for the made-up-name checks.
 const plainLetters = (value) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-// A name problem, or "". Besides letters only, it refuses names that are not
-// real, like "ssssss": the same letter 3 times in a row, or a word of 4 or
-// more letters with no vowel (short ones like "Ng" are real surnames).
-export const nameError = (value) => {
-  if (!namePattern.test(value)) return /[^\p{L}\p{M} .'-]/u.test(value) ? "Letters only." : "Start with a letter.";
+// A name problem, or "". Besides the characters above, it refuses names that
+// are not real, like "ssssss": the same letter 3 times in a row, or a word of
+// 4 or more letters with no vowel (short ones like "Ng" are real surnames).
+export const nameError = (value, max = 50) => {
+  if (value.length > max) return `Maximum ${max} characters.`;
+  if (!namePattern.test(value)) return "Invalid name.";
   const plain = plainLetters(value);
-  if (/(\p{L})\1\1/u.test(plain)) return "This doesn't look like a real name (the same letter 3 times in a row).";
-  if (plain.split(/[\s.'-]+/).some((word) => word.length >= 4 && !/[aeiouy]/.test(word))) return "This doesn't look like a real name. Check the spelling.";
+  if (/(\p{L})\1\1/u.test(plain)) return "Invalid name.";
+  if (plain.split(/[\s.'-]+/).some((word) => word.length >= 4 && !/[aeiouy]/.test(word))) return "Invalid name.";
   return "";
 };
 
-const phoneError = (digits) => (!digits ? "Required." : !meetsPhoneRule(digits) ? "10 digits starting with 9, like 917 123 4567." : "");
+// "  juan   dela cruz " -> "Juan Dela Cruz"; "o'neil" -> "O'Neil". Only first
+// letters are raised, so "McDonald" stays as typed.
+export const tidyName = (value) =>
+  value.trim().replace(/\s+/g, " ").replace(/(^|[\s.'-])(\p{Ll})/gu, (match, before, letter) => before + letter.toUpperCase());
+
+const phoneError = (digits, label) => (!digits ? `${label} is required.` : !meetsPhoneRule(digits) ? "Invalid mobile number." : "");
+
+// The form's fields from top to bottom: the first one with a problem gets the focus.
+export const accountFieldOrder = ["firstName", "lastName", "lrn", "advisory", "username", "emailName", "contactNumber", "codeEmail", "guardianName", "guardianContact", "address"];
 
 // Every problem with the form, by field ({} when it can be saved).
-
 export function accountErrors(user) {
   const errors = {};
   const first = user.firstName.trim();
   const last = user.lastName.trim();
-  if (!first) errors.firstName = "First name is required.";
-  else if (nameError(first)) errors.firstName = nameError(first);
-  if (!last) errors.lastName = "Last name is required.";
-  else if (nameError(last)) errors.lastName = nameError(last);
-  if (!/^[A-Za-z0-9._-]{3,100}$/.test(user.username.trim())) errors.username = "3 or more letters or numbers; dots, dashes and underscores are allowed, no spaces.";
-  if (!/^[A-Za-z0-9._-]+$/.test(user.emailName.trim())) errors.emailName = "Letters, numbers, dots, dashes and underscores only.";
-  if (user.role === "Student" && user.lrn && user.lrn.length !== 12) errors.lrn = `LRN must be 12 digits (${user.lrn.length} entered).`;
+  errors.firstName = first ? nameError(first) : "First name is required.";
+  errors.lastName = last ? nameError(last) : "Last name is required.";
+  if (!/^[A-Za-z0-9._-]{3,30}$/.test(user.username.trim())) errors.username = user.username.trim() ? "Invalid username." : "Username is required.";
+  if (!/^[A-Za-z0-9._-]+$/.test(user.emailName.trim())) errors.emailName = user.emailName.trim() ? "Invalid email address." : "School email is required.";
+  if (user.role === "Student" && user.lrn && user.lrn.length !== 12) errors.lrn = "LRN must be 12 digits.";
+  if ((user.advisory ?? "").length > 60) errors.advisory = "Maximum 60 characters.";
   // Contact details are required: every account's mobile number, and for a
   // student also the guardian and home address.
-  if (phoneError(user.contactNumber)) errors.contactNumber = phoneError(user.contactNumber);
+  errors.contactNumber = phoneError(user.contactNumber, "Mobile number");
   if (user.codeEmail?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.codeEmail.trim())) errors.codeEmail = "Invalid email address.";
   if (user.role === "Student") {
-    if (phoneError(user.guardianContact)) errors.guardianContact = phoneError(user.guardianContact);
+    errors.guardianContact = phoneError(user.guardianContact, "Guardian's mobile number");
     const guardian = user.guardianName.trim();
-    if (!guardian) errors.guardianName = "Required.";
-    else if (nameError(guardian)) errors.guardianName = nameError(guardian);
-    if (!user.address.trim()) errors.address = "Required.";
+    errors.guardianName = guardian ? nameError(guardian, 100) : "Guardian's name is required.";
+    if (!user.address.trim()) errors.address = "Home address is required.";
   }
-  return errors;
+  return Object.fromEntries(Object.entries(errors).filter(([, message]) => message));
 }
 
 // A new account's form starts from this; an existing account is turned into it.

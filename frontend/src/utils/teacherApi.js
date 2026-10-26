@@ -556,7 +556,6 @@ export const teacherRequests = {
   saveProfile: (profile) =>
     API.put("/auth/me", {
       contact_number: profile.phone,
-      code_email: profile.codeEmail ?? "",
       office_hours: profile.officeHours,
       bio: profile.bio,
       ...(profile.avatar !== undefined && { avatar: profile.avatar || null }),

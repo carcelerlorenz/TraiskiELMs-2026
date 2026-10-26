@@ -21,9 +21,7 @@ export function apiErrorMessage(error, fallback = messages.connection) {
     return messages.connection;
   }
   if (error.response.status === 401 || error.response.status === 403) {
-    return error.response.data?.message
-      ? `${error.response.data.message} Log out and log in again with an administrator account.`
-      : messages.sessionExpired;
+    return error.response.data?.message || messages.sessionExpired;
   }
   return error.response.data?.message || fallback;
 }
@@ -305,6 +303,8 @@ export const adminRequests = {
   // New accounts start with a temporary password the person changes at first sign-in.
   createUser: (user) => API.post("/users", { ...userPayload(user), password: user.password, must_change_password: true }),
   updateUser: (user) => API.put(`/users/${user.dbId}`, userPayload(user)),
+  // Which of username / email / contact another account already uses (while typing).
+  checkAccount: (params) => API.get("/users/check", { params }).then((response) => response.data.data),
   setUserStatus: (user, status) =>
     API.put(`/users/${user.dbId}`, { ...userPayload({ ...user, status }), profile: false }),
   // preview: check every row without saving anything.

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, MessageSquareText, Smartphone } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Mail, MessageSquareText, Smartphone } from "lucide-react";
 import API from "../utils/api";
 import PasswordChecklist from "./PasswordChecklist";
 import { meetsPasswordRules, passwordRuleMessage } from "../utils/passwordRules";
@@ -15,8 +15,8 @@ const codeFieldClass = `${fieldClass} text-center font-mono text-2xl tracking-[0
 
 const errorText = (error, fallback) => error.response?.data?.message || fallback;
 
-// "Can't access your account?": 1. who are you, 2. verify it is you, either
-// by typing your full mobile number and then the code texted to it, or with
+// "Can't access your account?": 1. who are you, 2. verify it is you: type
+// your full personal email or mobile number and then the code sent to it, or
 // the code from your authenticator app, 3. a new password.
 // `onDone(identifier)` returns to log in; so does `onCancel` (Back to log in).
 export default function AccountRecovery({ initialIdentifier = "", onCancel, onDone }) {
@@ -25,6 +25,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
   const [recovery, setRecovery] = useState(null);
   const [method, setMethod] = useState("sms");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [sent, setSent] = useState(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -67,15 +68,17 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     const data = await run(() => API.post("/auth/recover/start", { identifier: identifier.trim() }).then((r) => r.data.data), messages.connection);
     if (!data) return;
     setRecovery(data);
-    setMethod(data.methods.sms ? "sms" : "app");
+    setMethod(data.methods.email ? "email" : data.methods.sms ? "sms" : "app");
     setSent(null);
     setPhone("");
+    setEmail("");
     setCode("");
     setStep("verify");
   };
 
   const chooseMethod = (next) => {
     setMethod(next);
+    setSent(null);
     setCode("");
     setError("");
     setInfo("");
@@ -90,18 +93,27 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
   };
 
-  const resend = async () => {
-    const data = await run(() => API.post("/auth/recover/resend", { challenge: recovery.challenge }).then((r) => r.data.data), messages.connection);
+  const emailCode = async (event) => {
+    event.preventDefault();
+    if (!email.trim()) return setError("Email is required.");
+    const data = await run(() => API.post("/auth/recover/email", { challenge: recovery.challenge, email: email.trim() }).then((r) => r.data.data), messages.connection);
     if (!data) return;
     setSent(data);
     setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
-    setInfo(`New code sent to ${data.phone_hint}.`);
+  };
+
+  const resend = async () => {
+    const data = await run(() => API.post("/auth/recover/resend", { challenge: recovery.challenge, method }).then((r) => r.data.data), messages.connection);
+    if (!data) return;
+    setSent(data);
+    setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
+    setInfo("Code sent.");
   };
 
   const verify = async (event) => {
     event.preventDefault();
     if (code.length !== 6) return setError("Code is required.");
-    const ok = await run(() => API.post("/auth/recover/verify", { challenge: recovery.challenge, code, method }), messages.connection);
+    const ok = await run(() => API.post("/auth/recover/verify", { challenge: recovery.challenge, code, method: method === "app" ? "app" : "sms" }), messages.connection);
     if (ok) setStep("password");
   };
 
@@ -149,10 +161,13 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     </ol>
   );
 
-  const methods = recovery?.methods ?? { sms: null, app: false };
+  const methods = recovery?.methods ?? { email: null, sms: null, app: false };
+  const notSetUp = "Not set up. Add one in My Profile.";
+  // [key, icon, label, hint, available]
   const methodOptions = [
-    ["sms", MessageSquareText, "Text my mobile phone", methods.sms ? `Number ending in ${methods.sms.slice(-2)}` : "No mobile number on this account"],
-    ["app", Smartphone, "Enter a code from my authenticator app", methods.app ? "Google or Microsoft Authenticator" : "Not set up. You can link one from your profile."],
+    ["email", Mail, "Email me a code", methods.email ?? notSetUp, Boolean(methods.email)],
+    ["sms", MessageSquareText, "Text my mobile phone", methods.sms ? `Number ending in ${methods.sms.slice(-2)}` : "No mobile number", Boolean(methods.sms)],
+    ["app", Smartphone, "Enter a code from my authenticator app", methods.app ? "Google or Microsoft Authenticator" : notSetUp, methods.app],
   ];
 
   return (
@@ -163,7 +178,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
         </button>
       )}
       <div>
-        <p className="text-xs font-black uppercase tracking-wider text-school-red">Get back into your account</p>
+        <p className="text-xs font-black uppercase tracking-wider text-school-red">Account recovery</p>
       </div>
       {progress}
 
@@ -184,10 +199,9 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
       {step === "verify" && recovery && (
         <div className="space-y-5">
           <fieldset>
-            <legend className="text-sm font-semibold text-[#57534e]">Choose how we should check that it's you:</legend>
+            <legend className="text-sm font-semibold text-[#57534e]">Verification method</legend>
             <div className="mt-2 space-y-2">
-              {methodOptions.map(([key, Icon, label, hint]) => {
-                const available = key === "sms" ? Boolean(methods.sms) : methods.app;
+              {methodOptions.map(([key, Icon, label, hint, available]) => {
                 const selected = method === key;
                 return (
                   <label
@@ -206,11 +220,21 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
             </div>
           </fieldset>
 
+          {method === "email" && !sent && (
+            <form onSubmit={emailCode} noValidate className="space-y-4">
+              <label htmlFor="recover-email" className="block text-sm font-black text-[#292524]">
+                Email address
+                <input maxLength={100} id="recover-email" type="email" value={email} onChange={(event) => { setEmail(event.target.value.replace(/\s/g, "")); setError(""); }} autoComplete="email" placeholder={methods.email} className={fieldClass} />
+              </label>
+              {errorBox}
+              <div className="flex items-center gap-4">
+                <button type="submit" disabled={busy || !email.trim()} className={primaryButton}>{busy ? "Sending..." : "Send code"}</button>
+              </div>
+            </form>
+          )}
+
           {method === "sms" && !sent && (
             <form onSubmit={textCode} className="space-y-4">
-              <p className="text-sm leading-6 text-[#57534e]">
-                Enter your mobile number (<b className="whitespace-nowrap font-mono">{methods.sms}</b>) and we&apos;ll send a code to it.
-              </p>
               <label htmlFor="recover-phone" className="block text-sm font-black text-[#292524]">
                 Mobile number
                 <span className="mt-2 flex overflow-hidden rounded-xl border border-[#d6d3d1] bg-[#ffffff] focus-within:border-school-red focus-within:ring-2 focus-within:ring-school-red/10">
@@ -226,9 +250,9 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
             </form>
           )}
 
-          {method === "sms" && sent && (
+          {method !== "app" && sent && (
             <form onSubmit={verify} className="space-y-4">
-              <p className="text-sm leading-6 text-[#57534e]">We texted a 6-digit code to {sent.phone_hint}. It expires in 5 minutes.</p>
+              <p className="text-sm leading-6 text-[#57534e]">Code sent to <b className="whitespace-nowrap">{sent.sent_to}</b>. Expires in {sent.expires_minutes} minutes.</p>
               {sent.demo && sent.demo_code && (
                 <p className="rounded-xl border border-[#fcd34d] bg-[#fffbeb] px-4 py-3 text-sm text-[#92400e]">
                   <b>Demo mode:</b> no SMS service is set up, so no text was sent. Your code is{" "}
@@ -241,7 +265,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
               <div className="flex flex-wrap items-center gap-4">
                 <button type="submit" disabled={busy} className={primaryButton}>{busy ? "Checking..." : "Next"}</button>
                 <button type="button" onClick={resend} disabled={busy || secondsLeft > 0} className={`${linkButton} disabled:cursor-not-allowed disabled:text-[#a8a29e] disabled:no-underline`}>
-                  {secondsLeft > 0 ? `Send a new code in ${secondsLeft}s` : "Send a new code"}
+                  {secondsLeft > 0 ? `Resend code in ${secondsLeft}s` : "Resend code"}
                 </button>
               </div>
             </form>
@@ -293,7 +317,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
         </div>
       )}
       {step !== "done" && (
-        <p className="text-sm text-[#6b625f]">Still can&apos;t log in? Please contact your school administrator.</p>
+        <p className="text-sm text-[#6b625f]">Contact your school administrator for help.</p>
       )}
     </div>
   );

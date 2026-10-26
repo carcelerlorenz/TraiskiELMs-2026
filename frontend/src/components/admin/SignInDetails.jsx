@@ -24,16 +24,16 @@ function CopyRow({ label, value }) {
 
 // The sign-in details to hand to a person after their account is made or
 // their password is reset. The password is shown only here, once.
-export default function SignInDetails({ name, username, password, mustChange = true }) {
+export default function SignInDetails({ username, password, mustChange = true }) {
   return (
     <div className="space-y-3">
       <p className="text-sm leading-6 text-stone-600">
-        Give these to <b className="text-stone-900">{name}</b> privately.
-        {mustChange ? " They choose their own password the first time they log in." : ""}
+        Share these login details privately.
+        {mustChange ? " Password must be changed at first login." : ""}
       </p>
       <CopyRow label="Username" value={username} />
       <CopyRow label="Temporary password" value={password} />
-      <p className="text-xs leading-5 text-stone-500">This password is not shown again. If it is lost, reset it again.</p>
+      <p className="text-xs leading-5 text-stone-500">This password will not be shown again.</p>
     </div>
   );
 }

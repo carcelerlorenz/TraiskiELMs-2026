@@ -63,35 +63,99 @@ const usernamePattern = /^[A-Za-z0-9._@-]{3,30}$/;
 const namePattern = /^\p{L}[\p{L}\p{M} .'-]*$/u;
 // Also refuses names that are not real, like "ssssss": the same letter 3
 // times in a row, or a word of 4+ letters with no vowel ("Ng" is fine).
+// The label is kept for callers that show the message away from the field.
 export function nameProblem(label, value) {
-    if (!namePattern.test(value)) return `${label} contains invalid characters.`;
+    if (!namePattern.test(value)) return "Invalid name.";
     const plain = value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
     if (/(\p{L})\1\1/u.test(plain) || plain.split(/[\s.'-]+/).some((word) => word.length >= 4 && !/[aeiouy]/.test(word))) {
-        return `${label} is invalid.`;
+        return "Invalid name.";
     }
     return "";
 }
 
-// Checks the account fields shared by create and update; returns a message or "".
+// A problem message that also names the account form field it belongs to
+// (pages/admin/AccountForm.jsx), so the form can show it under that field.
+// It is still a string: `problem || other()` and JSON both work as before.
+const fieldProblem = (field, message) => Object.assign(new String(message), { field });
+// The 400 answer for a problem from the checks below.
+const problemResponse = (res, problem, status = 400) =>
+    res.status(status).json({ success: false, message: String(problem), field: problem.field ?? null });
+
+// Checks the account fields shared by create and update; returns a problem or "".
 // strict = false for a status-only change (deactivate/reactivate), so an older
 // account with a name or email from before these rules can still be switched.
 function accountProblem({ first_name, last_name, email, username }, strict = true) {
     const first = String(first_name ?? "").trim();
     const last = String(last_name ?? "").trim();
     const mail = String(email ?? "").trim();
-    if (!first) return "First name is required.";
-    if (!last) return "Last name is required.";
-    if (first.length > 50 || last.length > 50) return "Name: maximum 50 characters.";
+    if (!first) return fieldProblem("firstName", "First name is required.");
+    if (!last) return fieldProblem("lastName", "Last name is required.");
+    if (first.length > 50) return fieldProblem("firstName", "Maximum 50 characters.");
+    if (last.length > 50) return fieldProblem("lastName", "Maximum 50 characters.");
     if (strict) {
-        const badName = nameProblem("First name", first) || nameProblem("Last name", last);
-        if (badName) return badName;
+        if (nameProblem("First name", first)) return fieldProblem("firstName", "Invalid name.");
+        if (nameProblem("Last name", last)) return fieldProblem("lastName", "Invalid name.");
     }
-    if (!emailPattern.test(mail) || mail.length > 60) return "Invalid email address.";
-    if (strict && !mail.toLowerCase().endsWith(`@${schoolDomain}`)) return `Email must end in @${schoolDomain}.`;
+    if (!emailPattern.test(mail) || mail.length > 60) return fieldProblem("emailName", "Invalid email address.");
+    if (strict && !mail.toLowerCase().endsWith(`@${schoolDomain}`)) return fieldProblem("emailName", `Email must end in @${schoolDomain}.`);
     if (!usernamePattern.test(String(username ?? "").trim())) {
-        return "Invalid username.";
+        return fieldProblem("username", "Invalid username.");
     }
     return "";
+}
+
+// Username, school email and (when new or changed) mobile number already used
+// by another account. Returns a problem or "". userId: the account being edited.
+async function duplicateProblem(body, userId = null) {
+    const [[sameUsername]] = await pool.query("SELECT 1 AS found FROM users WHERE username = ? AND user_id <> ?", [String(body.username ?? "").trim(), userId ?? 0]);
+    if (sameUsername) return fieldProblem("username", "Username already exists.");
+    const [[sameEmail]] = await pool.query("SELECT 1 AS found FROM users WHERE email = ? AND user_id <> ?", [String(body.email ?? "").trim(), userId ?? 0]);
+    if (sameEmail) return fieldProblem("emailName", "School email already exists.");
+    const phone = normalizePhone(body.contact_number);
+    if (phone && await mobileTaken(phone, userId)) return fieldProblem("contactNumber", "Mobile number already exists.");
+    return "";
+}
+
+// The person's own mobile number belongs to one account. Only checked when it
+// is new or changed, so accounts that already share one can still be edited.
+// (Guardian numbers may repeat: brothers and sisters share a guardian.)
+async function mobileTaken(phone, userId = null) {
+    if (userId) {
+        const [[current]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [userId]);
+        if (current?.contact_number === phone) return false;
+    }
+    const [[taken]] = await pool.query("SELECT 1 AS found FROM user_profiles WHERE contact_number = ? AND user_id <> ?", [phone, userId ?? 0]);
+    return Boolean(taken);
+}
+
+// Column names for import problems (field -> name in the sheet).
+const importColumns = { firstName: "First name", lastName: "Last name", emailName: "Email", username: "Username" };
+
+// GET /users/check?username=&email=&contact=&exclude= (admin): what the
+// account form checks while the admin types. Nothing is renamed: a taken
+// username is reported and the admin edits it.
+export async function checkAccountFields(req, res) {
+    try {
+        const exclude = Number(req.query.exclude) || 0;
+        const data = {};
+        const username = String(req.query.username ?? "").trim().toLowerCase();
+        if (username) {
+            const [[same]] = await pool.query("SELECT 1 AS found FROM users WHERE LOWER(username) = ? AND user_id <> ?", [username, exclude]);
+            data.username = { taken: Boolean(same) };
+        }
+        const email = String(req.query.email ?? "").trim().toLowerCase();
+        if (email) {
+            const [[same]] = await pool.query("SELECT 1 AS found FROM users WHERE LOWER(email) = ? AND user_id <> ?", [email, exclude]);
+            data.email = { taken: Boolean(same) };
+        }
+        const phone = normalizePhone(req.query.contact);
+        if (phone) data.contact = { taken: await mobileTaken(phone, exclude || null) };
+        res.json({ success: true, data });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Check account fields error:", error);
+        res.status(500).json({ success: false, message: messages.connection });
+    }
 }
 
 // A student's LRN: empty, or 12 digits that no other account uses. Returns a message or "".
@@ -99,13 +163,13 @@ const cleanLrn = (value) => String(value ?? "").replace(/\s+/g, "");
 async function lrnProblem(body, userId = null) {
     const lrn = cleanLrn(body.lrn);
     if (body.role !== "student" || !lrn) return "";
-    if (!/^\d{12}$/.test(lrn)) return "LRN must be 12 digits.";
+    if (!/^\d{12}$/.test(lrn)) return fieldProblem("lrn", "LRN must be 12 digits.");
     const [[taken]] = await pool.query(
         `SELECT u.first_name, u.last_name FROM user_profiles p JOIN users u ON u.user_id = p.user_id
          WHERE p.lrn = ? AND p.user_id <> ?`,
         [lrn, userId ?? 0]
     );
-    return taken ? "LRN already exists." : "";
+    return taken ? fieldProblem("lrn", "LRN already exists.") : "";
 }
 
 // The email for login codes belongs to one account only. Returns a message or "".
@@ -116,7 +180,7 @@ export async function codeEmailProblem(codeEmail, userId = null) {
          WHERE p.code_email = ? AND p.user_id <> ?`,
         [codeEmail, userId ?? 0]
     );
-    return taken ? "Email for login codes already exists." : "";
+    return taken ? fieldProblem("codeEmail", "Email for login codes already exists.") : "";
 }
 
 // An admin cannot lock themselves out, and the school always keeps at least
@@ -144,28 +208,30 @@ async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
 function profileProblem(body) {
     // Required: a mobile number for everyone; guardian and address for students.
     const isStudent = body.role === "student";
-    const required = isStudent ? [["contact_number", "Mobile number"], ["guardian_contact", "Guardian mobile number"], ["guardian_name", "Guardian name"], ["address", "Home address"]] : [["contact_number", "Mobile number"]];
-    const missing = required.filter(([key]) => !String(body[key] ?? "").trim()).map(([, label]) => label);
-    if (missing.length) return `${missing[0]} is required.`;
-    for (const [key, label] of [["contact_number", "Mobile number"], ["guardian_contact", "Guardian mobile number"]]) {
+    const required = isStudent
+        ? [["contact_number", "contactNumber", "Mobile number"], ["guardian_name", "guardianName", "Guardian's name"], ["guardian_contact", "guardianContact", "Guardian's mobile number"], ["address", "address", "Home address"]]
+        : [["contact_number", "contactNumber", "Mobile number"]];
+    const missing = required.find(([key]) => !String(body[key] ?? "").trim());
+    if (missing) return fieldProblem(missing[1], `${missing[2]} is required.`);
+    for (const [key, field] of [["contact_number", "contactNumber"], ["guardian_contact", "guardianContact"]]) {
         const value = String(body[key] ?? "").trim();
         if (!value) { body[key] = ""; continue; }
         const phone = normalizePhone(value);
-        if (!phone) return `${label} is invalid.`;
+        if (!phone) return fieldProblem(field, "Invalid mobile number.");
         body[key] = phone;
     }
     // Optional: a real inbox for login codes (the school email may not receive mail).
-    const codeEmail = String(body.code_email ?? "").trim().toLowerCase();
-    if (codeEmail && (!emailPattern.test(codeEmail) || codeEmail.length > 100)) return "Invalid email for login codes.";
-    body.code_email = codeEmail;
-    const guardian = String(body.guardian_name ?? "").trim();
-    if (guardian.length > 100) return "Guardian name: maximum 100 characters.";
-    if (String(body.address ?? "").trim().length > 200) return "Home address: maximum 200 characters.";
-    if (String(body.class_name ?? "").trim().length > 60) return "Advisory section: maximum 60 characters.";
-    if (guardian) {
-        const bad = nameProblem("Guardian name", guardian);
-        if (bad) return bad;
+    // Absent from the Add form; kept as it is when not sent.
+    if (body.code_email !== undefined) {
+        const codeEmail = String(body.code_email ?? "").trim().toLowerCase();
+        if (codeEmail && (!emailPattern.test(codeEmail) || codeEmail.length > 100)) return fieldProblem("codeEmail", "Invalid email address.");
+        body.code_email = codeEmail;
     }
+    const guardian = String(body.guardian_name ?? "").trim().replace(/\s+/g, " ");
+    if (guardian.length > 100) return fieldProblem("guardianName", "Maximum 100 characters.");
+    if (String(body.address ?? "").trim().length > 200) return fieldProblem("address", "Maximum 200 characters.");
+    if (String(body.class_name ?? "").trim().length > 60) return fieldProblem("advisory", "Maximum 60 characters.");
+    if (guardian && nameProblem("Guardian's name", guardian)) return fieldProblem("guardianName", "Invalid name.");
     body.guardian_name = guardian;
     return "";
 }
@@ -269,27 +335,14 @@ export async function createUser(req, res) {
         }
 
         const problem = accountProblem(req.body) || profileProblem(req.body) || await lrnProblem(req.body) || await codeEmailProblem(req.body.code_email);
-        if (problem) {
-            return res.status(400).json({ success: false, message: problem });
-        }
+        if (problem) return problemResponse(res, problem);
         const passwordIssue = passwordProblem(password);
         if (passwordIssue) {
             return res.status(400).json({ success: false, message: passwordIssue });
         }
 
-        const [existingUsers] = await pool.query(
-            `SELECT user_id
-             FROM users
-             WHERE email = ? OR username = ?`,
-            [email, username]
-        );
-
-        if (existingUsers.length > 0) {
-            return res.status(409).json({
-                success: false,
-                message: "Email or username already exists."
-            });
-        }
+        const duplicate = await duplicateProblem(req.body);
+        if (duplicate) return problemResponse(res, duplicate, 409);
 
         const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -391,9 +444,9 @@ async function checkImportRows(input) {
         const skip = (message) => ({ ...row, status: "skipped", message });
 
         if (!row.first_name || !row.last_name) return fail("First and last name are required.");
-        if (!row.role) return fail(`Role "${cleanText(raw.role)}" should be Student or Teacher.`);
+        if (!row.role) return fail(`Invalid role: ${cleanText(raw.role)}.`);
         if (row.role !== "student") row.lrn = "";
-        if (row.lrn && !/^\d{12}$/.test(row.lrn)) return fail(`The LRN ${row.lrn} should be exactly 12 digits.`);
+        if (row.lrn && !/^\d{12}$/.test(row.lrn)) return fail("LRN must be 12 digits.");
         if (row.lrn && byLrn.has(row.lrn)) return skip(`Already has an account (${byLrn.get(row.lrn).username}).`);
         if (row.lrn && lrnsInFile.has(row.lrn)) return skip("This LRN is listed more than once in this file.");
         if (row.lrn) lrnsInFile.add(row.lrn);
@@ -404,31 +457,30 @@ async function checkImportRows(input) {
         if (match) return skip(`Already has an account (${match.username}).`);
 
         if (row.username) {
-            if (usedUsernames.has(row.username.toLowerCase())) return fail(`The username ${row.username} is already used.`);
+            if (usedUsernames.has(row.username.toLowerCase())) return fail("Username already exists.");
         } else {
-            const base = `${usernamePart(row.first_name)}.${usernamePart(row.last_name)}`.slice(0, 27);
-            if (base.length < 3) return fail("Add a username: the name has no letters to make one from.");
-            row.username = base;
-            for (let n = 2; usedUsernames.has(row.username) || usedEmails.has(`${row.username}@${schoolDomain}`); n += 1) {
-                row.username = `${base}${n}`;
-            }
+            // first.last with no number added; a taken one needs a username in the sheet.
+            row.username = `${usernamePart(row.first_name)}.${usernamePart(row.last_name)}`.slice(0, 30);
+            if (row.username.length < 3) return fail("Username is required.");
+            if (usedUsernames.has(row.username) || usedEmails.has(`${row.username}@${schoolDomain}`)) return fail(`Username already exists: ${row.username}.`);
         }
         if (!row.email) row.email = `${row.username.toLowerCase()}@${schoolDomain}`;
-        else if (usedEmails.has(row.email)) return fail(`The email ${row.email} is already used.`);
+        else if (usedEmails.has(row.email)) return fail("Email already exists.");
 
+        // The sheet has no fields under the message, so the column is named.
         const problem = accountProblem(row);
-        if (problem) return fail(problem);
+        if (problem) return fail(importColumns[problem.field] ? `${importColumns[problem.field]}: ${problem}` : problem);
         // Contact details: checked when given (saved as 09XXXXXXXXX); a row
         // without them is still imported, with a reminder to add them.
-        for (const [key, label] of [["contact_number", "mobile number"], ["guardian_contact", "guardian's mobile number"]]) {
+        for (const [key, label] of [["contact_number", "Mobile number"], ["guardian_contact", "Guardian's mobile number"]]) {
             if (!row[key]) continue;
             const phone = normalizePhone(row[key]);
-            if (!phone) return fail(`The ${label} ${row[key]} is not a Philippine mobile number (like 0917 123 4567).`);
+            if (!phone) return fail(`${label}: Invalid mobile number.`);
             row[key] = phone;
         }
         if (row.guardian_name) {
-            const bad = nameProblem("Guardian name", row.guardian_name);
-            if (bad) return fail(bad);
+            const bad = nameProblem("Guardian's name", row.guardian_name);
+            if (bad) return fail(`Guardian's name: ${bad}`);
         }
         if (row.role !== "student") Object.assign(row, { guardian_name: "", guardian_contact: "", address: "" });
         const missing = row.role === "student"
@@ -827,24 +879,11 @@ export async function updateUser(req, res) {
             || await adminLockoutProblem(req, id, role, status)
             || (fullEdit ? await lrnProblem(req.body, id) : "")
             || (fullEdit ? await codeEmailProblem(req.body.code_email, id) : "");
-        if (problem) {
-            return res.status(400).json({ success: false, message: problem });
-        }
+        if (problem) return problemResponse(res, problem);
 
-        const [duplicateUser] = await pool.query(
-            `SELECT user_id
-             FROM users
-             WHERE (email = ? OR username = ?)
-             AND user_id != ?`,
-            [email, username, id]
-        );
-
-        if (duplicateUser.length > 0) {
-            return res.status(409).json({
-                success: false,
-                message: "Email or username already exists."
-            });
-        }
+        // A status-only change sends no contact number, so only the username and email are checked.
+        const duplicate = await duplicateProblem(fullEdit ? req.body : { ...req.body, contact_number: null }, id);
+        if (duplicate) return problemResponse(res, duplicate, 409);
 
         await pool.query(
             `UPDATE users

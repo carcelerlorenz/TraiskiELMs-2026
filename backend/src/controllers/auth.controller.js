@@ -12,7 +12,6 @@ import { clearSessionCookie, deviceCookieName, readCookie, setDeviceCookie, setS
 import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 import { emailEnabled, EmailError, sendEmail } from "../utils/email.js";
 import { loginCodeEmail } from "../utils/emailTemplates.js";
-import { codeEmailProblem } from "./user.controller.js";
 import { messages } from "../utils/messages.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
@@ -366,7 +365,7 @@ export async function verifySignInCode(req, res) {
 // Signs the user in on this device and answers with their account.
 async function finishSignIn(res, user, remember) {
     const [profiles] = await pool.query(
-        "SELECT must_change_password, is_owner FROM user_profiles WHERE user_id = ?",
+        "SELECT must_change_password, is_owner, code_email, code_email_prompted FROM user_profiles WHERE user_id = ?",
         [user.user_id]
     );
     const mustChangePassword = Boolean(profiles[0]?.must_change_password);
@@ -397,7 +396,9 @@ async function finishSignIn(res, user, remember) {
                 username: user.username,
                 role: user.role,
                 isOwner: Boolean(profiles[0]?.is_owner),
-                mustChangePassword
+                mustChangePassword,
+                // New accounts are asked once for a personal email (after the password change).
+                askPersonalEmail: Boolean(profiles[0]) && !profiles[0].code_email && !profiles[0].code_email_prompted
             }
         }
     });
@@ -588,6 +589,7 @@ const meSelect = `
         p.assignment,
         p.contact_number,
         p.code_email,
+        p.code_email_prompted,
         p.office_hours,
         p.bio,
         p.avatar,
@@ -666,17 +668,15 @@ export async function updateMe(req, res) {
             }
         }
 
+        // The personal email is added or changed through its code
+        // (personalEmail.controller.js); here it can only stay the same.
         let codeEmail;
         if (code_email !== undefined) {
-            if (req.user.role === "student") {
-                return res.status(403).json({ success: false, message: "Contact details are managed by the administrator." });
-            }
             codeEmail = String(code_email ?? "").trim().toLowerCase();
-            if (codeEmail && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(codeEmail) || codeEmail.length > 100)) {
-                return res.status(400).json({ success: false, message: "Invalid email for login codes." });
+            const [[current]] = await pool.query("SELECT code_email FROM user_profiles WHERE user_id = ?", [req.user.user_id]);
+            if (codeEmail !== (current?.code_email ?? "")) {
+                return res.status(400).json({ success: false, message: "Verification required." });
             }
-            const taken = await codeEmailProblem(codeEmail, req.user.user_id);
-            if (taken) return res.status(400).json({ success: false, message: taken });
         }
 
         // Only the fields sent are changed (e.g. a photo-only save keeps the contact number).

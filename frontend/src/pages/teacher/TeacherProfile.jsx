@@ -22,10 +22,11 @@ import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import useDialogAccessibility from "../../hooks/useDialogAccessibility";
 import { FeedbackBanner } from "../../components/UIFeedback";
 import AuthenticatorSetup from "../../components/AuthenticatorSetup";
+import { PersonalEmailCard } from "../../components/PersonalEmail";
 import { formatMobile, localMobile, toMobile } from "../../utils/phone";
 import { plural } from "../../utils/plural";
 
-const emptyProfile = { id: "", name: "", email: "", username: "", advisoryClass: "", phone: "", codeEmail: "", officeHours: "", bio: "", avatar: "" };
+const emptyProfile = { id: "", name: "", email: "", username: "", advisoryClass: "", phone: "", officeHours: "", bio: "", avatar: "" };
 
 function getFacultyDetails(profile, teacherSubjects) {
   return [
@@ -54,7 +55,6 @@ function TeacherProfile({ onOpenClass }) {
   const academicContext = getAcademicContext(currentTime);
   const contact = {
     phone: profile.phone,
-    codeEmail: profile.codeEmail ?? "",
     officeHours: profile.officeHours,
     bio: profile.bio,
   };
@@ -66,7 +66,6 @@ function TeacherProfile({ onOpenClass }) {
   useUnsavedChanges(
     editing &&
       (draft.phone !== contact.phone ||
-        draft.codeEmail !== contact.codeEmail ||
         draft.officeHours !== contact.officeHours ||
         draft.bio !== contact.bio),
   );
@@ -82,10 +81,6 @@ function TeacherProfile({ onOpenClass }) {
   const saveProfile = async () => {
     if (!/^9\d{9}$/.test(localMobile(draft.phone))) {
       setProfileFeedback({ type: "error", message: "Enter your mobile number: 10 digits after +63, starting with 9. Login codes are texted to it." });
-      return;
-    }
-    if (draft.codeEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.codeEmail.trim())) {
-      setProfileFeedback({ type: "error", message: "Invalid email for login codes." });
       return;
     }
     try {
@@ -153,6 +148,7 @@ function TeacherProfile({ onOpenClass }) {
         <aside className="space-y-5">
           <article className="rounded-2xl border border-stone-200 bg-white shadow-sm"><div className="border-b border-stone-100 px-5 py-4"><p className="text-xs font-black uppercase tracking-wider text-school-red">Contact availability</p><h2 className="mt-1 text-lg font-black text-stone-900">Contact details</h2></div><div className="space-y-4 p-5"><p className="flex gap-3 text-sm text-stone-600"><Phone className="h-5 w-5 shrink-0 text-school-red" /><span><b className="block text-stone-800">Contact number</b>{contact.phone ? formatMobile(contact.phone) : "Not set"}</span></p><p className="flex gap-3 text-sm text-stone-600"><Clock3 className="h-5 w-5 shrink-0 text-school-red" /><span><b className="block text-stone-800">Consultation hours</b>{contact.officeHours || "Not set"}</span></p><p className="flex gap-3 text-sm text-stone-600"><Mail className="h-5 w-5 shrink-0 text-school-red" /><span className="min-w-0"><b className="block text-stone-800">School email</b><span className="break-all">{profile.email || "—"}</span></span></p></div></article>
           <article className="rounded-2xl border border-amber-200 bg-amber-50 shadow-sm"><div className="border-b border-amber-200 px-5 py-4"><p className="text-xs font-black uppercase tracking-wider text-school-red">{formatSchoolDate(currentTime, { weekday: "long", month: "short", day: "numeric" })}</p><h2 className="mt-1 text-lg font-black text-stone-900">Teaching schedule</h2></div><div className="space-y-2 p-4">{todaysSchedule.map((schedule) => <div key={`${schedule.subject}-${schedule.time}`} className="flex gap-3 rounded-xl bg-white p-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-red-50 text-school-red"><CalendarDays className="h-5 w-5" /></span><span><b className="block text-sm text-stone-800">{schedule.subject}</b><span className="text-xs text-stone-500">{schedule.section} • {schedule.time}</span></span></div>)}{!todaysSchedule.length && <p className="rounded-xl bg-white p-4 text-sm text-stone-500">No teaching sessions scheduled today.</p>}</div></article>
+          <PersonalEmailCard />
           <AuthenticatorSetup />
           <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm"><p className="text-xs font-black uppercase tracking-wider text-school-red">Academic year</p><h2 className="mt-2 text-xl font-black text-stone-900">{academicContext.schoolYear}</h2><p className="mt-1 text-sm text-stone-500">{academicContext.semester} • Senior High School</p></article>
         </aside>
@@ -208,20 +204,6 @@ function TeacherProfile({ onOpenClass }) {
                     className="min-w-0 flex-1 bg-transparent px-3 py-2.5 outline-none"
                   />
                 </span>
-              </label>
-              <label className="block text-sm font-bold text-stone-700">
-                Email for login codes <span className="font-normal text-stone-500">(optional; a real inbox like Gmail)</span>
-                <input type="email" maxLength={100}
-                  value={draft.codeEmail}
-                  onChange={(event) =>
-                    setDraft((current) => ({
-                      ...current,
-                      codeEmail: event.target.value,
-                    }))
-                  }
-                  placeholder="e.g. name@gmail.com"
-                  className="mt-2 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 outline-none focus:border-school-red"
-                />
               </label>
               <label className="block text-sm font-bold text-stone-700">
                 Consultation hours

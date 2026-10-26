@@ -11,15 +11,11 @@ export { temporaryPassword } from "./passwordRules";
 const usernamePart = (text) =>
   String(text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-// first.last, with 2, 3... added when another account already uses it.
-export function suggestUsername(firstName, lastName, takenUsernames) {
-  // Up to 27 letters, leaving room for a number (usernames are at most 30).
-  const base = `${usernamePart(firstName)}.${usernamePart(lastName)}`.slice(0, 27);
-  if (base.length < 3) return "";
-  const taken = new Set([...takenUsernames].map((name) => String(name).toLowerCase()));
-  let username = base;
-  for (let n = 2; taken.has(username); n += 1) username = `${base}${n}`;
-  return username;
+// first.last, never with a number added: when another account already uses
+// it, the form says so and the admin edits it (e.g. juan.m.delacruz).
+export function suggestUsername(firstName, lastName) {
+  const username = `${usernamePart(firstName)}.${usernamePart(lastName)}`.slice(0, 30);
+  return username.length < 3 ? "" : username;
 }
 
 // Copies text; falls back to selecting nothing when the browser refuses.

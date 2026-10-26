@@ -11,7 +11,8 @@ import {
     getUserById,
     updateUser,
     resetPassword,
-    deactivateUser
+    deactivateUser,
+    checkAccountFields
 } from "../controllers/user.controller.js";
 
 import { authenticateToken } from "../middleware/auth.middleware.js";
@@ -45,6 +46,15 @@ router.post(
     requireRole("admin"),
     protectAdminAccounts,
     createUser
+);
+
+
+// WHAT THE ACCOUNT FORM CHECKS WHILE TYPING (username, school email, mobile number)
+router.get(
+    "/check",
+    authenticateToken,
+    requireRole("admin"),
+    checkAccountFields
 );
 
 

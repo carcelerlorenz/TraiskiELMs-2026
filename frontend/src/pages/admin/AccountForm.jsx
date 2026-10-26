@@ -1,64 +1,169 @@
+import { useEffect, useRef, useState } from "react";
 import { GraduationCap, Presentation, ShieldCheck } from "lucide-react";
 import { savedUserIsOwner } from "../../utils/savedUser";
 import { AdminModal, adminFieldClass, adminPrimaryButton, adminSecondaryButton } from "../../components/admin/AdminUI";
 import { schoolDomain, suggestUsername } from "../../utils/accountHelpers";
-import { accountErrors, notNameCharacters } from "../../utils/accountForm";
-import { localMobile } from "../../utils/phone";
+import { accountErrors, accountFieldOrder, tidyName } from "../../utils/accountForm";
+import { adminRequests } from "../../utils/adminApi";
+import { localMobile, meetsPhoneRule } from "../../utils/phone";
 
-function Field({ label, hint, error, children, className = "" }) {
+const invalidBorder = "!border-school-red";
+// Shown under a name field once it is full (the field takes no more letters).
+const limitNote = (value, max) => (value.length >= max ? `Maximum ${max} characters.` : "");
+
+// Scrolls to a field (account-<field>) in the form and puts the cursor in it.
+function focusField(root, field) {
+  const input = root?.querySelector(`#account-${field}`);
+  input?.scrollIntoView({ block: "center", behavior: "smooth" });
+  input?.focus({ preventScroll: true });
+}
+
+// A labelled field with its problem right under it. `id` is what the
+// "fields need fixing" link and the first-problem focus jump to.
+function Field({ id, label, hint, error, note, children, className = "" }) {
   return (
-    <label className={`block text-sm font-semibold text-stone-700 ${className}`}>
-      {label}
-      {hint && <span className="ml-1 font-normal text-stone-500">{hint}</span>}
+    <div className={`text-sm font-semibold text-stone-700 ${className}`}>
+      <label htmlFor={id}>
+        {label}
+        {hint && <span className="ml-1 font-normal text-stone-500">{hint}</span>}
+      </label>
       {children}
-      {error && <span className="mt-1 block text-xs font-semibold text-school-red">{error}</span>}
-    </label>
+      {error ? (
+        <span id={`${id}-error`} role="alert" className="mt-1 block text-xs font-semibold text-school-red">{error}</span>
+      ) : note ? (
+        <span className="mt-1 block text-xs font-normal text-stone-500">{note}</span>
+      ) : null}
+    </div>
   );
 }
 
 // +63 is fixed; the admin types the 10 digits after it.
-function PhoneInput({ id, value, onChange, invalid }) {
+function PhoneInput({ id, value, onChange, onBlur, invalid }) {
   return (
-    <span className={`mt-1.5 flex overflow-hidden rounded-xl border bg-white focus-within:border-school-red ${invalid ? "border-school-red" : "border-stone-200"}`}>
+    <span className={`mt-1.5 flex overflow-hidden rounded-xl border bg-white focus-within:border-school-red dark:bg-stone-900 ${invalid ? invalidBorder : "border-stone-200"}`}>
       <span className="grid place-items-center border-r border-stone-200 bg-stone-50 px-3 text-sm font-semibold text-stone-600">+63</span>
       <input maxLength={20}
         id={id}
         value={value}
         onChange={(event) => onChange(localMobile(event.target.value))}
+        onBlur={onBlur}
         inputMode="numeric"
         autoComplete="off"
-        placeholder="917 123 4567"
+        placeholder="9XX XXX XXXX"
+        aria-invalid={invalid}
+        aria-describedby={invalid ? `${id}-error` : undefined}
         className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm text-stone-900 outline-none"
       />
     </span>
   );
 }
 
-export default function AccountForm({ draft, setDraft, takenUsernames, showErrors, saving, saveError, onSave, onClose }) {
+// serverError: { field, message } from the last save, shown under its field
+// until that field changes.
+export default function AccountForm({ draft, setDraft, showErrors, saving, saveError, serverError, onSave, onClose }) {
   const isNew = !draft.dbId;
-  const errors = showErrors ? accountErrors(draft) : {};
-  const set = (changes) => setDraft((current) => ({ ...current, ...changes }));
+  // Fields the admin has typed in or left: only those show problems, until Create is pressed.
+  const [touched, setTouched] = useState({});
+  const [submitted, setSubmitted] = useState(false);
+  // Username, school email and mobile number already used by another account (checked on the server).
+  const [remote, setRemote] = useState({});
+  const [checking, setChecking] = useState(false);
+  const [dismissedServerError, setDismissedServerError] = useState(null);
+  const formRef = useRef(null);
+
+  const allErrors = { ...accountErrors(draft) };
+  if (!allErrors.username && remote.username?.taken && remote.username.value === draft.username.trim().toLowerCase()) allErrors.username = "Username already exists.";
+  if (!allErrors.emailName && remote.email?.taken && remote.email.value === draft.emailName.trim().toLowerCase()) allErrors.emailName = "School email already exists.";
+  if (!allErrors.contactNumber && remote.contact?.taken && remote.contact.value === draft.contactNumber) allErrors.contactNumber = "Mobile number already exists.";
+  if (serverError?.field && serverError !== dismissedServerError && !allErrors[serverError.field]) allErrors[serverError.field] = serverError.message;
+  const showAll = submitted || showErrors;
+  // Already used by another account: shown at once, even before the field is touched.
+  const takenFields = ["username", "emailName", "contactNumber"].filter((field) => /already exists/.test(allErrors[field] ?? ""));
+  const errors = Object.fromEntries(Object.entries(allErrors).filter(([field]) => showAll || touched[field] || takenFields.includes(field) || field === serverError?.field));
+  const problemFields = accountFieldOrder.filter((field) => allErrors[field]);
+
+  const touch = (field) => setTouched((current) => (current[field] ? current : { ...current, [field]: true }));
+  const set = (changes) => {
+    if (serverError && serverError.field in changes) setDismissedServerError(serverError);
+    setDraft((current) => ({ ...current, ...changes }));
+    Object.keys(changes).forEach(touch);
+  };
+
+  // Checks the username, school email and mobile number half a second after typing stops.
+  const username = draft.username.trim().toLowerCase();
+  const emailName = draft.emailName.trim().toLowerCase();
+  const contact = meetsPhoneRule(draft.contactNumber) ? draft.contactNumber : "";
+  useEffect(() => {
+    if (!username && !emailName && !contact) return undefined;
+    const timer = window.setTimeout(async () => {
+      setChecking(true);
+      try {
+        const data = await adminRequests.checkAccount({
+          username: username.length >= 3 ? username : undefined,
+          email: emailName ? `${emailName}@${schoolDomain}` : undefined,
+          contact: contact ? `+63${contact}` : undefined,
+          exclude: draft.dbId,
+        });
+        setRemote({
+          username: data.username && { ...data.username, value: username },
+          email: data.email && { ...data.email, value: emailName },
+          contact: data.contact && { ...data.contact, value: contact },
+        });
+      } catch {
+        // No answer: the server still checks on save.
+      } finally {
+        setChecking(false);
+      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [username, emailName, contact, draft.dbId]);
 
   // Typing a new person's name fills in the username and email until the
   // admin changes the username themselves.
-  const changeName = (key, raw) =>
+  const changeName = (key, value) => {
+    touch(key);
+    if (serverError?.field === key) setDismissedServerError(serverError);
     setDraft((current) => {
-      const value = raw.replace(notNameCharacters, "");
-      const next = { ...current, [key]: value, [`${key}Stripped`]: value !== raw };
+      const next = { ...current, [key]: value };
       if (isNew && current.autoUsername) {
-        next.username = suggestUsername(next.firstName, next.lastName, takenUsernames);
+        next.username = suggestUsername(next.firstName, next.lastName);
         next.emailName = next.username;
       }
       return next;
     });
-  const changeUsername = (username) =>
-    set({ username, autoUsername: false, ...(isNew ? { emailName: username } : {}) });
+  };
+  const tidy = (key) => setDraft((current) => ({ ...current, [key]: tidyName(current[key]) }));
+  const changeUsername = (value) => set({ username: value, autoUsername: false, ...(isNew ? { emailName: value } : {}) });
+
+  // A problem from the server goes to its field.
+  useEffect(() => {
+    if (serverError?.field) focusField(formRef.current, serverError.field);
+  }, [serverError]);
+
+  const submit = () => {
+    setSubmitted(true);
+    if (problemFields.length) {
+      focusField(formRef.current, problemFields[0]);
+      return;
+    }
+    onSave();
+  };
+
+  const inputProps = (field) => ({
+    id: `account-${field}`,
+    "aria-invalid": Boolean(errors[field]),
+    "aria-describedby": errors[field] ? `account-${field}-error` : undefined,
+    className: `${adminFieldClass} ${errors[field] ? invalidBorder : ""}`,
+    autoComplete: "off",
+  });
 
   const nameInput = (key, label, placeholder) => (
-    <Field label={label} error={errors[key] || (draft[`${key}Stripped`] ? "Letters only." : "")}>
-      <input maxLength={50} value={draft[key]} onChange={(event) => changeName(key, event.target.value)} maxLength={100} placeholder={placeholder} className={adminFieldClass} autoComplete="off" />
+    <Field id={`account-${key}`} label={label} error={errors[key]} note={limitNote(draft[key], 50)}>
+      <input {...inputProps(key)} maxLength={50} value={draft[key]} onChange={(event) => changeName(key, event.target.value)} onBlur={() => { touch(key); tidy(key); }} placeholder={placeholder} />
     </Field>
   );
+
+  const shownProblems = submitted ? problemFields.length : 0;
 
   return (
     <AdminModal
@@ -67,12 +172,18 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
       onClose={onClose}
       footer={
         <>
+          {shownProblems > 0 && (
+            <button type="button" onClick={() => focusField(formRef.current, problemFields[0])} className="mr-auto self-center text-sm font-semibold text-school-red hover:underline">
+              {shownProblems} {shownProblems === 1 ? "field needs" : "fields need"} fixing.
+            </button>
+          )}
+          {saveError && !serverError?.field && <p role="alert" className="mr-auto self-center text-sm font-semibold text-school-red">{saveError}</p>}
           <button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button>
-          <button type="button" onClick={onSave} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : isNew ? "Create account" : "Save changes"}</button>
+          <button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : isNew ? "Create account" : "Save changes"}</button>
         </>
       }
     >
-      <div className="space-y-6">
+      <div ref={formRef} className="space-y-6">
         <section>
           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">1. Who is this?</p>
           <div className="mt-2 grid grid-cols-2 gap-3" role="radiogroup" aria-label="Role">
@@ -82,7 +193,7 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
                 type="button"
                 role="radio"
                 aria-checked={draft.role === role}
-                onClick={() => set({ role })}
+                onClick={() => setDraft((current) => ({ ...current, role }))}
                 className={`flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-3 text-sm font-semibold transition ${draft.role === role ? "border-school-red bg-red-50 text-school-red" : "border-stone-200 text-stone-600 hover:bg-amber-50"}`}
               >
                 <Icon className="h-5 w-5" /> {role}
@@ -97,28 +208,28 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
             {nameInput("firstName", "First name", "e.g. Juan")}
             {nameInput("lastName", "Last name", "e.g. Dela Cruz")}
           </div>
-          <p className="mt-1.5 text-xs text-stone-500">Letters only, as written on school records. Two-word names are fine (Ma. Clara, Dela Cruz).</p>
+          <p className="mt-1.5 text-xs text-stone-500">As written on school records.</p>
           {draft.role === "Student" ? (
-            <Field label="LRN" hint="(optional, 12 digits)" error={errors.lrn} className="mt-4">
-              <input maxLength={12} value={draft.lrn} onChange={(event) => set({ lrn: event.target.value.replace(/\D/g, "").slice(0, 12) })} inputMode="numeric" placeholder="e.g. 136512090001" className={adminFieldClass} autoComplete="off" />
+            <Field id="account-lrn" label="LRN" hint="(optional, 12 digits)" error={errors.lrn} className="mt-4">
+              <input {...inputProps("lrn")} maxLength={12} value={draft.lrn} onChange={(event) => set({ lrn: event.target.value.replace(/\D/g, "").slice(0, 12) })} onBlur={() => touch("lrn")} inputMode="numeric" placeholder="e.g. 136512090001" />
             </Field>
           ) : (
-            <Field label="Advisory section" hint="(optional)" className="mt-4">
-              <input maxLength={60} value={draft.advisory ?? ""} onChange={(event) => set({ advisory: event.target.value })} maxLength={100} placeholder="e.g. STEM 11-A Adviser" className={adminFieldClass} />
+            <Field id="account-advisory" label="Advisory section" hint="(optional)" error={errors.advisory} className="mt-4">
+              <input {...inputProps("advisory")} maxLength={60} value={draft.advisory ?? ""} onChange={(event) => set({ advisory: event.target.value })} placeholder="e.g. STEM 11-A Adviser" />
             </Field>
           )}
         </section>
 
         <section className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">3. Login details</p>
-          <p className="mt-1 text-xs text-stone-500">{isNew ? "Filled in from the name. Change them only if needed." : "What this person types to log in."}</p>
+          <p className="mt-1 text-xs text-stone-500">{isNew ? "Auto-generated from name." : "What this person types to log in."}</p>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Username" error={errors.username}>
-              <input maxLength={30} value={draft.username} onChange={(event) => changeUsername(event.target.value.replace(/\s/g, ""))} className={adminFieldClass} autoComplete="off" />
+            <Field id="account-username" label="Username" error={errors.username} note={checking && touched.username ? "Checking..." : ""}>
+              <input {...inputProps("username")} maxLength={30} value={draft.username} onChange={(event) => changeUsername(event.target.value.replace(/\s/g, ""))} onBlur={() => touch("username")} />
             </Field>
-            <Field label="School email" error={errors.emailName} className="sm:col-span-2">
-              <span className={`mt-1.5 flex overflow-hidden rounded-xl border bg-white focus-within:border-school-red ${errors.emailName ? "border-school-red" : "border-stone-200"}`}>
-                <input maxLength={30} value={draft.emailName} onChange={(event) => set({ emailName: event.target.value.replace(/[\s@]/g, "") })} className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm text-stone-900 outline-none" autoComplete="off" />
+            <Field id="account-emailName" label="School email" error={errors.emailName} className="sm:col-span-2">
+              <span className={`mt-1.5 flex overflow-hidden rounded-xl border bg-white focus-within:border-school-red dark:bg-stone-900 ${errors.emailName ? invalidBorder : "border-stone-200"}`}>
+                <input {...inputProps("emailName")} maxLength={30} value={draft.emailName} onChange={(event) => set({ emailName: event.target.value.replace(/[\s@]/g, "") })} onBlur={() => touch("emailName")} className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm text-stone-900 outline-none" />
                 <span className="grid place-items-center border-l border-stone-200 bg-stone-50 px-3 text-sm text-stone-500">@{schoolDomain}</span>
               </span>
             </Field>
@@ -127,11 +238,11 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
               <div className="text-sm font-semibold text-stone-700 sm:col-span-2">
                 Temporary password
                 <p className="mt-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2.5 font-mono text-stone-800">{draft.password}</p>
-                <span className="mt-1 block text-xs font-normal text-stone-500">Made by TraiSki. You can copy it after saving; they choose their own password at first login.</span>
+                <span className="mt-1 block text-xs font-normal text-stone-500">Auto-generated. Must be changed at first login.</span>
               </div>
             ) : (
-              <Field label="Account status">
-                <select value={draft.status} onChange={(event) => set({ status: event.target.value })} className={adminFieldClass}><option>Active</option><option>Inactive</option></select>
+              <Field id="account-status" label="Account status">
+                <select id="account-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className={adminFieldClass}><option>Active</option><option>Inactive</option></select>
               </Field>
             )}
           </div>
@@ -141,22 +252,25 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
         <section className="rounded-2xl border border-stone-200 p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">4. Contact details</p>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Mobile number" error={errors.contactNumber}>
-              <PhoneInput id="account-contact" value={draft.contactNumber} onChange={(contactNumber) => set({ contactNumber })} invalid={Boolean(errors.contactNumber)} />
+            <Field id="account-contactNumber" label="Mobile number" error={errors.contactNumber} note={checking && touched.contactNumber ? "Checking..." : ""}>
+              <PhoneInput id="account-contactNumber" value={draft.contactNumber} onChange={(contactNumber) => set({ contactNumber })} onBlur={() => touch("contactNumber")} invalid={Boolean(errors.contactNumber)} />
             </Field>
-            <Field label="Email for login codes" hint="Optional. A real inbox (e.g. Gmail); without it, codes go by text." error={errors.codeEmail}>
-              <input type="email" maxLength={100} value={draft.codeEmail} onChange={(event) => set({ codeEmail: event.target.value })} placeholder="e.g. juan.delacruz@gmail.com" className={adminFieldClass} />
-            </Field>
+            {/* Not asked when adding an account; set it here later if this person wants codes by email. */}
+            {!isNew && (
+              <Field id="account-codeEmail" label="Email for login codes" hint="(optional)" error={errors.codeEmail}>
+                <input {...inputProps("codeEmail")} type="email" maxLength={100} value={draft.codeEmail} onChange={(event) => set({ codeEmail: event.target.value })} onBlur={() => touch("codeEmail")} placeholder="e.g. juan.delacruz@gmail.com" />
+              </Field>
+            )}
             {draft.role === "Student" && (
               <>
-                <Field label="Guardian's name" error={errors.guardianName || (draft.guardianNameStripped ? "Letters only." : "")}>
-                  <input maxLength={100} value={draft.guardianName} onChange={(event) => { const raw = event.target.value; const value = raw.replace(notNameCharacters, ""); set({ guardianName: value, guardianNameStripped: value !== raw }); }} placeholder="e.g. Maria Dela Cruz" className={adminFieldClass} />
+                <Field id="account-guardianName" label="Guardian's name" error={errors.guardianName} note={limitNote(draft.guardianName, 100)}>
+                  <input {...inputProps("guardianName")} maxLength={100} value={draft.guardianName} onChange={(event) => set({ guardianName: event.target.value })} onBlur={() => { touch("guardianName"); tidy("guardianName"); }} placeholder="e.g. Maria Dela Cruz" />
                 </Field>
-                <Field label="Guardian's mobile number" error={errors.guardianContact}>
-                  <PhoneInput id="account-guardian-contact" value={draft.guardianContact} onChange={(guardianContact) => set({ guardianContact })} invalid={Boolean(errors.guardianContact)} />
+                <Field id="account-guardianContact" label="Guardian's mobile number" error={errors.guardianContact}>
+                  <PhoneInput id="account-guardianContact" value={draft.guardianContact} onChange={(guardianContact) => set({ guardianContact })} onBlur={() => touch("guardianContact")} invalid={Boolean(errors.guardianContact)} />
                 </Field>
-                <Field label="Home address" error={errors.address} className="sm:col-span-2">
-                  <textarea maxLength={200} rows="2" value={draft.address} onChange={(event) => set({ address: event.target.value })} placeholder="e.g. 123 Rizal St., Brgy. San Rafael" className={`${adminFieldClass} resize-none`} />
+                <Field id="account-address" label="Home address" error={errors.address} className="sm:col-span-2">
+                  <textarea {...inputProps("address")} maxLength={200} rows="2" value={draft.address} onChange={(event) => set({ address: event.target.value })} onBlur={() => touch("address")} placeholder="e.g. 123 Rizal St., Brgy. San Rafael" className={`${adminFieldClass} resize-none ${errors.address ? invalidBorder : ""}`} />
                 </Field>
               </>
             )}
@@ -166,7 +280,6 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
         <p className="rounded-xl bg-stone-50 px-3 py-2.5 text-xs text-stone-600">
           {draft.role === "Teacher" ? "Classes and subjects come from the classes this teacher is assigned to" : "Section and subjects come from the classes this student is enrolled in"} under <b className="text-stone-800">Classes &amp; Subjects</b>.
         </p>
-        {saveError && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{saveError}</p>}
       </div>
     </AdminModal>
   );

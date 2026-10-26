@@ -65,6 +65,8 @@ function UserManagement({ store }) {
   const [confirmation, setConfirmation] = useState(null);
   const [editingBaseline, setEditingBaseline] = useState("");
   const [saveError, setSaveError] = useState("");
+  // A save refused by the server for one field: { field, message }, shown under that field.
+  const [serverError, setServerError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
   // Shown once after an account is made: the username and temporary password.
@@ -75,6 +77,7 @@ function UserManagement({ store }) {
   const openEditor = (user) => {
     const draft = toAccountDraft(user.dbId ? user : { ...user, password: temporaryPassword(), autoUsername: true });
     setSaveError("");
+    setServerError(null);
     setShowErrors(false);
     setEditingBaseline(JSON.stringify(draft));
     setEditing(draft);
@@ -82,7 +85,6 @@ function UserManagement({ store }) {
 
   useUnsavedChanges(Boolean(editing && JSON.stringify(editing) !== editingBaseline));
 
-  const takenUsernames = store.users.map((user) => user.username);
 
   const visibleUsers = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -99,6 +101,7 @@ function UserManagement({ store }) {
   const submitUser = async (user) => {
     setSaving(true);
     setSaveError("");
+    setServerError(null);
     try {
       await store.actions.saveUser(user);
       setErrorNotice("");
@@ -106,6 +109,8 @@ function UserManagement({ store }) {
       setEditing(null);
       if (!user.dbId) setSignInDetails({ name: user.name, username: user.username, password: user.password });
     } catch (error) {
+      const field = error.cause?.response?.data?.field;
+      if (field) setServerError({ field, message: error.message });
       setSaveError(error.message);
     } finally {
       setSaving(false);
@@ -113,9 +118,9 @@ function UserManagement({ store }) {
   };
 
   const save = async () => {
+    // The form only calls this once its own checks pass; this is a last guard.
     if (Object.keys(accountErrors(editing)).length) {
       setShowErrors(true);
-      setSaveError("Check the fields marked in red.");
       return;
     }
     if (!editing.dbId && !meetsPasswordRules(editing.password ?? "")) {
@@ -283,10 +288,10 @@ function UserManagement({ store }) {
         <AccountForm
           draft={editing}
           setDraft={setEditing}
-          takenUsernames={takenUsernames}
           showErrors={showErrors}
           saving={saving}
           saveError={saveError}
+          serverError={serverError}
           onSave={save}
           onClose={() => setEditing(null)}
         />

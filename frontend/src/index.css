@@ -236,6 +236,11 @@
     border-color: #514542 !important;
   }
 
+  /* A field with a problem keeps its red border in dark mode. */
+  .dark .\!border-school-red {
+    border-color: #e0707f !important;
+  }
+
   .dark .border-amber-200 {
     border-color: #8a6727 !important;
   }
