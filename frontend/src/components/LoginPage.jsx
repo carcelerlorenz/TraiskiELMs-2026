@@ -11,6 +11,7 @@ import schoolLogo from "../../PHOTO/optimized/logo.webp";
 import { clearSignOutNotice, readSignOutNotice } from "../utils/api";
 import SignInCodeStep from "./SignInCodeStep";
 import AccountRecovery from "./AccountRecovery";
+import OwnerLoginModal from "./OwnerLoginModal";
 import { messages } from "../utils/messages.js";
 
 function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
@@ -32,10 +33,10 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   const [submitting, setSubmitting] = useState(false);
   // Blocks a second submit before the button turns disabled (double click).
   const submittingRef = useRef(false);
-  // "System owner login": the same form and login, opened by clicking the
+  // "System owner login" pop-up (OwnerLoginModal.jsx), opened by clicking the
   // flame in the logo 5 times within 3 seconds. Only a shortcut: the server
   // decides everything, and the normal form accepts the Super Admin too.
-  const [ownerMode, setOwnerMode] = useState(false);
+  const [ownerOpen, setOwnerOpen] = useState(false);
   const flameClicks = useRef([]);
   const clickFlame = () => {
     const now = Date.now();
@@ -44,10 +45,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
     flameClicks.current = [...recent, now];
     if (flameClicks.current.length >= 5) {
       flameClicks.current = [];
-      setOwnerMode(true);
-      setRecovering(false);
-      setError("");
-      setErrorField("");
+      setOwnerOpen(true);
     }
   };
   // An invisible spot over the flame in the middle of the logo (no hint, not focusable).
@@ -89,7 +87,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const result = await Promise.resolve(onAuthenticate(form.account, form.password, form.remember, { ownerOnly: ownerMode }));
+      const result = await Promise.resolve(onAuthenticate(form.account, form.password, form.remember));
 
       const isSuccess = result && (result.ok || result.success || result.status === 200 || result.account);
 
@@ -196,14 +194,10 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               </div>
             </div>
             <h2 className="mt-7 text-3xl font-black text-school-red sm:text-4xl">
-              {ownerMode ? "System owner login" : "Welcome to SRTVHS"}
+              Welcome to SRTVHS
             </h2>
             <p className="mt-2 text-base text-[#6b625f]">
-              {ownerMode ? (
-                <button type="button" onClick={() => { setOwnerMode(false); setError(""); setErrorField(""); }} className="font-bold text-school-red hover:underline">
-                  Back to log in
-                </button>
-              ) : "Log in to access the Learning Management System."}
+              Log in to access the Learning Management System.
             </p>
 
             {codeStep ? (
@@ -395,6 +389,14 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
           </div>
         </section>
       </div>
+      {ownerOpen && (
+        <OwnerLoginModal
+          onClose={() => setOwnerOpen(false)}
+          onAuthenticate={onAuthenticate}
+          onCodeVerified={onCodeVerified}
+          onLogin={onLogin}
+        />
+      )}
     </main>
   );
 }
