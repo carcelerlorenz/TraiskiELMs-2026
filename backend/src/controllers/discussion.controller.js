@@ -3,6 +3,7 @@ import { dbErrorResponse } from '../utils/dbErrors.js';
 import { logActivity } from '../utils/activityLog.js';
 import { maskBlockedWords, maskRows } from '../utils/profanity.js';
 import { notifyUsers } from '../utils/notify.js';
+import { messages } from '../utils/messages.js';
 
 // Peer Learning: a school-wide community where students and teachers discuss
 // subjects. A student's post waits for an admin's approval ('pending') before
@@ -92,7 +93,7 @@ export const getPeerActivity = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Peer activity error:', error);
-    res.status(500).json({ success: false, message: 'Error checking Peer Learning activity' });
+    res.status(500).json({ success: false, message: 'Failed to load Peer Learning.' });
   }
 };
 
@@ -109,7 +110,7 @@ export const markPeerSeen = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Mark Peer Learning seen error:', error);
-    res.status(500).json({ success: false, message: 'Error updating Peer Learning activity' });
+    res.status(500).json({ success: false, message: 'Failed to update Peer Learning.' });
   }
 };
 
@@ -196,7 +197,7 @@ export const getDiscussions = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Get discussions error:', error);
-    res.status(500).json({ success: false, message: 'Error loading discussions' });
+    res.status(500).json({ success: false, message: 'Failed to load discussions.' });
   }
 };
 
@@ -209,17 +210,17 @@ export const createDiscussion = async (req, res) => {
     const tags = await maskBlockedWords(String(req.body.tags ?? '').trim().slice(0, 255));
 
     if (!title.text || !content.text) {
-      return res.status(400).json({ success: false, message: 'Enter a topic and details.' });
+      return res.status(400).json({ success: false, message: 'Topic and details are required.' });
     }
     if (title.text.length > 200) {
-      return res.status(400).json({ success: false, message: 'The topic must be 200 characters or fewer.' });
+      return res.status(400).json({ success: false, message: 'Topic: maximum 200 characters.' });
     }
 
     const [[subject]] = await pool.query(
       "SELECT subject_id, subject_name FROM subjects WHERE subject_id = ? AND status = 'active'",
       [req.body.subject_id]
     );
-    if (!subject) return res.status(400).json({ success: false, message: 'Choose a subject.' });
+    if (!subject) return res.status(400).json({ success: false, message: 'Subject is required.' });
 
     // A student's post waits for an admin; teachers' posts go up at once.
     const needsApproval = req.user.role === 'student';
@@ -242,7 +243,7 @@ export const createDiscussion = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: needsApproval ? 'Sent for approval' : 'Posted',
+      message: needsApproval ? 'Submitted for approval.' : 'Posted.',
       discussionId: result.insertId,
       pending: needsApproval,
       filtered
@@ -250,14 +251,14 @@ export const createDiscussion = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Create discussion error:', error);
-    res.status(500).json({ success: false, message: 'Error creating discussion' });
+    res.status(500).json({ success: false, message: 'Failed to create discussion.' });
   }
 };
 
 export const createReply = async (req, res) => {
   try {
     const content = await maskBlockedWords(String(req.body.content ?? '').trim());
-    if (!content.text) return res.status(400).json({ success: false, message: 'Write a response first.' });
+    if (!content.text) return res.status(400).json({ success: false, message: 'Response is required.' });
 
     const [[discussion]] = await pool.query(
       "SELECT discussion_id, created_by, title FROM discussions WHERE discussion_id = ? AND status = 'active'",
@@ -280,11 +281,11 @@ export const createReply = async (req, res) => {
       );
     }
 
-    res.status(201).json({ success: true, message: 'Response posted', replyId: result.insertId, filtered: content.filtered });
+    res.status(201).json({ success: true, message: 'Response posted.', replyId: result.insertId, filtered: content.filtered });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Create reply error:', error);
-    res.status(500).json({ success: false, message: 'Error posting response' });
+    res.status(500).json({ success: false, message: 'Failed to post response.' });
   }
 };
 
@@ -317,7 +318,7 @@ export const toggleLike = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Toggle like error:', error);
-    res.status(500).json({ success: false, message: 'Error updating your vote' });
+    res.status(500).json({ success: false, message: 'Failed to update vote.' });
   }
 };
 
@@ -333,7 +334,7 @@ export const setReplyHelpful = async (req, res) => {
     );
     if (!reply) return res.status(404).json({ success: false, message: 'Response not found.' });
     if (req.user.role !== 'teacher' && reply.created_by !== req.user.user_id) {
-      return res.status(403).json({ success: false, message: 'Only the author of the discussion or a teacher can do this.' });
+      return res.status(403).json({ success: false, message: messages.accessDenied });
     }
 
     const helpful = req.body.helpful === false ? 0 : 1;
@@ -346,11 +347,11 @@ export const setReplyHelpful = async (req, res) => {
         `${await fullName(req.user.user_id)} marked your answer helpful in ${quoted(title.title)}`
       );
     }
-    res.json({ success: true, message: 'Response updated' });
+    res.json({ success: true, message: 'Response updated.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Mark helpful error:', error);
-    res.status(500).json({ success: false, message: 'Error updating the response' });
+    res.status(500).json({ success: false, message: 'Failed to update response.' });
   }
 };
 
@@ -371,7 +372,7 @@ async function removeItem(req, res, { table, key, ownerColumn, label }) {
 
     const isOwner = item.owner_id === req.user.user_id;
     if (!isOwner && req.user.role !== 'teacher') {
-      return res.status(403).json({ success: false, message: `You can only delete your own ${label.toLowerCase()}.` });
+      return res.status(403).json({ success: false, message: messages.accessDenied });
     }
 
     await pool.query(
@@ -400,7 +401,7 @@ async function removeItem(req, res, { table, key, ownerColumn, label }) {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error(`Remove ${label} error:`, error);
-    res.status(500).json({ success: false, message: `Error removing the ${label.toLowerCase()}` });
+    res.status(500).json({ success: false, message: `Failed to remove ${label.toLowerCase()}.` });
   }
 }
 
@@ -433,11 +434,11 @@ export const approveReply = async (req, res) => {
         await notifyPeer([reply.created_by], 'Peer Learning', `${teacher} approved an answer to your question ${quoted(title.title)}`);
       }
     }
-    res.json({ success: true, message: approved ? 'Answer approved' : 'Approval removed' });
+    res.json({ success: true, message: approved ? 'Answer approved.' : 'Approval removed.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Approve answer error:', error);
-    res.status(500).json({ success: false, message: 'Error updating the answer' });
+    res.status(500).json({ success: false, message: 'Failed to update answer.' });
   }
 };
 
@@ -450,7 +451,7 @@ export const deleteReply = (req, res) =>
 // body: { discussion_id, reply_id?, reason, details? }
 export const reportContent = async (req, res) => {
   const reason = String(req.body.reason ?? '').trim();
-  if (!reportReasons.includes(reason)) return res.status(400).json({ success: false, message: 'Choose a reason.' });
+  if (!reportReasons.includes(reason)) return res.status(400).json({ success: false, message: 'Reason is required.' });
 
   try {
     const replyId = req.body.reply_id ? Number(req.body.reply_id) : null;
@@ -467,14 +468,14 @@ export const reportContent = async (req, res) => {
            WHERE d.discussion_id = ? AND d.status = 'active'`,
           [req.body.discussion_id]
         );
-    if (!target) return res.status(404).json({ success: false, message: 'The post no longer exists.' });
+    if (!target) return res.status(404).json({ success: false, message: 'Post not found.' });
 
     const [[already]] = await pool.query(
       `SELECT 1 AS found FROM discussion_reports
        WHERE discussion_id = ? AND reported_by = ? AND ${replyId ? 'reply_id = ?' : 'reply_id IS NULL'}`,
       replyId ? [target.discussion_id, req.user.user_id, replyId] : [target.discussion_id, req.user.user_id]
     );
-    if (already) return res.json({ success: true, message: 'You already reported this.' });
+    if (already) return res.json({ success: true, message: 'Already reported.' });
 
     await pool.query(
       'INSERT INTO discussion_reports (discussion_id, reply_id, reported_by, reason, details) VALUES (?, ?, ?, ?, ?)',
@@ -510,11 +511,11 @@ export const reportContent = async (req, res) => {
         : `A ${replyId ? 'comment' : 'discussion'} was reported for review: ${reason}.`
     );
 
-    res.status(201).json({ success: true, message: 'Report submitted' });
+    res.status(201).json({ success: true, message: 'Report submitted.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Report error:', error);
-    res.status(500).json({ success: false, message: 'Error submitting the report' });
+    res.status(500).json({ success: false, message: 'Failed to submit report.' });
   }
 };
 
@@ -533,11 +534,11 @@ export const resolveReports = async (req, res) => {
       [discussion.discussion_id]
     );
     if (result.affectedRows) await logActivity(req, 'Peer report resolved by teacher', discussion.title, 'Moderation');
-    res.json({ success: true, message: 'Reports resolved' });
+    res.json({ success: true, message: 'Reports resolved.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Resolve reports error:', error);
-    res.status(500).json({ success: false, message: 'Error resolving the reports' });
+    res.status(500).json({ success: false, message: 'Failed to resolve reports.' });
   }
 };
 
@@ -547,10 +548,10 @@ export const resolveReports = async (req, res) => {
 export const reviewDiscussion = async (req, res) => {
   const approve = req.body.decision === 'approve';
   if (!approve && req.body.decision !== 'decline') {
-    return res.status(400).json({ success: false, message: 'Choose approve or decline.' });
+    return res.status(400).json({ success: false, message: 'Invalid decision.' });
   }
   const note = String(req.body.note ?? '').trim().slice(0, 255);
-  if (!approve && !note) return res.status(400).json({ success: false, message: 'Enter a reason.' });
+  if (!approve && !note) return res.status(400).json({ success: false, message: 'Reason is required.' });
 
   try {
     const [[post]] = await pool.query(
@@ -559,7 +560,7 @@ export const reviewDiscussion = async (req, res) => {
        WHERE d.discussion_id = ? AND d.status = 'pending'`,
       [req.params.id]
     );
-    if (!post) return res.status(404).json({ success: false, message: 'Post already reviewed or deleted.' });
+    if (!post) return res.status(404).json({ success: false, message: 'Post not found.' });
 
     await pool.query(
       'UPDATE discussions SET status = ?, reviewed_by = ?, reviewed_at = NOW(), review_note = ? WHERE discussion_id = ?',
@@ -578,10 +579,10 @@ export const reviewDiscussion = async (req, res) => {
     } else {
       await notifyPeer([post.created_by], 'Peer Learning', `Your post ${quoted(title.title)} was declined. Reason: ${note}`);
     }
-    res.json({ success: true, message: approve ? 'Post approved' : 'Post declined' });
+    res.json({ success: true, message: approve ? 'Post approved.' : 'Post declined.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Review discussion error:', error);
-    res.status(500).json({ success: false, message: 'Error reviewing the post' });
+    res.status(500).json({ success: false, message: 'Failed to review post.' });
   }
 };

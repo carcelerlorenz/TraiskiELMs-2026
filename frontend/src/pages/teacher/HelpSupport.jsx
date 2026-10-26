@@ -19,7 +19,7 @@ import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useTeacherData } from "../../contexts/teacherData";
 
 const guides = [
-  { id: "class", icon: GraduationCap, title: "Manage a class", text: "Open sections and move between workspace tools.", steps: ["Select Classes from the sidebar.", "Choose an assigned subject and section.", "Use the workspace tabs for students, assignments, grades, modules, and announcements."] },
+  { id: "class", icon: GraduationCap, title: "Manage a class", text: "Open sections and move between workspace tools.", steps: ["Select Classes from the sidebar.", "Subject and section are required.", "Use the workspace tabs for students, assignments, grades, modules, and announcements."] },
   { id: "grade", icon: ClipboardCheck, title: "Review submissions", text: "Filter work and record grades efficiently.", steps: ["Open Assignments and select a class activity.", "Use the summary cards to filter submitted, late, missing, graded, or ungraded work.", "Open a student submission, enter a score and feedback, then save the grade."] },
   { id: "module", icon: BookOpen, title: "Publish modules", text: "Prepare learning materials for each section.", steps: ["Open Modules and locate the correct subject.", "Choose a section to enter its Class Workspace.", "Review each module and use the publish control when the material is ready."] },
   { id: "community", icon: UsersRound, title: "Moderate Peer Learning", text: "Keep school-wide discussions safe and academic.", steps: ["Open Peer Learning from the sidebar.", "Review posts and expand their comments when needed.", "Use Remove on inappropriate content. Teacher moderation can remove any post or comment."] },

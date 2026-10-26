@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { messages } from "./messages.js";
 
 // Where the backend API lives. Set VITE_API_URL when building for a server
 // (e.g. VITE_API_URL=https://api.your-school.edu.ph/api). Without it, the dev
@@ -62,7 +63,7 @@ API.interceptors.response.use(
       setSignOutNotice(
         error.response.data.reason === 'OTHER_DEVICE'
           ? error.response.data.message
-          : 'Your session has ended. Please log in again.',
+          : messages.sessionExpired,
       );
       window.dispatchEvent(new Event(sessionEndedEvent));
     }

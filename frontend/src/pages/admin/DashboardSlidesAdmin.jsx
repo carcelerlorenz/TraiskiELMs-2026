@@ -13,6 +13,7 @@ import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import SlideCard from "../../components/SlideCard";
 import { apiErrorMessage } from "../../utils/adminApi";
 import { formatEventDate, slideRequests } from "../../utils/slidesApi";
+import { messages } from "../../utils/messages.js";
 
 const maxImageBytes = 2 * 1024 * 1024;
 const audienceLabels = { all: "Students and teachers", student: "Students only", teacher: "Teachers only" };
@@ -43,7 +44,7 @@ export default function DashboardSlidesAdmin() {
         setSlides(data.slides);
         setToday(data.today);
       })
-      .catch((error) => setNotice({ type: "error", text: apiErrorMessage(error, "Could not load the slides.") }))
+      .catch((error) => setNotice({ type: "error", text: apiErrorMessage(error, "Failed to load the slides.") }))
       .finally(() => setLoading(false)), []);
 
   useEffect(() => {
@@ -57,7 +58,7 @@ export default function DashboardSlidesAdmin() {
       await load();
       setNotice(success ? { type: "success", text: success } : null);
     } catch (error) {
-      setNotice({ type: "error", text: apiErrorMessage(error, "That did not work. Please try again.") });
+      setNotice({ type: "error", text: apiErrorMessage(error, "Action failed.") });
     } finally {
       setBusyId(null);
     }
@@ -157,8 +158,8 @@ function SlideForm({ slide, onClose, onSaved }) {
 
   const choosePicture = (file) => {
     if (!file) return;
-    if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) return setError("Choose a JPG, PNG or WebP picture.");
-    if (file.size > maxImageBytes) return setError("Choose a picture smaller than 2 MB.");
+    if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) return setError(messages.fileType);
+    if (file.size > maxImageBytes) return setError("Image exceeds 2 MB limit.");
     const reader = new FileReader();
     reader.onload = () => {
       setImage(String(reader.result));
@@ -168,7 +169,7 @@ function SlideForm({ slide, onClose, onSaved }) {
   };
 
   const save = async () => {
-    if (!form.title.trim()) return setError("Enter a title.");
+    if (!form.title.trim()) return setError("Title is required.");
     if (form.showFrom && form.showUntil && form.showFrom > form.showUntil) return setError("\"Show until\" must be on or after \"Show from\".");
     setSaving(true);
     setError("");
@@ -176,7 +177,7 @@ function SlideForm({ slide, onClose, onSaved }) {
       await slideRequests.save(form, image);
       await onSaved(form.id ? `${form.title} was saved.` : `${form.title} was added to the dashboards.`);
     } catch (problem) {
-      setError(apiErrorMessage(problem, "The slide could not be saved."));
+      setError(apiErrorMessage(problem, "Failed to save the slide."));
       setSaving(false);
     }
   };

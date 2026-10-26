@@ -56,7 +56,7 @@ export default function AuthenticatorSetup() {
           onClose={() => setSetup(null)}
           onLinked={() => {
             setSetup(null);
-            setNotice("Your authenticator app is linked.");
+            setNotice("Authenticator app linked.");
             load();
           }}
         />
@@ -66,7 +66,7 @@ export default function AuthenticatorSetup() {
           onClose={() => setRemoving(false)}
           onRemoved={() => {
             setRemoving(false);
-            setNotice("Your authenticator app was removed.");
+            setNotice("Authenticator app removed.");
             load();
           }}
         />
@@ -92,7 +92,7 @@ function SetupDialog({ onClose, onLinked }) {
         setKey(data.secret);
         setQr(image);
       })
-      .catch((problem) => active && setError(errorText(problem, "Could not start the setup. Please try again.")));
+      .catch((problem) => active && setError(errorText(problem, "Setup failed.")));
     return () => {
       active = false;
     };
@@ -106,7 +106,7 @@ function SetupDialog({ onClose, onLinked }) {
       await API.post("/auth/authenticator/confirm", { code });
       onLinked();
     } catch (problem) {
-      setError(errorText(problem, "Could not link the app."));
+      setError(errorText(problem, "Failed to link the app."));
       setBusy(false);
     }
   };
@@ -166,7 +166,7 @@ function RemoveDialog({ onClose, onRemoved }) {
       await API.post("/auth/authenticator/remove", { password });
       onRemoved();
     } catch (problem) {
-      setError(errorText(problem, "Could not remove the app."));
+      setError(errorText(problem, "Failed to remove the app."));
       setBusy(false);
     }
   };

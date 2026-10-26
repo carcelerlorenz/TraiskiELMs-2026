@@ -13,6 +13,7 @@ import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsEr
 import { emailEnabled, EmailError, sendEmail } from "../utils/email.js";
 import { loginCodeEmail } from "../utils/emailTemplates.js";
 import { codeEmailProblem } from "./user.controller.js";
+import { messages } from "../utils/messages.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
 const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
@@ -130,7 +131,7 @@ function sendProblem(res, error) {
     if (error instanceof SmsError || error instanceof EmailError) {
         console.error(error.message);
         const what = error instanceof EmailError ? "email" : "text message";
-        return res.status(502).json({ success: false, message: `Could not send the ${what}. Please try again later.` });
+        return res.status(502).json({ success: false, message: `Unable to send ${what}.` });
     }
     return null;
 }
@@ -231,7 +232,7 @@ async function findChallenge(challengeId) {
 }
 
 const challengeExpired = (res) =>
-    res.status(410).json({ success: false, code: "CHALLENGE_EXPIRED", message: "Session expired. Please log in again." });
+    res.status(410).json({ success: false, code: "CHALLENGE_EXPIRED", message: messages.sessionExpired });
 
 // A user without a mobile number enters one during login; the code sent to
 // it proves the number is theirs before it is saved. body: { challenge, phone }
@@ -240,14 +241,14 @@ export async function setSignInPhone(req, res) {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
         if (challenge.phone && !challenge.new_phone) {
-            return res.status(400).json({ success: false, message: "Code already sent to your saved number." });
+            return res.status(400).json({ success: false, message: "Code already sent." });
         }
         const phone = normalizePhone(req.body.phone);
         if (!phone) {
             return res.status(400).json({ success: false, message: "Invalid mobile number." });
         }
         if (challenge.phone && Number(challenge.seconds_since_send) < resendWaitSeconds) {
-            return res.status(429).json({ success: false, message: `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before requesting a new code.` });
+            return res.status(429).json({ success: false, message: `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.` });
         }
         await pool.query("UPDATE sign_in_challenges SET new_phone = 1 WHERE challenge_id = ?", [challenge.challenge_id]);
         const code = await sendSignInCode(challenge, { phone });
@@ -256,12 +257,12 @@ export async function setSignInPhone(req, res) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
         console.error("Login phone error:", error);
-        res.status(500).json({ success: false, message: "The code could not be sent. Please try again." });
+        res.status(500).json({ success: false, message: "Unable to send code." });
     }
 }
 
 const waitBeforeResend = (res, challenge) =>
-    res.status(429).json({ success: false, message: `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before requesting a new code.` });
+    res.status(429).json({ success: false, message: `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.` });
 
 // "Other ways to get your code": sends it by text or email instead. body: { challenge, method: "sms" | "email" }
 export async function sendSignInCodeBy(req, res) {
@@ -288,7 +289,7 @@ export async function sendSignInCodeBy(req, res) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
         console.error("Send login code error:", error);
-        res.status(500).json({ success: false, message: "The code could not be sent. Please try again." });
+        res.status(500).json({ success: false, message: "Unable to send code." });
     }
 }
 
@@ -311,7 +312,7 @@ export async function resendSignInCode(req, res) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
         console.error("Resend login code error:", error);
-        res.status(500).json({ success: false, message: "The code could not be sent. Please try again." });
+        res.status(500).json({ success: false, message: "Unable to send code." });
     }
 }
 
@@ -321,10 +322,10 @@ export async function verifySignInCode(req, res) {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || !challenge.code_hash) return challengeExpired(res);
         if (challenge.attempts >= maxCodeAttempts) {
-            return res.status(429).json({ success: false, message: "Too many incorrect codes. Request a new code." });
+            return res.status(429).json({ success: false, message: "Too many attempts. Request a new code." });
         }
         if (challenge.code_expired) {
-            return res.status(400).json({ success: false, code: "CODE_EXPIRED", message: "Code expired. Request a new code." });
+            return res.status(400).json({ success: false, code: "CODE_EXPIRED", message: "Code expired." });
         }
         const code = String(req.body.code ?? "").replace(/\s/g, "");
         const given = Buffer.from(hashCode(challenge.challenge_id, code));
@@ -334,7 +335,7 @@ export async function verifySignInCode(req, res) {
             const left = maxCodeAttempts - challenge.attempts - 1;
             return res.status(401).json({
                 success: false,
-                message: left > 0 ? `Incorrect code. ${left} ${left === 1 ? "attempt" : "attempts"} left.` : "Too many incorrect codes. Request a new code."
+                message: left > 0 ? `Incorrect code. ${left} ${left === 1 ? "attempt" : "attempts"} remaining.` : "Too many attempts. Request a new code."
             });
         }
 
@@ -358,7 +359,7 @@ export async function verifySignInCode(req, res) {
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Verify login code error:", error);
-        res.status(500).json({ success: false, message: "Something went wrong. Please try again later." });
+        res.status(500).json({ success: false, message: messages.connection });
     }
 }
 
@@ -386,7 +387,7 @@ async function finishSignIn(res, user, remember) {
 
     return res.status(200).json({
         success: true,
-        message: "Login successful.",
+        message: "Logged in.",
         data: {
             user: {
                 user_id: user.user_id,
@@ -405,10 +406,10 @@ async function finishSignIn(res, user, remember) {
 // The same message for a wrong password and an unknown account, so it does
 // not reveal which emails and usernames have accounts. Both lock after
 // loginMaxTries tries (middleware/rateLimit.js).
-const wrongLoginMessage = "Incorrect email/username or password. Please try again.";
+const wrongLoginMessage = "Incorrect email/username or password.";
 function wrongPasswordMessage(triesLeft) {
     if (triesLeft !== null && triesLeft !== undefined && triesLeft <= 0) {
-        return `Too many failed attempts. Please try again in ${loginLockMinutes} minutes.`;
+        return `Too many attempts. Try again in ${loginLockMinutes} minutes.`;
     }
     return wrongLoginMessage;
 }
@@ -425,7 +426,7 @@ export async function login(req, res) {
         if (!rawLogin || !rawPassword) {
             return res.status(400).json({
                 success: false,
-                message: "Please enter your email/username and password."
+                message: "Email/username and password are required."
             });
         }
 
@@ -480,7 +481,7 @@ export async function login(req, res) {
         if (user.status !== "active") {
             return res.status(403).json({
                 success: false,
-                message: "Your account is inactive. Please contact your school administrator."
+                message: "Account inactive."
             });
         }
 
@@ -498,7 +499,7 @@ export async function login(req, res) {
 
         return res.status(500).json({
             success: false,
-            message: "Something went wrong. Please try again later."
+            message: messages.connection
         });
     }
 }
@@ -536,7 +537,7 @@ export async function changePassword(req, res) {
             if (!matches) {
                 return res.status(401).json({
                     success: false,
-                    message: "Current password is incorrect."
+                    message: "Incorrect current password."
                 });
             }
         }
@@ -559,7 +560,7 @@ export async function changePassword(req, res) {
         return res.status(200).json({
             success: true,
             data: {},
-            message: "Password changed successfully."
+            message: "Password changed."
         });
 
     } catch (error) {
@@ -624,7 +625,7 @@ export async function getMe(req, res) {
 
         return res.status(500).json({
             success: false,
-            message: "Failed to load your profile."
+            message: "Failed to load profile."
         });
     }
 }
@@ -639,7 +640,7 @@ export async function updateMe(req, res) {
         if (avatar !== undefined && req.user.role !== "admin") {
             return res.status(403).json({
                 success: false,
-                message: "Your ID photo is added by the school's TraiSki administrator."
+                message: "ID photo is managed by the administrator."
             });
         }
 
@@ -647,7 +648,7 @@ export async function updateMe(req, res) {
         if (avatar && (typeof avatar !== "string" || !/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(avatar) || avatar.length > maxAvatarLength)) {
             return res.status(400).json({
                 success: false,
-                message: "Profile photo must be a PNG, JPG, GIF or WebP image smaller than 2 MB."
+                message: "Photo must be PNG, JPG, GIF or WebP, max 2 MB."
             });
         }
 
@@ -657,22 +658,22 @@ export async function updateMe(req, res) {
         let phone;
         if (contact_number !== undefined) {
             if (req.user.role === "student") {
-                return res.status(403).json({ success: false, message: "Your contact number is kept by your school's TraiSki administrator." });
+                return res.status(403).json({ success: false, message: "Contact number is managed by the administrator." });
             }
             phone = normalizePhone(contact_number);
             if (!phone) {
-                return res.status(400).json({ success: false, message: "Enter your mobile number: +63 and 10 digits starting with 9 (like +63 917 123 4567)." });
+                return res.status(400).json({ success: false, message: "Invalid mobile number." });
             }
         }
 
         let codeEmail;
         if (code_email !== undefined) {
             if (req.user.role === "student") {
-                return res.status(403).json({ success: false, message: "Your contact details are kept by your school's TraiSki administrator." });
+                return res.status(403).json({ success: false, message: "Contact details are managed by the administrator." });
             }
             codeEmail = String(code_email ?? "").trim().toLowerCase();
             if (codeEmail && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(codeEmail) || codeEmail.length > 100)) {
-                return res.status(400).json({ success: false, message: "Enter a valid email for login codes, like name@gmail.com." });
+                return res.status(400).json({ success: false, message: "Invalid email for login codes." });
             }
             const taken = await codeEmailProblem(codeEmail, req.user.user_id);
             if (taken) return res.status(400).json({ success: false, message: taken });
@@ -730,7 +731,7 @@ export async function updateMe(req, res) {
 
         return res.status(500).json({
             success: false,
-            message: "Failed to save your profile."
+            message: "Failed to save profile."
         });
     }
 }

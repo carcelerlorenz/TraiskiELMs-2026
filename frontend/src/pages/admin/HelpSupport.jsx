@@ -91,7 +91,7 @@ function AdminHelpSupport({ store, onNavigate }) {
           <div className="mt-4 rounded-xl border border-stone-200 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-stone-400">Details</p><p className="mt-2 text-sm leading-6 text-stone-600">{selected.details}</p><p className="mt-3 text-xs text-stone-400">Submitted {selected.created}</p></div>
         </AdminModal>
       )}
-      <ConfirmDialog open={Boolean(pendingResolution)} title={pendingResolution ? `Resolve ${pendingResolution.id}?` : ""} message="This closes the help request and marks it as done. You can reopen it later if more help is needed." confirmLabel="Resolve request" processingLabel="Resolving..." variant="success" onCancel={() => setPendingResolution(null)} onConfirm={async () => { await update(pendingResolution, "Resolved"); setPendingResolution(null); }} />
+      <ConfirmDialog open={Boolean(pendingResolution)} title={pendingResolution ? `Resolve ${pendingResolution.id}?` : ""} message="The help request will be closed." confirmLabel="Resolve request" processingLabel="Resolving..." variant="success" onCancel={() => setPendingResolution(null)} onConfirm={async () => { await update(pendingResolution, "Resolved"); setPendingResolution(null); }} />
     </div>
   );
 }

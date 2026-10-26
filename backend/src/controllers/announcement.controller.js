@@ -3,6 +3,7 @@ import { dbErrorResponse } from '../utils/dbErrors.js';
 import { logActivity } from '../utils/activityLog.js';
 import { getClassTeacherIds, notifyUsers } from '../utils/notify.js';
 import { classesTaughtBy } from '../utils/classAccess.js';
+import { messages } from '../utils/messages.js';
 
 const announcementSelect = `
   SELECT
@@ -45,7 +46,7 @@ export const getAnnouncements = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Get announcements error:', error);
-    res.status(500).json({ success: false, message: 'Error fetching announcements' });
+    res.status(500).json({ success: false, message: 'Failed to load announcements.' });
   }
 };
 
@@ -60,20 +61,20 @@ export const createAnnouncement = async (req, res) => {
   }
   // Without a class, the audience must be one the portals show announcements to.
   if (!classId && !['All users', 'Students', 'Teachers'].includes(audience)) {
-    return res.status(400).json({ success: false, message: 'Choose who sees it: All users, Students, Teachers, or a class.' });
+    return res.status(400).json({ success: false, message: 'Invalid audience.' });
   }
 
   try {
     if (classId) {
       const [classes] = await pool.query('SELECT class_id FROM classes WHERE class_id = ?', [classId]);
       if (classes.length === 0) {
-        return res.status(400).json({ success: false, message: 'The selected class does not exist.' });
+        return res.status(400).json({ success: false, message: 'Class not found.' });
       }
       if (req.user.role === 'teacher' && !(await getClassTeacherIds(classId)).includes(req.user.user_id)) {
-        return res.status(403).json({ success: false, message: 'You can only post to your own classes.' });
+        return res.status(403).json({ success: false, message: messages.accessDenied });
       }
     } else if (req.user.role !== 'admin') {
-      return res.status(403).json({ success: false, message: 'Only administrators can post school-wide announcements.' });
+      return res.status(403).json({ success: false, message: messages.accessDenied });
     }
 
     const [result] = await pool.query(
@@ -102,11 +103,11 @@ export const createAnnouncement = async (req, res) => {
     });
 
     const [rows] = await pool.query(`${announcementSelect} WHERE a.announcement_id = ?`, [result.insertId]);
-    res.status(201).json({ success: true, message: 'Announcement created successfully', data: rows[0] });
+    res.status(201).json({ success: true, message: 'Announcement posted.', data: rows[0] });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Create announcement error:', error);
-    res.status(500).json({ success: false, message: 'Error creating announcement' });
+    res.status(500).json({ success: false, message: 'Failed to post announcement.' });
   }
 };
 
@@ -116,7 +117,7 @@ export const updateAnnouncementStatus = async (req, res) => {
   const { status } = req.body;
 
   if (!['published', 'hidden'].includes(status)) {
-    return res.status(400).json({ success: false, message: 'Status must be published or hidden.' });
+    return res.status(400).json({ success: false, message: messages.invalidStatus });
   }
 
   try {
@@ -130,16 +131,16 @@ export const updateAnnouncementStatus = async (req, res) => {
     // Teachers may only remove announcements in their own classes.
     const classTeachers = rows[0].class_id ? await getClassTeacherIds(rows[0].class_id) : [];
     if (req.user.role === 'teacher' && rows[0].created_by !== req.user.user_id && !classTeachers.includes(req.user.user_id)) {
-      return res.status(403).json({ success: false, message: 'You can only change announcements in your own classes.' });
+      return res.status(403).json({ success: false, message: messages.accessDenied });
     }
 
     await pool.query('UPDATE announcements SET status = ? WHERE announcement_id = ?', [status, id]);
     await logActivity(req, status === 'hidden' ? 'Announcement hidden' : 'Announcement republished', rows[0].title, 'Announcement');
 
-    res.json({ success: true, message: 'Announcement updated successfully' });
+    res.json({ success: true, message: 'Announcement updated.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Update announcement error:', error);
-    res.status(500).json({ success: false, message: 'Error updating announcement' });
+    res.status(500).json({ success: false, message: 'Failed to update announcement.' });
   }
 };

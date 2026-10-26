@@ -115,12 +115,12 @@ function QuizSettings({ lesson, onSave }) {
   const save = async () => {
     const minutes = Number(form.minutes);
     if (form.timed && (!Number.isInteger(minutes) || minutes < 1 || minutes > 300)) {
-      return setMessage({ type: "error", text: "The timer must be a whole number of minutes from 1 to 300." });
+      return setMessage({ type: "error", text: "Timer must be 1 to 300 minutes." });
     }
-    if (form.hasDeadline && !form.dueDate) return setMessage({ type: "error", text: "Choose the deadline date and time." });
+    if (form.hasDeadline && !form.dueDate) return setMessage({ type: "error", text: "Deadline is required." });
     const attempts = Number(form.attempts);
     if (form.limited && (!Number.isInteger(attempts) || attempts < 1 || attempts > 20)) {
-      return setMessage({ type: "error", text: "Attempts must be a whole number from 1 to 20." });
+      return setMessage({ type: "error", text: "Attempts must be 1 to 20." });
     }
     setSaving(true);
     setMessage(null);
@@ -130,7 +130,7 @@ function QuizSettings({ lesson, onSave }) {
         dueDate: form.hasDeadline ? form.dueDate : "",
         attempts: form.limited ? attempts : null,
       });
-      setMessage({ type: "success", text: "Quiz settings saved. Students see them right away." });
+      setMessage({ type: "success", text: "Quiz settings saved." });
     } catch (error) {
       setMessage({ type: "error", text: error.message });
     } finally {
@@ -215,7 +215,7 @@ function TeacherLessonView({ module, lessonId, students, onBack, onOpenLesson, o
         if (!cancelled) setPage({ key: pageKey, data, error: "" });
       },
       (error) => {
-        if (!cancelled) setPage({ key: pageKey, data: null, error: apiErrorMessage(error, "This lesson could not be opened.") });
+        if (!cancelled) setPage({ key: pageKey, data: null, error: apiErrorMessage(error, "Failed to open the lesson.") });
       },
     );
     return () => {

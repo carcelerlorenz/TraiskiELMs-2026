@@ -20,7 +20,7 @@ function decode(secret) {
     let bits = "";
     for (const char of secret.replace(/=+$/, "").toUpperCase()) {
         const value = alphabet.indexOf(char);
-        if (value === -1) throw new Error("Bad authenticator key.");
+        if (value === -1) throw new Error("Invalid authenticator key.");
         bits += value.toString(2).padStart(5, "0");
     }
     const bytes = [];

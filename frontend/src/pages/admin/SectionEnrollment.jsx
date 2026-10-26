@@ -119,7 +119,7 @@ export default function SectionEnrollment({ store, section, onClose }) {
                   </div>
                 );
               })}
-              {!members.length && <AdminEmptyState icon={UsersRound} title="No students yet" text="Choose students below to enroll them." />}
+              {!members.length && <AdminEmptyState icon={UsersRound} title="No students yet" text="Student is required." />}
             </div>
           </section>
 
@@ -153,7 +153,7 @@ export default function SectionEnrollment({ store, section, onClose }) {
             </div>
             {!candidates.length && (
               <p className="mt-2 rounded-xl bg-stone-50 p-4 text-center text-sm text-stone-500">
-                {onlyUnplaced && !term ? "Every student is already in a class. Choose All students to see everyone." : "No students match."}
+                {onlyUnplaced && !term ? "Every student is already in a class. Choose All students to see everyone." : "No results."}
               </p>
             )}
           </section>
@@ -162,7 +162,7 @@ export default function SectionEnrollment({ store, section, onClose }) {
       <ConfirmDialog
         open={Boolean(removing)}
         title={removing ? `Remove ${removing.name} from ${section.name}?` : ""}
-        message={`They leave all ${classCount} ${section.name} classes. Their submitted work and grades are kept.`}
+        message={`Removed from ${classCount} ${section.name} classes. Work and grades are kept.`}
         confirmLabel="Remove from section"
         processingLabel="Removing..."
         variant="danger"

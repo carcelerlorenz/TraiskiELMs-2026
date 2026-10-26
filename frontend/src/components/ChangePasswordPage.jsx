@@ -79,7 +79,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
       setForm({ password: "", confirmPassword: "" });
       setSuccess(true);
     } catch (error) {
-      setSaveError(error.message || "Could not change your password. Please try again.");
+      setSaveError(error.message || "Failed to change password.");
     } finally {
       setSaving(false);
     }

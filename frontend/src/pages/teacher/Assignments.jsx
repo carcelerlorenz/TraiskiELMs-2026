@@ -100,7 +100,7 @@ function TeacherAssignments({ onOpenClass }) {
             icon={ClipboardList}
             title={scopedAssignments.length ? "Nothing here" : assignments.length ? "No assignments for this subject" : "No assignments yet"}
             description={scopedAssignments.length
-              ? (view === "to-grade" ? "Everything handed in is graded." : "Every student handed in their work.")
+              ? (view === "to-grade" ? "All submissions graded." : "All submitted.")
               : assignments.length ? "Choose another subject or clear the search." : "Give an assignment from a class's Modules or Assignments tab."}
           />
         )}

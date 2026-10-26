@@ -107,9 +107,9 @@ export default function CalendarBoard({ today, initialDate = null, eventsForMont
   const confirmDelete = async () => {
     try {
       await deleteNote(deleting.note_id);
-      setNotice({ type: "success", message: `Note “${deleting.title}” deleted.` });
+      setNotice({ type: "success", message: "Note deleted." });
     } catch (error) {
-      setNotice({ type: "error", message: error.response?.data?.message ?? "The note could not be deleted." });
+      setNotice({ type: "error", message: error.response?.data?.message ?? "Failed to delete the note." });
     } finally {
       setDeleting(null);
     }
@@ -323,7 +323,7 @@ export default function CalendarBoard({ today, initialDate = null, eventsForMont
             setEditing(null);
             const [year, monthNumber, day] = saved.note_date.split("-").map(Number);
             setSelected({ year, monthIndex: monthNumber - 1, day });
-            setNotice({ type: "success", message: editing.note ? "Note saved." : "Note added. Only you can see it." });
+            setNotice({ type: "success", message: editing.note ? "Note saved." : "Note added." });
           }}
         />
       )}
@@ -355,14 +355,14 @@ function NoteForm({ note, defaultDate, onClose, onSave }) {
 
   const submit = async (event) => {
     event.preventDefault();
-    if (!form.title.trim()) return setError("Enter a title for the note.");
-    if (!form.date) return setError("Choose a date.");
+    if (!form.title.trim()) return setError("Title is required.");
+    if (!form.date) return setError("Date is required.");
     setSaving(true);
     setError("");
     try {
       await onSave({ ...form, title: form.title.trim(), description: form.description.trim() });
     } catch (saveError) {
-      setError(saveError.response?.data?.message ?? "The note could not be saved. Please try again.");
+      setError(saveError.response?.data?.message ?? "Failed to save the note.");
       setSaving(false);
     }
   };

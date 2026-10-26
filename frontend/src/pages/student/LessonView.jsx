@@ -135,7 +135,7 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
       setNow(Date.now() + clockOffset);
       setResult(null);
     } catch (startError) {
-      setError(apiErrorMessage(startError, "The quiz could not be started."));
+      setError(apiErrorMessage(startError, "Failed to start the quiz."));
     } finally {
       setStarting(false);
     }
@@ -189,7 +189,7 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
           {bestScore}
           <p className="text-sm text-stone-500">
             Taken {attemptsUsed} {attemptsUsed === 1 ? "time" : "times"}.{" "}
-            {canRetake ? "Retake it to practice; your best score is kept." : `You have used all ${maxAttempts} attempts.`}
+            {canRetake ? "Retake it to practice; your best score is kept." : `No attempts remaining (${maxAttempts} used).`}
           </p>
           <p className="text-xs text-stone-500">{details}</p>
         </div>
@@ -281,7 +281,7 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
             </div>
             {outcome && (
               <p className="mt-3 text-sm leading-6 text-stone-600">
-                <b className="text-stone-800">{outcome.chosen === null ? "Not answered." : outcome.correct ? "Correct." : "Not quite."}</b> {outcome.explanation}
+                <b className="text-stone-800">{outcome.chosen === null ? "No answer." : outcome.correct ? "Correct." : "Not quite."}</b> {outcome.explanation}
               </p>
             )}
           </fieldset>
@@ -373,8 +373,8 @@ function ReadingFinish({ lessonId, reading, done }) {
         {ready
           ? "Done reading? Mark this lesson as finished."
           : secondsLeft > 0
-            ? `Read the whole lesson. You can mark it finished in ${secondsLeft}s.`
-            : "Scroll to the end of the lesson to mark it finished."}
+            ? `Available in ${secondsLeft}s.`
+            : "Scroll to the end to finish."}
       </p>
       <button
         type="button"
@@ -412,7 +412,7 @@ function LessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }
         }
       },
       (error) => {
-        if (!cancelled) setPage({ id: lessonId, data: null, error: apiErrorMessage(error, "This lesson could not be opened.") });
+        if (!cancelled) setPage({ id: lessonId, data: null, error: apiErrorMessage(error, "Failed to open the lesson.") });
       },
     );
     return () => {

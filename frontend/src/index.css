@@ -1094,3 +1094,25 @@
     filter: none;
   }
 }
+
+/* Login checkboxes drawn by the page, so browsers that restyle native
+   checkboxes (e.g. Opera GX) still show the tick. */
+.login-check {
+  appearance: none;
+  flex-shrink: 0;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 2px solid #a8a29e;
+  border-radius: 0.3rem;
+  background: #ffffff center / 0.8rem no-repeat;
+  cursor: pointer;
+}
+.login-check:checked {
+  border-color: #861f2d;
+  background-color: #861f2d;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.2 3.2L13 5'/%3E%3C/svg%3E");
+}
+.login-check:focus-visible {
+  outline: 2px solid #861f2d;
+  outline-offset: 2px;
+}

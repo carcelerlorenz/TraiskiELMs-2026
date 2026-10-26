@@ -294,10 +294,10 @@ function Dashboard({
             {!displayedSubjects.length && (
               <p className="col-span-full rounded-xl bg-stone-50 px-4 py-10 text-center text-sm leading-6 text-stone-500">
                 {courseSearch
-                  ? "No subjects match your search."
+                  ? "No results."
                   : courseTab === "enrolled"
                     ? "You are not in any class yet. Your school's TraiSki administrator will add you to your section's classes."
-                    : "No completed subjects yet."}
+                    : "No completed subjects."}
               </p>
             )}
             {displayedSubjects.map((subject) => (

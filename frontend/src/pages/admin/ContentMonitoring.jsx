@@ -15,17 +15,17 @@ import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 const statusCopy = {
   Visible: {
     verb: "Restore",
-    detail: "This content will be visible to its class again.",
+    detail: "The content will be visible again.",
     variant: "success",
   },
   Hidden: {
     verb: "Hide",
-    detail: "Students will no longer see this content while it is under review. You can restore it later.",
+    detail: "The content will be hidden from students.",
     variant: "warning",
   },
   Archived: {
     verb: "Archive",
-    detail: "This content will be removed from active learning views but kept in monitoring records.",
+    detail: "The content will be archived.",
     variant: "danger",
   },
 };

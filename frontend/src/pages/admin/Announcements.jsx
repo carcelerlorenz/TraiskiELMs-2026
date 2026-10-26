@@ -35,7 +35,7 @@ function Announcements({ store }) {
     try {
       await store.actions.postAnnouncement(pendingAnnouncement);
       setForm((current) => ({ ...current, title: "", message: "" }));
-      setFeedback({ type: "success", message: `Announcement published to ${pendingAnnouncement.audience}.` });
+      setFeedback({ type: "success", message: "Announcement posted." });
       setPendingAnnouncement(null);
     } catch (error) {
       setFeedback({ type: "error", message: error.message });

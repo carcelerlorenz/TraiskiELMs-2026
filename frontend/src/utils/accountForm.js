@@ -14,7 +14,7 @@ const plainLetters = (value) => value.normalize("NFD").replace(/\p{M}/gu, "").to
 // real, like "ssssss": the same letter 3 times in a row, or a word of 4 or
 // more letters with no vowel (short ones like "Ng" are real surnames).
 export const nameError = (value) => {
-  if (!namePattern.test(value)) return /[^\p{L}\p{M} .'-]/u.test(value) ? "Remove numbers and symbols (letters only)." : "Start with a letter.";
+  if (!namePattern.test(value)) return /[^\p{L}\p{M} .'-]/u.test(value) ? "Letters only." : "Start with a letter.";
   const plain = plainLetters(value);
   if (/(\p{L})\1\1/u.test(plain)) return "This doesn't look like a real name (the same letter 3 times in a row).";
   if (plain.split(/[\s.'-]+/).some((word) => word.length >= 4 && !/[aeiouy]/.test(word))) return "This doesn't look like a real name. Check the spelling.";
@@ -29,17 +29,17 @@ export function accountErrors(user) {
   const errors = {};
   const first = user.firstName.trim();
   const last = user.lastName.trim();
-  if (!first) errors.firstName = "Enter the first name.";
+  if (!first) errors.firstName = "First name is required.";
   else if (nameError(first)) errors.firstName = nameError(first);
-  if (!last) errors.lastName = "Enter the last name.";
+  if (!last) errors.lastName = "Last name is required.";
   else if (nameError(last)) errors.lastName = nameError(last);
   if (!/^[A-Za-z0-9._-]{3,100}$/.test(user.username.trim())) errors.username = "3 or more letters or numbers; dots, dashes and underscores are allowed, no spaces.";
   if (!/^[A-Za-z0-9._-]+$/.test(user.emailName.trim())) errors.emailName = "Letters, numbers, dots, dashes and underscores only.";
-  if (user.role === "Student" && user.lrn && user.lrn.length !== 12) errors.lrn = `The LRN has 12 digits (${user.lrn.length} entered).`;
+  if (user.role === "Student" && user.lrn && user.lrn.length !== 12) errors.lrn = `LRN must be 12 digits (${user.lrn.length} entered).`;
   // Contact details are required: every account's mobile number, and for a
   // student also the guardian and home address.
   if (phoneError(user.contactNumber)) errors.contactNumber = phoneError(user.contactNumber);
-  if (user.codeEmail?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.codeEmail.trim())) errors.codeEmail = "Enter a valid email, like name@gmail.com.";
+  if (user.codeEmail?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.codeEmail.trim())) errors.codeEmail = "Invalid email address.";
   if (user.role === "Student") {
     if (phoneError(user.guardianContact)) errors.guardianContact = phoneError(user.guardianContact);
     const guardian = user.guardianName.trim();

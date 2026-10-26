@@ -44,12 +44,12 @@ export async function getSlideImage(req, res) {
         const [[row]] = await pool.query("SELECT image, audience, visible FROM dashboard_slides WHERE slide_id = ?", [req.params.id]);
         const match = imagePattern.exec(row?.image ?? "");
         const allowed = row && (req.user.role === "admin" || (row.visible && (row.audience === "all" || row.audience === req.user.role)));
-        if (!match || !allowed) return res.status(404).json({ success: false, message: "No picture." });
+        if (!match || !allowed) return res.status(404).json({ success: false, message: "No image." });
         res.set("Cache-Control", "private, max-age=86400");
         res.type(match[1]).send(Buffer.from(match[2], "base64"));
     } catch (error) {
         console.error("Get slide image error:", error);
-        res.status(500).json({ success: false, message: "Failed to load the picture." });
+        res.status(500).json({ success: false, message: "Failed to load the image." });
     }
 }
 

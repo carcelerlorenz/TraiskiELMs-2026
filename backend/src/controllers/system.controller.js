@@ -66,6 +66,6 @@ export async function getSystemSettings(req, res) {
         });
     } catch (error) {
         console.error("System settings error:", error);
-        res.status(500).json({ success: false, message: "Could not load the system settings." });
+        res.status(500).json({ success: false, message: "Failed to load system settings." });
     }
 }

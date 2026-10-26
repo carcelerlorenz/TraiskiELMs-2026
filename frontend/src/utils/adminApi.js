@@ -2,6 +2,7 @@ import API from "./api";
 import { formatDateTime } from "./dateTime";
 import { localMobile, toMobile } from "./phone";
 import { schoolDomain } from "./accountHelpers";
+import { messages } from "./messages.js";
 
 // Admin portal <-> backend. Database rows come back in snake_case; the admin
 // pages render the camelCase shapes below, so all mapping lives here.
@@ -15,14 +16,14 @@ export function formatTimestamp(value) {
 }
 
 // Turns an axios error into a message the admin can act on.
-export function apiErrorMessage(error, fallback = "Something went wrong. Please try again.") {
+export function apiErrorMessage(error, fallback = messages.connection) {
   if (!error?.response) {
-    return "Cannot connect to TraiSki right now. Check your internet connection and try again.";
+    return messages.connection;
   }
   if (error.response.status === 401 || error.response.status === 403) {
     return error.response.data?.message
       ? `${error.response.data.message} Log out and log in again with an administrator account.`
-      : "Your session has expired. Log out and log in again.";
+      : messages.sessionExpired;
   }
   return error.response.data?.message || fallback;
 }

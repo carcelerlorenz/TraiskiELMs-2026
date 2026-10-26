@@ -197,7 +197,7 @@ export async function getOverview(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to load your subjects."
+            message: "Failed to load subjects."
         });
     }
 }
@@ -213,7 +213,7 @@ export async function saveSubmission(req, res) {
         const { action } = req.body;
 
         if (!["draft", "submit"].includes(action)) {
-            return res.status(400).json({ success: false, message: "Choose to save a draft or submit." });
+            return res.status(400).json({ success: false, message: "Invalid action." });
         }
 
         const [[assignment]] = await pool.query(
@@ -233,7 +233,7 @@ export async function saveSubmission(req, res) {
         if (late && !assignment.allow_late) {
             return res.status(400).json({
                 success: false,
-                message: "The deadline has passed, and your teacher is not accepting late work for this assignment."
+                message: "Past due. Late submissions not accepted."
             });
         }
 
@@ -244,22 +244,22 @@ export async function saveSubmission(req, res) {
         );
 
         if (existing?.status === "checked") {
-            return res.status(400).json({ success: false, message: "This assignment is already graded and can no longer be changed." });
+            return res.status(400).json({ success: false, message: "Already graded." });
         }
         if (action === "draft" && existing?.status === "pending") {
-            return res.status(400).json({ success: false, message: "You already submitted this assignment. Submit again to replace it." });
+            return res.status(400).json({ success: false, message: "Already submitted." });
         }
         if (action === "submit" && (existing?.attempts ?? 0) >= maxAttempts) {
-            return res.status(400).json({ success: false, message: `You have used all ${maxAttempts} attempts for this assignment.` });
+            return res.status(400).json({ success: false, message: `No attempts remaining (${maxAttempts} used).` });
         }
 
         // What the teacher asked for: a written response, a file, or both.
         const type = assignment.submission_type ?? "text_file";
         if (type === "text" && req.body.file) {
-            return res.status(400).json({ success: false, message: "This assignment takes a written answer only. Type your answer instead of attaching a file." });
+            return res.status(400).json({ success: false, message: "Written answer only." });
         }
         if (type === "file" && String(req.body.text ?? "").trim()) {
-            return res.status(400).json({ success: false, message: "This assignment takes a file only. Attach your file instead of typing an answer." });
+            return res.status(400).json({ success: false, message: "File only." });
         }
 
         if (req.body.file) upload = await saveUpload("submissions", req.body.file);
@@ -376,7 +376,7 @@ export async function saveSubmission(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to save your work."
+            message: "Failed to save."
         });
     }
 }
@@ -537,14 +537,14 @@ export async function getModuleCover(req, res) {
         );
         const fullPath = row?.cover_path && (await canOpenModule(row, req.user)) ? resolveUpload(row.cover_path) : null;
         if (!fullPath || !(await fileOnDisk(fullPath))) {
-            return res.status(404).json({ success: false, message: "No cover picture." });
+            return res.status(404).json({ success: false, message: "No cover image." });
         }
         res.set("Cache-Control", "private, max-age=604800");
         res.type("image/webp").sendFile(fullPath);
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Module cover error:", error);
-        res.status(500).json({ success: false, message: "Failed to load the cover picture." });
+        res.status(500).json({ success: false, message: "Failed to load the cover image." });
     }
 }
 
@@ -694,13 +694,13 @@ export async function completeLesson(req, res) {
         const lesson = await findStudentLesson(req.user.user_id, req.params.id);
         if (!lesson) return res.status(404).json({ success: false, message: "Lesson not found." });
         if ((lesson.kind === "quiz" && quizItems(lesson).length) || (lesson.kind === "activity" && lesson.assignment_id)) {
-            return res.status(400).json({ success: false, message: "This lesson is completed by submitting it." });
+            return res.status(400).json({ success: false, message: "Complete this lesson by submitting it." });
         }
         const secondsLeft = readingSecondsLeft(lesson);
         if (secondsLeft > 0) {
             return res.status(400).json({
                 success: false,
-                message: `Keep reading: you can mark this lesson finished in ${secondsLeft} seconds.`,
+                message: `Available in ${secondsLeft} seconds.`,
                 seconds_left: secondsLeft
             });
         }
@@ -720,7 +720,7 @@ export async function completeLesson(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to save your progress."
+            message: "Failed to save progress."
         });
     }
 }
@@ -732,10 +732,10 @@ export async function startQuiz(req, res) {
         let lesson = await findStudentLesson(req.user.user_id, req.params.id);
         if (!lesson) return res.status(404).json({ success: false, message: "Lesson not found." });
         if (lesson.kind !== "quiz" || !quizItems(lesson).length) {
-            return res.status(400).json({ success: false, message: "This lesson has no quiz." });
+            return res.status(400).json({ success: false, message: "No quiz." });
         }
         let timing = quizTiming(lesson);
-        if (timing.closed) return res.status(400).json({ success: false, message: "The deadline for this quiz has passed." });
+        if (timing.closed) return res.status(400).json({ success: false, message: "Quiz closed." });
 
         // A timed attempt that ran out without being submitted still counts.
         if (timing.limitMs && timing.startedAt && !timing.running) {
@@ -747,7 +747,7 @@ export async function startQuiz(req, res) {
             timing = quizTiming(lesson);
         }
         if (lesson.max_attempts && (lesson.attempts ?? 0) >= lesson.max_attempts && !timing.running) {
-            return res.status(400).json({ success: false, message: `You have used all ${lesson.max_attempts} attempts for this quiz.` });
+            return res.status(400).json({ success: false, message: `No attempts remaining (${lesson.max_attempts} used).` });
         }
 
         if (timing.limitMs && !timing.running) {
@@ -778,29 +778,29 @@ export async function submitQuiz(req, res) {
         const items = quizItems(lesson);
         const answers = req.body.answers;
         if (lesson.kind !== "quiz" || !items.length) {
-            return res.status(400).json({ success: false, message: "This lesson has no quiz." });
+            return res.status(400).json({ success: false, message: "No quiz." });
         }
         const timing = quizTiming(lesson);
         const now = Date.now();
         if (timing.limitMs) {
             if (!timing.startedAt) {
-                return res.status(400).json({ success: false, message: "Start the quiz before submitting answers." });
+                return res.status(400).json({ success: false, message: "Quiz not started." });
             }
             if (now > timing.endsAt + quizGraceMs) {
-                return res.status(400).json({ success: false, message: "Time ran out for this attempt. Start the quiz again to retake it." });
+                return res.status(400).json({ success: false, message: "Time expired." });
             }
         } else if (timing.dueAt && now > timing.dueAt + quizGraceMs) {
-            return res.status(400).json({ success: false, message: "The deadline for this quiz has passed." });
+            return res.status(400).json({ success: false, message: "Quiz closed." });
         }
         // A running timed attempt was already allowed to start.
         if (lesson.max_attempts && (lesson.attempts ?? 0) >= lesson.max_attempts && !timing.startedAt) {
-            return res.status(400).json({ success: false, message: `You have used all ${lesson.max_attempts} attempts for this quiz.` });
+            return res.status(400).json({ success: false, message: `No attempts remaining (${lesson.max_attempts} used).` });
         }
 
         const validAnswer = (answer, index) =>
             (answer === null && timing.limitMs) || (Number.isInteger(answer) && answer >= 0 && answer < items[index].choices.length);
         if (!Array.isArray(answers) || answers.length !== items.length || !answers.every(validAnswer)) {
-            return res.status(400).json({ success: false, message: "Answer every question before submitting." });
+            return res.status(400).json({ success: false, message: "All questions are required." });
         }
 
         const results = items.map((item, index) => ({
@@ -882,7 +882,7 @@ export async function finishModule(req, res) {
         if (unfinished.length) {
             return res.status(400).json({
                 success: false,
-                message: `Finish these first: ${unfinished.map((lesson) => lesson.title).join(", ")}.`,
+                message: `Incomplete: ${unfinished.map((lesson) => lesson.title).join(", ")}.`,
                 unfinished: unfinished.map((lesson) => lesson.lesson_id)
             });
         }
@@ -895,7 +895,7 @@ export async function finishModule(req, res) {
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Finish module error:", error);
-        res.status(500).json({ success: false, message: "Could not save that you finished the module. Please try again." });
+        res.status(500).json({ success: false, message: "Failed to finish the module." });
     }
 }
 

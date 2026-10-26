@@ -19,7 +19,7 @@ export async function getAuthenticator(req, res) {
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Get authenticator error:", error);
-        fail(res, 500, "Could not load your login security.");
+        fail(res, 500, "Failed to load login security.");
     }
 }
 
@@ -36,7 +36,7 @@ export async function startAuthenticatorSetup(req, res) {
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Start authenticator setup error:", error);
-        fail(res, 500, "Could not start the setup. Please try again.");
+        fail(res, 500, "Setup failed.");
     }
 }
 
@@ -44,7 +44,7 @@ export async function startAuthenticatorSetup(req, res) {
 export async function confirmAuthenticator(req, res) {
     try {
         const [[profile]] = await pool.query("SELECT totp_pending_secret FROM user_profiles WHERE user_id = ?", [req.user.user_id]);
-        if (!profile?.totp_pending_secret) return fail(res, 400, "Start the setup again.");
+        if (!profile?.totp_pending_secret) return fail(res, 400, "Setup expired.");
         const step = matchingStep(profile.totp_pending_secret, req.body.code);
         if (step === null) return fail(res, 400, "Incorrect code.");
         await pool.query(
@@ -54,11 +54,11 @@ export async function confirmAuthenticator(req, res) {
             [step, req.user.user_id]
         );
         await logActivity(req, "Authenticator app linked", req.user.username, "Security");
-        res.json({ success: true, message: "Your authenticator app is linked." });
+        res.json({ success: true, message: "Authenticator app linked." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Confirm authenticator error:", error);
-        fail(res, 500, "Could not link the app. Please try again.");
+        fail(res, 500, "Failed to link the app.");
     }
 }
 
@@ -67,16 +67,16 @@ export async function removeAuthenticator(req, res) {
     try {
         const [[user]] = await pool.query("SELECT password FROM users WHERE user_id = ?", [req.user.user_id]);
         const ok = user && await bcrypt.compare(String(req.body.password ?? ""), user.password).catch(() => false);
-        if (!ok) return fail(res, 401, "That password is not right.");
+        if (!ok) return fail(res, 401, "Incorrect password.");
         await pool.query(
             "UPDATE user_profiles SET totp_secret = NULL, totp_pending_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL WHERE user_id = ?",
             [req.user.user_id]
         );
         await logActivity(req, "Authenticator app removed", req.user.username, "Security");
-        res.json({ success: true, message: "Your authenticator app was removed." });
+        res.json({ success: true, message: "Authenticator app removed." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Remove authenticator error:", error);
-        fail(res, 500, "Could not remove the app. Please try again.");
+        fail(res, 500, "Failed to remove the app.");
     }
 }

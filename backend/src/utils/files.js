@@ -3,6 +3,7 @@ import { execFile } from "child_process";
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
+import { messages } from "./messages.js";
 
 // Uploaded files live outside `src`, in <backend>/uploads (or UPLOADS_DIR, e.g.
 // a persistent disk on the host), and are only served through endpoints that
@@ -100,21 +101,21 @@ function scanFile(fullPath) {
 // without a data: URL prefix). Returns what to store in the database.
 export async function saveUpload(folder, file) {
     if (!file?.name || typeof file.data !== "string") {
-        throw new UploadError("Choose a file to upload.");
+        throw new UploadError("File is required.");
     }
 
     const originalName = path.basename(String(file.name)).slice(0, 200);
     const extension = path.extname(originalName).toLowerCase();
     if (!allowedExtensions.has(extension)) {
-        throw new UploadError("Upload a PDF, Word, PowerPoint, Excel, text, image, or ZIP file.");
+        throw new UploadError(messages.fileType);
     }
 
     const base64 = file.data.includes(",") ? file.data.slice(file.data.indexOf(",") + 1) : file.data;
     const buffer = Buffer.from(base64, "base64");
-    if (buffer.length === 0) throw new UploadError("The file is empty.");
-    if (buffer.length > maxUploadBytes) throw new UploadError("Files must be 10 MB or smaller.");
+    if (buffer.length === 0) throw new UploadError("File is empty.");
+    if (buffer.length > maxUploadBytes) throw new UploadError(messages.fileTooLarge);
     if (!contentMatches(extension, buffer)) {
-        throw new UploadError(`This file is not a real ${extension.slice(1).toUpperCase()} file. Save it again in that format, or upload the original.`);
+        throw new UploadError("Invalid file.");
     }
 
     const safeName = originalName.replace(/[^a-zA-Z0-9._-]+/g, "_");

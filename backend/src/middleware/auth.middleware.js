@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import pool from "../config/database.js";
 import { appRequestHeader, appRequestValue, requestToken } from "../utils/session.js";
+import { messages } from "../utils/messages.js";
 
 // Records activity for the online/away status in Messages, at most once a minute
 // per user. Never delays or fails the request.
@@ -18,7 +19,7 @@ export async function authenticateToken(req, res, next) {
   if (!token) {
     return res.status(401).json({
       success: false,
-      message: "Access token is required.",
+      message: "Login required.",
     });
   }
 
@@ -27,7 +28,7 @@ export async function authenticateToken(req, res, next) {
   if (fromCookie && !["GET", "HEAD", "OPTIONS"].includes(req.method) && req.headers[appRequestHeader] !== appRequestValue) {
     return res.status(403).json({
       success: false,
-      message: "This request did not come from the TraiSki app.",
+      message: "Request not allowed.",
     });
   }
 
@@ -38,7 +39,7 @@ export async function authenticateToken(req, res, next) {
     return res.status(403).json({
       success: false,
       code: "SESSION_ENDED",
-      message: "Invalid or expired token.",
+      message: messages.sessionExpired,
     });
   }
 
@@ -60,7 +61,7 @@ export async function authenticateToken(req, res, next) {
       return res.status(403).json({
         success: false,
         code: "SESSION_ENDED",
-        message: "Your session has ended. Please log in again.",
+        message: messages.sessionExpired,
       });
     }
     // A student logged in on another device since: this older login ends.
@@ -69,14 +70,14 @@ export async function authenticateToken(req, res, next) {
         success: false,
         code: "SESSION_ENDED",
         reason: "OTHER_DEVICE",
-        message: "You were logged out because your account was logged in on another device.",
+        message: "Logged in on another device.",
       });
     }
   } catch (error) {
     console.error("Account check error:", error);
     return res.status(500).json({
       success: false,
-      message: "Could not verify your account. Please try again.",
+      message: "Verification failed.",
     });
   }
 

@@ -8,6 +8,7 @@ import { logActivity } from "../utils/activityLog.js";
 import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 import { forgetTrustedDevices } from "./auth.controller.js";
 import { matchingStep } from "../utils/totp.js";
+import { messages } from "../utils/messages.js";
 
 // "Can't access your account?": 1. who are you, 2. verify it is you, by
 // typing the account's full mobile number and then the code texted to it, or
@@ -70,7 +71,7 @@ async function findChallenge(challengeId) {
     return challenge ?? null;
 }
 
-const expired = (res) => fail(res, 410, "Session expired. Please start again.", "CHALLENGE_EXPIRED");
+const expired = (res) => fail(res, 410, messages.sessionExpired, "CHALLENGE_EXPIRED");
 
 // 1. POST /auth/recover/start  body: { identifier }
 // Answers { challenge, methods: { sms: "09•• ••• ••67" | null, app: bool } };
@@ -78,7 +79,7 @@ const expired = (res) => fail(res, 410, "Session expired. Please start again.", 
 export async function startRecovery(req, res) {
     try {
         const identifier = String(req.body.identifier ?? "").trim().toLowerCase();
-        if (!identifier) return fail(res, 400, "Please enter your email/username.");
+        if (!identifier) return fail(res, 400, "Email/username is required.");
         const [[user]] = await pool.query(
             `SELECT u.user_id, u.status, p.contact_number, p.totp_secret FROM users u
              LEFT JOIN user_profiles p ON p.user_id = u.user_id
@@ -86,10 +87,10 @@ export async function startRecovery(req, res) {
             [identifier, identifier]
         );
         if (!user) return fail(res, 404, "Account not found.", "NOT_FOUND");
-        if (user.status !== "active") return fail(res, 403, "This account is inactive. Please contact your school administrator.");
+        if (user.status !== "active") return fail(res, 403, "Account inactive.");
         const phone = normalizePhone(user.contact_number);
         if (!phone && !user.totp_secret) {
-            return fail(res, 400, "No mobile number or authenticator app on this account. Please contact your school administrator.", "NO_PHONE");
+            return fail(res, 400, "No mobile number or authenticator app on this account.", "NO_PHONE");
         }
 
         await pool.query("DELETE FROM password_reset_challenges WHERE created_at < NOW() - INTERVAL 1 DAY");
@@ -105,7 +106,7 @@ export async function startRecovery(req, res) {
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Start recovery error:", error);
-        fail(res, 500, "Something went wrong. Please try again later.");
+        fail(res, 500, messages.connection);
     }
 }
 
@@ -118,25 +119,25 @@ export async function textRecoveryCode(req, res) {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || challenge.verified_at) return expired(res);
         if (!challenge.phone) return fail(res, 400, "No mobile number on this account.");
-        if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many failed attempts. Please try again in 15 minutes.");
+        if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many attempts. Try again in 15 minutes.");
         if (normalizePhone(req.body.phone) !== challenge.phone) {
             await pool.query("UPDATE password_reset_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);
             const left = maxCodeAttempts - challenge.attempts - 1;
             return fail(res, 400, left > 0
                 ? `That number doesn't match the mobile number on this account. ${left} ${left === 1 ? "try" : "tries"} left.`
-                : "Too many failed attempts. Please try again in 15 minutes.", "PHONE_MISMATCH");
+                : "Too many attempts. Try again in 15 minutes.", "PHONE_MISMATCH");
         }
         if (challenge.last_sent_at && Number(challenge.seconds_since_send) < resendWaitSeconds) {
-            return fail(res, 429, `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before requesting a new code.`);
+            return fail(res, 429, `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.`);
         }
         const code = await sendCode(challenge);
         res.json({ success: true, message: `We sent a code to ${phoneHint(challenge.phone)}.`, data: codeResponse(req, challenge, code) });
     } catch (error) {
         if (error instanceof SendLimit) return fail(res, 429, error.message);
-        if (error instanceof SmsError) { console.error(error.message); return fail(res, 502, "Could not send the text message. Please try again later."); }
+        if (error instanceof SmsError) { console.error(error.message); return fail(res, 502, "Unable to send text message."); }
         if (dbErrorResponse(res, error)) return;
         console.error("Text recovery code error:", error);
-        fail(res, 500, "Something went wrong. Please try again later.");
+        fail(res, 500, messages.connection);
     }
 }
 
@@ -146,16 +147,16 @@ export async function resendRecoveryCode(req, res) {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || challenge.verified_at || !challenge.last_sent_at) return expired(res);
         if (Number(challenge.seconds_since_send) < resendWaitSeconds) {
-            return fail(res, 429, `Please wait ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds before requesting a new code.`);
+            return fail(res, 429, `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.`);
         }
         const code = await sendCode(challenge);
         res.json({ success: true, message: `We sent a new code to ${phoneHint(challenge.phone)}.`, data: codeResponse(req, challenge, code) });
     } catch (error) {
         if (error instanceof SendLimit) return fail(res, 429, error.message);
-        if (error instanceof SmsError) { console.error(error.message); return fail(res, 502, "Could not send the text message. Please try again later."); }
+        if (error instanceof SmsError) { console.error(error.message); return fail(res, 502, "Unable to send text message."); }
         if (dbErrorResponse(res, error)) return;
         console.error("Resend recovery code error:", error);
-        fail(res, 500, "Something went wrong. Please try again later.");
+        fail(res, 500, messages.connection);
     }
 }
 
@@ -165,23 +166,23 @@ export async function verifyRecoveryCode(req, res) {
         if (req.body.method === "app") return await verifyAppCode(req, res);
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || !challenge.code_hash) return expired(res);
-        if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many incorrect codes. Request a new code.");
-        if (challenge.code_expired) return fail(res, 400, "Code expired. Request a new code.", "CODE_EXPIRED");
+        if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many attempts. Request a new code.");
+        if (challenge.code_expired) return fail(res, 400, "Code expired.", "CODE_EXPIRED");
         const code = String(req.body.code ?? "").replace(/\s/g, "");
         const given = Buffer.from(hashCode(challenge.challenge_id, code));
         const expected = Buffer.from(challenge.code_hash);
         if (!/^\d{6}$/.test(code) || !crypto.timingSafeEqual(given, expected)) {
             await pool.query("UPDATE password_reset_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);
             const left = maxCodeAttempts - challenge.attempts - 1;
-            return fail(res, 401, left > 0 ? `Incorrect code. ${left} ${left === 1 ? "attempt" : "attempts"} left.` : "Too many incorrect codes. Request a new code.");
+            return fail(res, 401, left > 0 ? `Incorrect code. ${left} ${left === 1 ? "attempt" : "attempts"} remaining.` : "Too many attempts. Request a new code.");
         }
         // The code is used up; the next step may now set the password.
         await pool.query("UPDATE password_reset_challenges SET code_hash = NULL, verified_at = NOW() WHERE challenge_id = ?", [challenge.challenge_id]);
-        res.json({ success: true, message: "Code accepted. Choose your new password." });
+        res.json({ success: true, message: "Code accepted." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Verify recovery code error:", error);
-        fail(res, 500, "Something went wrong. Please try again later.");
+        fail(res, 500, messages.connection);
     }
 }
 
@@ -189,21 +190,21 @@ export async function verifyRecoveryCode(req, res) {
 async function verifyAppCode(req, res) {
     const challenge = await findChallenge(req.body.challenge);
     if (!challenge || challenge.verified_at) return expired(res);
-    if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many incorrect codes. Please try again in 15 minutes.");
+    if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many attempts. Try again in 15 minutes.");
     const [[profile]] = await pool.query("SELECT totp_secret, totp_last_step FROM user_profiles WHERE user_id = ?", [challenge.user_id]);
     if (!profile?.totp_secret) return fail(res, 400, "No authenticator app on this account.");
     const step = matchingStep(profile.totp_secret, req.body.code);
     if (step === null) {
         await pool.query("UPDATE password_reset_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);
         const left = maxCodeAttempts - challenge.attempts - 1;
-        return fail(res, 401, left > 0 ? `Incorrect code. ${left} ${left === 1 ? "attempt" : "attempts"} left.` : "Too many incorrect codes. Please try again in 15 minutes.");
+        return fail(res, 401, left > 0 ? `Incorrect code. ${left} ${left === 1 ? "attempt" : "attempts"} remaining.` : "Too many attempts. Try again in 15 minutes.");
     }
     if (profile.totp_last_step !== null && step <= Number(profile.totp_last_step)) {
-        return fail(res, 401, "Code already used. Wait for the next code in your app.");
+        return fail(res, 401, "Code already used.");
     }
     await pool.query("UPDATE user_profiles SET totp_last_step = ? WHERE user_id = ?", [step, challenge.user_id]);
     await pool.query("UPDATE password_reset_challenges SET code_hash = NULL, verified_at = NOW() WHERE challenge_id = ?", [challenge.challenge_id]);
-    res.json({ success: true, message: "Code accepted. Choose your new password." });
+    res.json({ success: true, message: "Code accepted." });
 }
 
 // 3. POST /auth/recover/password  body: { challenge, password }
@@ -229,10 +230,10 @@ export async function setRecoveredPassword(req, res) {
         // A locked account (too many wrong passwords) can log in right away.
         await clearLoginLock(user);
         await logActivity(req, "Password reset with a texted code", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
-        res.json({ success: true, message: "Your password was changed. Log in with your new password." });
+        res.json({ success: true, message: "Password changed." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Set recovered password error:", error);
-        fail(res, 500, "Something went wrong. Please try again later.");
+        fail(res, 500, messages.connection);
     }
 }

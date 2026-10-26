@@ -64,11 +64,11 @@ const submissionTypes = ["text", "file", "text_file"];
 function validateAssignment(body, { needsDue = true } = {}) {
     const maxPoints = Number(body.max_points ?? 100);
     if (!body.title?.trim()) return "Assignment title is required.";
-    if (body.title.trim().length > 200) return "The title must be 200 characters or fewer.";
-    if (needsDue && (!body.due_date || Number.isNaN(new Date(body.due_date).getTime()))) return "A valid due date is required.";
-    if (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100) return "Points must be a whole number from 10 to 100.";
-    if (body.grading_period && !gradingPeriods.includes(body.grading_period)) return "Choose a valid grading period.";
-    if (body.submission_type && !submissionTypes.includes(body.submission_type)) return "Choose what students hand in.";
+    if (body.title.trim().length > 200) return "Title: maximum 200 characters.";
+    if (needsDue && (!body.due_date || Number.isNaN(new Date(body.due_date).getTime()))) return "Invalid due date.";
+    if (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100) return "Points must be 10 to 100.";
+    if (body.grading_period && !gradingPeriods.includes(body.grading_period)) return "Invalid grading period.";
+    if (body.submission_type && !submissionTypes.includes(body.submission_type)) return "Submission type is required.";
     return "";
 }
 
@@ -260,7 +260,7 @@ export async function getOverview(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to load your classes."
+            message: "Failed to load classes."
         });
     }
 }
@@ -367,7 +367,7 @@ export async function createAssignment(req, res) {
                 if (lessons.includes(title)) {
                     throw new UserError(`“${moduleRecord.title}” already has a page named “${title}”. Use a different title.`);
                 }
-                if (lessons.length >= 50) throw new UserError("This module already has 50 pages.");
+                if (lessons.length >= 50) throw new UserError("Maximum 50 pages per module.");
             }
 
             const [result] = await connection.query(
@@ -477,7 +477,7 @@ export async function updateAssignment(req, res) {
             if (page) {
                 const lessons = lessonTitlesOf(page);
                 if (title !== assignment.title && lessons.includes(title)) {
-                    throw new UserError(`This module already has a page named “${title}”. Use a different title.`);
+                    throw new UserError("Page title already exists.");
                 }
                 await connection.query(
                     "UPDATE module_lessons SET title = ?, body = ? WHERE lesson_id = ?",
@@ -525,7 +525,7 @@ export async function giveAssignment(req, res) {
         if (dueDate.getTime() <= Date.now()) return badRequest(res, "The deadline must be later than now.");
         const maxPoints = Number(req.body.max_points ?? assignment.max_points);
         if (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100) {
-            return badRequest(res, "Points must be a whole number from 10 to 100.");
+            return badRequest(res, "Points must be 10 to 100.");
         }
 
         const [result] = await pool.query(
@@ -538,7 +538,7 @@ export async function giveAssignment(req, res) {
         await logActivity(req, "Assignment given", `${assignment.title} • ${assignment.class_name}`, "Content");
         await notifyAssignmentGiven(assignment);
 
-        res.status(200).json({ success: true, message: "Assignment given to the class." });
+        res.status(200).json({ success: true, message: "Assignment given." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Give assignment error:", error);
@@ -710,7 +710,7 @@ export async function createModule(req, res) {
         if (!classRecord) return notFound(res, "Class not found.");
         if (!req.body.title?.trim()) return badRequest(res, "Module title is required.");
         if (req.body.grading_period && !gradingPeriods.includes(req.body.grading_period)) {
-            return badRequest(res, "Choose a valid grading period.");
+            return badRequest(res, "Invalid grading period.");
         }
         const lessons = cleanLessons(req.body.lessons);
 
@@ -795,7 +795,7 @@ export async function updateModule(req, res) {
             values.push(JSON.stringify(lessons));
         }
         if (req.body.grading_period !== undefined) {
-            if (!gradingPeriods.includes(req.body.grading_period)) return badRequest(res, "Choose a valid grading period.");
+            if (!gradingPeriods.includes(req.body.grading_period)) return badRequest(res, "Invalid grading period.");
             fields.push("grading_period = ?");
             values.push(req.body.grading_period);
         }
@@ -1026,12 +1026,12 @@ export async function saveModuleCover(req, res) {
         await removeUpload(old?.cover_path);
         await logActivity(req, "Module cover changed", module.title, "Content");
 
-        res.status(200).json({ success: true, message: "Cover picture saved." });
+        res.status(200).json({ success: true, message: "Cover image saved." });
     } catch (error) {
         if (error instanceof UploadError) return badRequest(res, error.message);
         if (dbErrorResponse(res, error)) return;
         console.error("Save module cover error:", error);
-        res.status(500).json({ success: false, message: "Failed to save the cover picture." });
+        res.status(500).json({ success: false, message: "Failed to save the cover image." });
     }
 }
 
@@ -1046,11 +1046,11 @@ export async function removeModuleCover(req, res) {
         await removeUpload(old.cover_path);
         await logActivity(req, "Module cover removed", module.title, "Content");
 
-        res.status(200).json({ success: true, message: "Cover picture removed." });
+        res.status(200).json({ success: true, message: "Cover image removed." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Remove module cover error:", error);
-        res.status(500).json({ success: false, message: "Failed to remove the cover picture." });
+        res.status(500).json({ success: false, message: "Failed to remove the cover image." });
     }
 }
 
@@ -1190,7 +1190,7 @@ export async function setTermHidden(req, res) {
         if (!classRecord) return notFound(res, "Class not found.");
         const period = gradingPeriods.find((item) => item === req.params.period);
         if (!period) {
-            return res.status(400).json({ success: false, message: "Choose Prelim, Midterm, Pre-final or Final." });
+            return res.status(400).json({ success: false, message: "Invalid grading period." });
         }
 
         const hidden = req.body.hidden !== false;
@@ -1217,7 +1217,7 @@ export async function setTermHidden(req, res) {
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Hide term error:", error);
-        res.status(500).json({ success: false, message: "Could not change what students see. Please try again." });
+        res.status(500).json({ success: false, message: "Failed to update visibility." });
     }
 }
 

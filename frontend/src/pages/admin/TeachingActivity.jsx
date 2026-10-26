@@ -70,7 +70,7 @@ export default function TeachingActivity() {
       {error && <div className="p-4"><FeedbackBanner type="error">{error}</FeedbackBanner></div>}
       {!rows && !error && <p className="px-5 py-6 text-sm text-stone-500">Loading the teaching activity...</p>}
       {rows && !visible.length && (
-        <AdminEmptyState icon={Presentation} title="No classes to show" text={attentionOnly ? "No class needs attention right now." : "No class matches your search."} />
+        <AdminEmptyState icon={Presentation} title="No classes to show" text={attentionOnly ? "No classes need attention." : "No results."} />
       )}
 
       {attentionOnly && rows && (

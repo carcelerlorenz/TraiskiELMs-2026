@@ -20,7 +20,7 @@ export function limitTextFields(req, res, next) {
     if (req.body && typeof req.body === "object" && findTooLong(req.body, 0)) {
         return res.status(413).json({
             success: false,
-            message: `Text is too long. Please keep each field under ${maxTextLength.toLocaleString("en-US")} characters.`,
+            message: `Maximum ${maxTextLength.toLocaleString("en-US")} characters.`,
         });
     }
     next();

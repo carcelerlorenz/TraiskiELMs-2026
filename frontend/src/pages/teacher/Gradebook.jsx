@@ -146,15 +146,15 @@ function TeacherGradebook({ onOpenSubmission }) {
     const numericScore = Number(trimmedScore);
 
     if (!trimmedScore || !Number.isFinite(numericScore)) {
-      setEditError("Enter a valid numeric score.");
+      setEditError("Invalid score.");
       return;
     }
     if (numericScore < 0) {
-      setEditError("Score cannot be negative.");
+      setEditError("Invalid score.");
       return;
     }
     if (numericScore > editingCell.maxScore) {
-      setEditError(`Maximum score is ${editingCell.maxScore}.`);
+      setEditError(`Maximum score: ${editingCell.maxScore}.`);
       return;
     }
 
@@ -496,7 +496,7 @@ function TeacherGradebook({ onOpenSubmission }) {
       <ConfirmDialog
         open={Boolean(pendingContextChange)}
         title="Discard unsaved changes?"
-        message="You have unsaved changes. If you leave this grade view, your changes will be lost."
+        message="Unsaved changes will be lost."
         confirmLabel="Discard changes"
         cancelLabel="Stay on page"
         variant="warning"

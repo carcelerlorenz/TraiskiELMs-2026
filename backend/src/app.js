@@ -29,6 +29,7 @@ import {
 } from "./middleware/rateLimit.js";
 import { limitTextFields } from "./middleware/limitTextFields.js";
 import { recordRequest } from "./utils/usageMonitor.js";
+import { messages } from "./utils/messages.js";
 
 const app = express();
 
@@ -136,13 +137,13 @@ app.use("/api", (req, res) => {
 app.use((error, req, res, next) => {
     if (res.headersSent) return;
     if (error.type === "entity.too.large") {
-        return res.status(413).json({ success: false, message: "The request is too large." });
+        return res.status(413).json({ success: false, message: "Request too large." });
     }
     if (error.type === "entity.parse.failed") {
-        return res.status(400).json({ success: false, message: "The request could not be read." });
+        return res.status(400).json({ success: false, message: "Invalid request." });
     }
     console.error("Unhandled request error:", error);
-    res.status(500).json({ success: false, message: "Something went wrong. Please try again." });
+    res.status(500).json({ success: false, message: messages.connection });
 });
 
 export default app;

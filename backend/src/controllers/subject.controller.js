@@ -1,6 +1,7 @@
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
+import { messages } from "../utils/messages.js";
 
 const allowedStatus = ["active", "inactive"];
 
@@ -21,7 +22,7 @@ function validateSubject(body) {
         return "Subject code and subject name are required.";
     }
     if (body.status && !allowedStatus.includes(body.status)) {
-        return "Status must be active or inactive.";
+        return messages.invalidStatus;
     }
     return "";
 }
@@ -43,7 +44,7 @@ export async function getSubjects(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve subjects."
+            message: "Failed to load subjects."
         });
     }
 }
@@ -74,7 +75,7 @@ export async function getSubjectById(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve subject."
+            message: "Failed to load subject."
         });
     }
 }
@@ -132,7 +133,7 @@ export async function createSubject(req, res) {
 
         res.status(201).json({
             success: true,
-            message: "Subject created successfully.",
+            message: "Subject created.",
             data: subjects[0]
         });
 
@@ -229,7 +230,7 @@ export async function updateSubject(req, res) {
 
         res.status(200).json({
             success: true,
-            message: "Subject updated successfully.",
+            message: "Subject updated.",
             data: subjects[0]
         });
 
@@ -274,7 +275,7 @@ export async function deleteSubject(req, res) {
 
         res.status(200).json({
             success: true,
-            message: "Subject deleted successfully."
+            message: "Subject deleted."
         });
 
     } catch (error) {
@@ -282,7 +283,7 @@ export async function deleteSubject(req, res) {
         if (error.code === "ER_ROW_IS_REFERENCED_2") {
             return res.status(409).json({
                 success: false,
-                message: "This subject is still used by classes or learning content. Deactivate it instead."
+                message: "Subject in use. Deactivate it instead."
             });
         }
 

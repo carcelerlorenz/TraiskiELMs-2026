@@ -30,7 +30,7 @@ export default function useStudentStore(sessionKey) {
           setState((previous) => ({
             ...(previous.key === sessionKey ? previous : blank),
             key: sessionKey,
-            error: apiErrorMessage(error, "Your subjects could not be loaded."),
+            error: apiErrorMessage(error, "Failed to load subjects."),
           })),
       ),
     [sessionKey],
@@ -40,7 +40,7 @@ export default function useStudentStore(sessionKey) {
     if (!sessionKey) return;
     studentRequests.overview().then(
       (overview) => setState({ key: sessionKey, overview, error: "" }),
-      (error) => setState({ ...blank, key: sessionKey, error: apiErrorMessage(error, "Your subjects could not be loaded.") }),
+      (error) => setState({ ...blank, key: sessionKey, error: apiErrorMessage(error, "Failed to load subjects.") }),
     );
   }, [sessionKey]);
 
@@ -73,19 +73,19 @@ export default function useStudentStore(sessionKey) {
 
     return {
       saveDraft: (assignmentId, file, text) =>
-        run(() => studentRequests.saveSubmission(assignmentId, { action: "draft", file, text }), "Could not save your draft."),
+        run(() => studentRequests.saveSubmission(assignmentId, { action: "draft", file, text }), "Failed to save draft."),
       submitAssignment: (assignmentId, file, text) =>
-        run(() => studentRequests.saveSubmission(assignmentId, { action: "submit", file, text }), "Could not submit your work."),
-      saveAvatar: (avatar) => run(() => studentRequests.saveAvatar(avatar), "Could not save your photo."),
-      completeLesson: (lessonId) => run(() => studentRequests.completeLesson(lessonId), "Could not save your progress."),
-      finishModule: (moduleId) => run(() => studentRequests.finishModule(moduleId), "Could not save that you finished the module."),
+        run(() => studentRequests.saveSubmission(assignmentId, { action: "submit", file, text }), "Submission failed."),
+      saveAvatar: (avatar) => run(() => studentRequests.saveAvatar(avatar), "Failed to save photo."),
+      completeLesson: (lessonId) => run(() => studentRequests.completeLesson(lessonId), "Failed to save progress."),
+      finishModule: (moduleId) => run(() => studentRequests.finishModule(moduleId), "Failed to finish the module."),
       // Resolves to the scored quiz: { score, total, best, attempts, results }.
-      submitQuiz: (lessonId, answers) => run(() => studentRequests.submitQuiz(lessonId, answers), "Could not submit your answers."),
+      submitQuiz: (lessonId, answers) => run(() => studentRequests.submitQuiz(lessonId, answers), "Submission failed."),
       submitConcern: async (concern) => {
         try {
           await studentRequests.submitConcern(concern);
         } catch (error) {
-          throw new Error(errorMessage(error, "Could not send your concern."), { cause: error });
+          throw new Error(errorMessage(error, "Failed to submit help request."), { cause: error });
         }
       },
     };

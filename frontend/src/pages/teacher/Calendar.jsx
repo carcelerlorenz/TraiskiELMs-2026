@@ -100,7 +100,7 @@ function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
         initialDate={initialSelectedDate && { year: initialSelectedDate.year, monthIndex: initialSelectedDate.monthIndex, day: initialSelectedDate.day }}
         eventsForMonth={eventsForMonth}
         legendKinds={["class", "assignment", "quiz"]}
-        emptyHint="No classes or deadlines scheduled."
+        emptyHint="No classes or deadlines."
       />
     </div>
   );

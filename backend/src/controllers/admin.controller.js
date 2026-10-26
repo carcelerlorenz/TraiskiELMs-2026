@@ -3,6 +3,7 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { notifyUsers } from "../utils/notify.js";
 import { clearBlockedWords } from "../utils/profanity.js";
+import { messages } from "../utils/messages.js";
 
 const contentTables = {
     assignments: { table: "assignments", key: "assignment_id", label: "Assignment" },
@@ -89,7 +90,7 @@ export async function getContent(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve learning content."
+            message: "Failed to load learning content."
         });
     }
 }
@@ -105,14 +106,14 @@ export async function updateContentStatus(req, res) {
         if (!target) {
             return res.status(400).json({
                 success: false,
-                message: "Content type must be assignments or materials."
+                message: "Invalid content type."
             });
         }
 
         if (!contentStatus.includes(status)) {
             return res.status(400).json({
                 success: false,
-                message: "Status must be visible, hidden, or archived."
+                message: messages.invalidStatus
             });
         }
 
@@ -137,7 +138,7 @@ export async function updateContentStatus(req, res) {
 
         res.status(200).json({
             success: true,
-            message: "Content status updated."
+            message: "Status updated."
         });
 
     } catch (error) {
@@ -225,7 +226,7 @@ export async function getDiscussionsForModeration(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve discussions."
+            message: "Failed to load discussions."
         });
     }
 }
@@ -281,7 +282,7 @@ export async function moderateDiscussion(req, res) {
         if (!["visible", "hidden", "archived", "resolved"].includes(status)) {
             return res.status(400).json({
                 success: false,
-                message: "Status must be visible, hidden, archived, or resolved."
+                message: messages.invalidStatus
             });
         }
 
@@ -346,7 +347,7 @@ export async function moderateReply(req, res) {
         if (!["visible", "hidden", "archived"].includes(status)) {
             return res.status(400).json({
                 success: false,
-                message: "Status must be visible, hidden, or archived."
+                message: messages.invalidStatus
             });
         }
 
@@ -507,7 +508,7 @@ export async function getActivityLogs(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve activity logs."
+            message: "Failed to load activity logs."
         });
     }
 }
@@ -527,7 +528,7 @@ export async function getBlockedWords(req, res) {
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Get blocked words error:", error);
-        res.status(500).json({ success: false, message: "Failed to retrieve blocked words." });
+        res.status(500).json({ success: false, message: "Failed to load blocked words." });
     }
 }
 

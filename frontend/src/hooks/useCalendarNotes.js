@@ -12,7 +12,7 @@ export default function useCalendarNotes() {
     calendarNoteRequests
       .list()
       .then((rows) => active && setNotes(rows))
-      .catch((error) => active && setLoadError(apiErrorMessage(error, "Your notes could not be loaded.")));
+      .catch((error) => active && setLoadError(apiErrorMessage(error, "Failed to load notes.")));
     return () => {
       active = false;
     };

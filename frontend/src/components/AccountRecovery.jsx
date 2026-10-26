@@ -4,6 +4,7 @@ import API from "../utils/api";
 import PasswordChecklist from "./PasswordChecklist";
 import { meetsPasswordRules, passwordRuleMessage } from "../utils/passwordRules";
 import { localMobile } from "../utils/phone";
+import { messages } from "../utils/messages.js";
 
 const fieldClass =
   "mt-2 w-full rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3.5 text-base text-[#292524] outline-none focus:border-school-red focus:ring-2 focus:ring-school-red/10";
@@ -17,7 +18,7 @@ const errorText = (error, fallback) => error.response?.data?.message || fallback
 // "Can't access your account?": 1. who are you, 2. verify it is you, either
 // by typing your full mobile number and then the code texted to it, or with
 // the code from your authenticator app, 3. a new password.
-// `onDone(identifier)` returns to log in; `onCancel` too.
+// `onDone(identifier)` returns to log in; so does `onCancel` (Back to log in).
 export default function AccountRecovery({ initialIdentifier = "", onCancel, onDone }) {
   const [step, setStep] = useState("who");
   const [identifier, setIdentifier] = useState(initialIdentifier);
@@ -62,8 +63,8 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
   const start = async (event) => {
     event.preventDefault();
-    if (!identifier.trim()) return setError("Please enter your email/username.");
-    const data = await run(() => API.post("/auth/recover/start", { identifier: identifier.trim() }).then((r) => r.data.data), "Something went wrong. Please try again later.");
+    if (!identifier.trim()) return setError("Email/username is required.");
+    const data = await run(() => API.post("/auth/recover/start", { identifier: identifier.trim() }).then((r) => r.data.data), messages.connection);
     if (!data) return;
     setRecovery(data);
     setMethod(data.methods.sms ? "sms" : "app");
@@ -83,24 +84,24 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
   const textCode = async (event) => {
     event.preventDefault();
     if (!/^9\d{9}$/.test(phone)) return setError("Invalid mobile number.");
-    const data = await run(() => API.post("/auth/recover/text", { challenge: recovery.challenge, phone: `+63${phone}` }).then((r) => r.data.data), "Something went wrong. Please try again later.");
+    const data = await run(() => API.post("/auth/recover/text", { challenge: recovery.challenge, phone: `+63${phone}` }).then((r) => r.data.data), messages.connection);
     if (!data) return;
     setSent(data);
     setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
   };
 
   const resend = async () => {
-    const data = await run(() => API.post("/auth/recover/resend", { challenge: recovery.challenge }).then((r) => r.data.data), "Something went wrong. Please try again later.");
+    const data = await run(() => API.post("/auth/recover/resend", { challenge: recovery.challenge }).then((r) => r.data.data), messages.connection);
     if (!data) return;
     setSent(data);
     setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
-    setInfo(`We sent a new code to ${data.phone_hint}.`);
+    setInfo(`New code sent to ${data.phone_hint}.`);
   };
 
   const verify = async (event) => {
     event.preventDefault();
-    if (code.length !== 6) return setError("Please enter the 6-digit code.");
-    const ok = await run(() => API.post("/auth/recover/verify", { challenge: recovery.challenge, code, method }), "Something went wrong. Please try again later.");
+    if (code.length !== 6) return setError("Code is required.");
+    const ok = await run(() => API.post("/auth/recover/verify", { challenge: recovery.challenge, code, method }), messages.connection);
     if (ok) setStep("password");
   };
 
@@ -108,7 +109,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     event.preventDefault();
     if (!meetsPasswordRules(password)) return setError(`Your new password is too weak. ${passwordRuleMessage}`);
     if (password !== confirm) return setError("Passwords do not match.");
-    const ok = await run(() => API.post("/auth/recover/password", { challenge: recovery.challenge, password }), "Something went wrong. Please try again later.");
+    const ok = await run(() => API.post("/auth/recover/password", { challenge: recovery.challenge, password }), messages.connection);
     if (ok) setStep("done");
   };
 
@@ -156,6 +157,11 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
   return (
     <div className="mt-6 space-y-5">
+      {step !== "done" && (
+        <button type="button" onClick={onCancel} className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline">
+          <ArrowLeft className="h-4 w-4" /> Back to log in
+        </button>
+      )}
       <div>
         <p className="text-xs font-black uppercase tracking-wider text-school-red">Get back into your account</p>
       </div>
@@ -165,13 +171,12 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
         <form onSubmit={start} className="space-y-5">
           {header("Find your account", "Enter the school email or username you use to log in to TraiSki.")}
           <label htmlFor="recover-identifier" className="block text-sm font-black text-[#292524]">
-            Email or Username
+            Email or username
             <input maxLength={100} id="recover-identifier" value={identifier} onChange={(event) => { setIdentifier(event.target.value.replace(/\s/g, "")); setError(""); }} placeholder="e.g. juan.delacruz@srtvhs.edu.ph" autoComplete="username" className={fieldClass} />
           </label>
           {errorBox}
           <div className="flex items-center gap-4">
             <button type="submit" disabled={busy} className={primaryButton}>{busy ? "Checking..." : "Next"}</button>
-            <button type="button" onClick={onCancel} className={linkButton}>Cancel</button>
           </div>
         </form>
       )}
@@ -217,7 +222,6 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
               {errorBox}
               <div className="flex items-center gap-4">
                 <button type="submit" disabled={busy || !/^9\d{9}$/.test(phone)} className={primaryButton}>{busy ? "Sending..." : "Send code"}</button>
-                <button type="button" onClick={onCancel} className={linkButton}>Cancel</button>
               </div>
             </form>
           )}
@@ -239,7 +243,6 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
                 <button type="button" onClick={resend} disabled={busy || secondsLeft > 0} className={`${linkButton} disabled:cursor-not-allowed disabled:text-[#a8a29e] disabled:no-underline`}>
                   {secondsLeft > 0 ? `Send a new code in ${secondsLeft}s` : "Send a new code"}
                 </button>
-                <button type="button" onClick={onCancel} className={linkButton}>Cancel</button>
               </div>
             </form>
           )}
@@ -251,7 +254,6 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
               {errorBox}
               <div className="flex items-center gap-4">
                 <button type="submit" disabled={busy} className={primaryButton}>{busy ? "Checking..." : "Next"}</button>
-                <button type="button" onClick={onCancel} className={linkButton}>Cancel</button>
               </div>
             </form>
           )}
@@ -278,7 +280,6 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
           {errorBox}
           <div className="flex items-center gap-4">
             <button type="submit" disabled={busy} className={primaryButton}>{busy ? "Saving..." : "Save new password"}</button>
-            <button type="button" onClick={onCancel} className={linkButton}>Cancel</button>
           </div>
         </form>
       )}

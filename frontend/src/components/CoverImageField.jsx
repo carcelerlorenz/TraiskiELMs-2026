@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Trash2 } from "lucide-react";
 import ModuleCover from "./ModuleCover";
+import { messages } from "../utils/messages.js";
 
 const maxCoverBytes = 5 * 1024 * 1024;
 const coverTypes = ["image/jpeg", "image/png", "image/webp"];
@@ -38,8 +39,8 @@ export default function CoverImageField({ value, onChange, currentSrc, stockSrc,
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (!coverTypes.includes(file.type)) return setError("Choose a JPG, PNG or WebP picture.");
-    if (file.size > maxCoverBytes) return setError("Pictures must be 5 MB or smaller.");
+    if (!coverTypes.includes(file.type)) return setError(messages.fileType);
+    if (file.size > maxCoverBytes) return setError("Image exceeds 5 MB limit.");
     const url = URL.createObjectURL(file);
     const image = new Image();
     image.onload = () => {
@@ -48,7 +49,7 @@ export default function CoverImageField({ value, onChange, currentSrc, stockSrc,
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);
-      setError("This picture could not be opened. Try another one.");
+      setError("Invalid image file.");
     };
     image.src = url;
   };

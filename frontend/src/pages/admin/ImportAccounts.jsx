@@ -127,8 +127,8 @@ export default function ImportAccounts({ store, onClose, onDone }) {
     setFileName(file.name);
     try {
       const fileRows = rowsFromSheet(await readSpreadsheet(file));
-      if (!fileRows.length) throw new Error("The file has a header row but no names under it.");
-      if (fileRows.length > 1000) throw new Error("Import at most 1,000 accounts at a time. Split the list into smaller files.");
+      if (!fileRows.length) throw new Error("No accounts in file.");
+      if (fileRows.length > 1000) throw new Error("Maximum 1,000 accounts per import.");
       setRows(fileRows);
       setChecked(await store.actions.previewImport(fileRows));
       setStep("review");

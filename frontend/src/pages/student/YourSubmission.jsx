@@ -34,7 +34,7 @@ export default function YourSubmission({ record, submissionType = "text_file", c
       </div>
       <p className="mt-2 text-sm text-stone-600">
         {isDraft
-          ? "Saved but not turned in yet. Your teacher cannot see it until you submit it."
+          ? "Draft saved. Not submitted."
           : (
             <>
               {record.updatedAt ? `Submitted ${formatSubmittedAt(record.updatedAt)}` : "Submitted"}

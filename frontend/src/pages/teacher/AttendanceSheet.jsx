@@ -142,7 +142,7 @@ export default function PrintAttendanceButton({ subject, section }) {
             <p className="text-sm text-stone-500">
               {roster.length
                 ? `${plural(roster.length, "student")}, listed alphabetically by last name.`
-                : "This class has no enrolled students yet."}
+                : "No students enrolled."}
             </p>
           </div>
         </AdminModal>

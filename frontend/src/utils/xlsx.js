@@ -132,7 +132,7 @@ async function unzipText(buffer) {
   const view = new DataView(buffer);
   let end = buffer.byteLength - 22;
   while (end >= 0 && readU32(view, end) !== 0x06054b50) end -= 1;
-  if (end < 0) throw new Error("This file is not a valid Excel file.");
+  if (end < 0) throw new Error("Invalid Excel file.");
   const count = readU16(view, end + 10);
   let at = readU32(view, end + 16);
   const files = {};
@@ -173,7 +173,7 @@ async function readXlsx(buffer) {
       .find((item) => item.getAttribute("Id") === id)?.getAttribute("Target");
     if (target) sheetPath = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
   }
-  if (!files[sheetPath]) throw new Error("The Excel file has no sheet to read.");
+  if (!files[sheetPath]) throw new Error("Invalid Excel file.");
   return tags(parseXml(await files[sheetPath]()), "row").map((row) => {
     const cells = [];
     for (const cell of tags(row, "c")) {
@@ -212,5 +212,5 @@ function readCsv(text) {
 export async function readSpreadsheet(file) {
   if (/\.csv$/i.test(file.name)) return readCsv(await file.text());
   if (/\.xlsx$/i.test(file.name)) return readXlsx(await file.arrayBuffer());
-  throw new Error("Choose an Excel (.xlsx) or CSV file. For an old .xls file, open it in Excel and save it as .xlsx first.");
+  throw new Error("File type not allowed. Use .xlsx or .csv.");
 }

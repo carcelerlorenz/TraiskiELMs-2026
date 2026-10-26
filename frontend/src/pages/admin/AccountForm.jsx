@@ -55,7 +55,7 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
     set({ username, autoUsername: false, ...(isNew ? { emailName: username } : {}) });
 
   const nameInput = (key, label, placeholder) => (
-    <Field label={label} error={errors[key] || (draft[`${key}Stripped`] ? "Numbers and symbols are not allowed in names." : "")}>
+    <Field label={label} error={errors[key] || (draft[`${key}Stripped`] ? "Letters only." : "")}>
       <input maxLength={50} value={draft[key]} onChange={(event) => changeName(key, event.target.value)} maxLength={100} placeholder={placeholder} className={adminFieldClass} autoComplete="off" />
     </Field>
   );
@@ -149,7 +149,7 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
             </Field>
             {draft.role === "Student" && (
               <>
-                <Field label="Guardian's name" error={errors.guardianName || (draft.guardianNameStripped ? "Numbers and symbols are not allowed in names." : "")}>
+                <Field label="Guardian's name" error={errors.guardianName || (draft.guardianNameStripped ? "Letters only." : "")}>
                   <input maxLength={100} value={draft.guardianName} onChange={(event) => { const raw = event.target.value; const value = raw.replace(notNameCharacters, ""); set({ guardianName: value, guardianNameStripped: value !== raw }); }} placeholder="e.g. Maria Dela Cruz" className={adminFieldClass} />
                 </Field>
                 <Field label="Guardian's mobile number" error={errors.guardianContact}>

@@ -49,11 +49,11 @@ export function dbErrorResponse(res, error) {
         return true;
     }
     if (error.code === "ER_NO_REFERENCED_ROW_2" || error.code === "ER_NO_REFERENCED_ROW") {
-        res.status(400).json({ success: false, message: "A selected item no longer exists. Refresh the page and try again." });
+        res.status(400).json({ success: false, message: "Item not found." });
         return true;
     }
     if (["ER_TRUNCATED_WRONG_VALUE", "ER_TRUNCATED_WRONG_VALUE_FOR_FIELD", "ER_WRONG_VALUE", "ER_WARN_DATA_OUT_OF_RANGE", "WARN_DATA_TRUNCATED"].includes(error.code)) {
-        res.status(400).json({ success: false, message: "One of the values is not valid. Please check the form and try again." });
+        res.status(400).json({ success: false, message: "Invalid value." });
         return true;
     }
     return false;

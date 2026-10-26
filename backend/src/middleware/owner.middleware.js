@@ -1,4 +1,5 @@
 import pool from "../config/database.js";
+import { messages } from "../utils/messages.js";
 
 // The System Owner (super admin): an admin account with user_profiles.is_owner.
 export async function isOwner(userId) {
@@ -33,7 +34,7 @@ export async function protectAdminAccounts(req, res, next) {
         next();
     } catch (error) {
         console.error("Owner check error:", error);
-        res.status(500).json({ success: false, message: "Could not check your permissions." });
+        res.status(500).json({ success: false, message: "Failed to check permissions." });
     }
 }
 
@@ -41,9 +42,9 @@ export async function protectAdminAccounts(req, res, next) {
 export async function requireOwner(req, res, next) {
     try {
         if (await isOwner(req.user.user_id)) return next();
-        res.status(403).json({ success: false, message: "Only the System Owner can open this." });
+        res.status(403).json({ success: false, message: messages.accessDenied });
     } catch (error) {
         console.error("Owner check error:", error);
-        res.status(500).json({ success: false, message: "Could not check your permissions." });
+        res.status(500).json({ success: false, message: "Failed to check permissions." });
     }
 }

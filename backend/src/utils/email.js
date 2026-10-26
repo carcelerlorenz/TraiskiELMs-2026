@@ -32,7 +32,7 @@ export class EmailError extends Error {}
 // when given. `only` limits it to one provider (for tests).
 export async function sendEmail(to, subject, text, { html, attachments, only } = {}) {
     const providers = only ? emailProviders.filter((provider) => provider.name === only) : emailProviders;
-    if (!providers.length) throw new EmailError("Email is not set up (see GMAIL_* and BREVO_* in .env).");
+    if (!providers.length) throw new EmailError("Email not configured.");
     const failures = [];
     for (const provider of providers) {
         try {

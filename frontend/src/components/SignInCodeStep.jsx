@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Mail, MessageSquareText, Smartphone } from "lucide-react";
+import { ArrowLeft, Mail, MessageSquareText, Phone, Smartphone, X } from "lucide-react";
 import API from "../utils/api";
 import { localMobile } from "../utils/phone";
+import { messages } from "../utils/messages.js";
 
 const fieldClass =
   "mt-2 w-full rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3.5 text-base text-[#292524] outline-none focus:border-school-red focus:ring-2 focus:ring-school-red/10";
@@ -9,7 +10,7 @@ const primaryButton =
   "w-full rounded-xl bg-school-red px-5 py-4 text-base font-black text-white shadow-lg shadow-school-red/20 transition hover:-translate-y-0.5 hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70";
 
 const otherWayButton =
-  "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition hover:bg-[#fef2f2] disabled:cursor-not-allowed disabled:opacity-70";
+  "flex w-full items-center gap-3 rounded-xl border border-[#e7e5e4] px-3 py-2.5 text-left transition hover:border-school-red hover:bg-[#fef2f2] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-[#e7e5e4] disabled:hover:bg-transparent";
 
 // Second login step: a 6-digit code, texted first (emailed when there is no
 // number). "Other ways to get your code" switches between text and email;
@@ -50,7 +51,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
         onBack(data.message);
         return null;
       }
-      setError(data?.message || "Something went wrong. Please try again later.");
+      setError(data?.message || messages.connection);
       return null;
     } finally {
       setBusy(false);
@@ -79,7 +80,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   const verify = async (event) => {
     event.preventDefault();
     if (!/^\d{6}$/.test(code)) {
-      setError("Please enter the 6-digit code.");
+      setError("Code is required.");
       return;
     }
     const answer = await call("/auth/login/verify", { code, remember_device: Boolean(step.trust_days) && rememberDevice });
@@ -98,43 +99,66 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
 
   // Text or email, whichever is not in use now. Calling is not offered:
   // the SMS services only send texts.
+  const closeOtherWays = () => {
+    setShowOtherWays(false);
+    setError("");
+  };
   const ways = step.ways ?? {};
+  // [key, icon, label, detail, onPick, or the message shown when it cannot be used]
+  const methods = [
+    ["sms", MessageSquareText, "Text", ways.text ?? "Mobile number", () => sendBy("sms")],
+    // Semaphore and PhilSMS only send texts; calls need a voice service.
+    ["call", Phone, "Call", ways.text ?? "Mobile number", "Calls not available."],
+    ["email", Mail, "Email", ways.email ?? "Email for login codes", ways.email ? () => sendBy("email") : "No email for login codes."],
+  ];
   const otherWays = (
     <div className="text-center">
       <button
         type="button"
-        onClick={() => setShowOtherWays((current) => !current)}
-        aria-expanded={showOtherWays}
+        onClick={() => {
+          setError("");
+          setShowOtherWays(true);
+        }}
+        aria-haspopup="dialog"
         className="text-sm font-bold text-school-red hover:underline"
       >
         Other ways to get your code
       </button>
       {showOtherWays && (
-        <div className="mt-2 space-y-1 rounded-xl border border-[#d6d3d1] bg-[#ffffff] p-2 text-left shadow-lg">
-          {step.method === "email" && (
-            <button type="button" disabled={busy} onClick={() => sendBy("sms")} className={otherWayButton}>
-              <Smartphone className="h-4 w-4 shrink-0 text-school-red" />
-              <span className="text-[#292524]">
-                <b>Text me</b> <span className="text-[#57534e]">{ways.text ?? "Add your mobile number"}</span>
-              </span>
-            </button>
-          )}
-          {step.method !== "email" && (
-            ways.email ? (
-              <button type="button" disabled={busy} onClick={() => sendBy("email")} className={otherWayButton}>
-                <Mail className="h-4 w-4 shrink-0 text-school-red" />
-                <span className="text-[#292524]">
-                  <b>Email me</b> <span className="text-[#57534e]">{ways.email}</span>
-                </span>
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-[#1c1917]/40 p-4"
+          onClick={(event) => event.target === event.currentTarget && closeOtherWays()}
+          onKeyDown={(event) => event.key === "Escape" && closeOtherWays()}
+        >
+          <div role="dialog" aria-modal="true" aria-labelledby="other-ways-title" className="w-full max-w-sm rounded-2xl bg-[#ffffff] p-5 text-left shadow-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <p id="other-ways-title" className="text-lg font-black text-[#292524]">Get your code by</p>
+              <button type="button" autoFocus onClick={closeOtherWays} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-lg text-[#78716c] hover:bg-[#f5f5f4]">
+                <X className="h-5 w-5" />
               </button>
-            ) : (
-              <p className="flex items-start gap-3 px-3 py-2.5 text-sm text-[#57534e]">
-                <Mail className="mt-0.5 h-4 w-4 shrink-0" />
-                No email set up for login codes.
-              </p>
-            )
-          )}
-          {busy && <p className="px-3 py-1 text-sm font-semibold text-[#57534e]">Sending...</p>}
+            </div>
+            <div className="mt-3 space-y-2">
+              {methods.map(([key, Icon, label, detail, onPick]) => {
+                // The method in use sends a new code the normal way, after the wait.
+                const current = key === (step.method === "email" ? "email" : "sms") && !step.needs_phone;
+                const waiting = current && secondsLeft > 0;
+                const pick = waiting
+                  ? () => setError(`Try again in ${secondsLeft} seconds.`)
+                  : typeof onPick === "string" ? () => setError(onPick) : current ? resend : onPick;
+                return (
+                  <button key={key} type="button" disabled={busy} onClick={pick} className={otherWayButton}>
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red"><Icon className="h-5 w-5" /></span>
+                    <span className="min-w-0 flex-1">
+                      <b className="block text-[#292524]">{label}{current && <span className="ml-2 text-xs font-semibold text-[#78716c]">Current</span>}</b>
+                      <span className="text-sm text-[#57534e]">{detail}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {busy && <p className="mt-3 text-sm font-semibold text-[#57534e]">Sending...</p>}
+            {error && <p className="mt-3 rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
+          </div>
         </div>
       )}
     </div>
@@ -176,7 +200,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
             </span>
             <span className="mt-1.5 block text-xs font-semibold text-[#78716c]">{phone.length} of 10 digits{phone && !phone.startsWith("9") ? " · it starts with 9" : ""}</span>
           </label>
-          {error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
+          {error && !showOtherWays && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
           <button type="submit" disabled={busy || !/^9\d{9}$/.test(phone)} className={primaryButton}>
             {busy ? "Sending..." : "Send code"}
           </button>
@@ -218,7 +242,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
           </label>
           {step.trust_days > 0 && (
             <label className="flex items-start gap-3 text-sm text-[#44403c]">
-              <input type="checkbox" checked={rememberDevice} onChange={(event) => setRememberDevice(event.target.checked)} className="mt-0.5 h-4 w-4 accent-school-red" />
+              <input type="checkbox" checked={rememberDevice} onChange={(event) => setRememberDevice(event.target.checked)} className="login-check mt-0.5" />
               <span>
                 <b className="text-[#292524]">Remember this device for {step.trust_days} days</b>
                 <span className="block text-xs text-[#78716c]">No code needed here until then. Untick on a shared or school computer.</span>
@@ -226,7 +250,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
             </label>
           )}
           {info && !error && <p className="text-sm font-semibold text-[#166534]">{info}</p>}
-          {error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
+          {error && !showOtherWays && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
           <button type="submit" disabled={busy} className={primaryButton}>
             {busy ? "Checking..." : "Verify and log in"}
           </button>

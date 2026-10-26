@@ -21,7 +21,7 @@ export const getNotifications = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Get notifications error:', error);
-    res.status(500).json({ success: false, message: 'Error fetching notifications' });
+    res.status(500).json({ success: false, message: 'Failed to load notifications.' });
   }
 };
 
@@ -35,22 +35,22 @@ export const setRead = async (req, res) => {
     if (result.affectedRows === 0) {
       return res.status(404).json({ success: false, message: 'Notification not found.' });
     }
-    res.json({ success: true, message: 'Notification updated' });
+    res.json({ success: true, message: 'Notification updated.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Update notification error:', error);
-    res.status(500).json({ success: false, message: 'Error updating notification' });
+    res.status(500).json({ success: false, message: 'Failed to update notification.' });
   }
 };
 
 export const markAllRead = async (req, res) => {
   try {
     await pool.query('UPDATE notifications SET is_read = 1 WHERE user_id = ? AND deleted_at IS NULL', [req.user.user_id]);
-    res.json({ success: true, message: 'All notifications marked as read' });
+    res.json({ success: true, message: 'All notifications marked as read.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Mark all read error:', error);
-    res.status(500).json({ success: false, message: 'Error updating notifications' });
+    res.status(500).json({ success: false, message: 'Failed to update notifications.' });
   }
 };
 
@@ -63,10 +63,10 @@ export const deleteNotification = async (req, res) => {
     if (result.affectedRows === 0) {
       return res.status(404).json({ success: false, message: 'Notification not found.' });
     }
-    res.json({ success: true, message: 'Notification removed' });
+    res.json({ success: true, message: 'Notification removed.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Delete notification error:', error);
-    res.status(500).json({ success: false, message: 'Error removing notification' });
+    res.status(500).json({ success: false, message: 'Failed to remove notification.' });
   }
 };

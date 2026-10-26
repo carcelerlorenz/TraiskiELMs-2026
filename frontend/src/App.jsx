@@ -38,6 +38,7 @@ import useIdleSignOut, { idleLimitMinutes } from "./hooks/useIdleSignOut";
 import useVisibleInterval from "./hooks/useVisibleInterval";
 import { UnsavedChangesContext } from "./contexts/unsavedChanges";
 import { portalPath, slug, stateFromPath } from "./utils/portalHistory";
+import { messages } from "./utils/messages.js";
 
 const legalPageNames = new Set([
   "Privacy Notice",
@@ -294,7 +295,7 @@ function App() {
 
   const signOutWhenIdle = useCallback(() => {
     API.post("/auth/logout").catch(() => {});
-    setSignOutNotice(`You were logged out after ${idleLimitMinutes} minutes of no activity. Please log in again.`);
+    setSignOutNotice(`Logged out after ${idleLimitMinutes} minutes of inactivity.`);
     endSession();
   }, [endSession]);
   const idle = useIdleSignOut(isAuthenticated, signOutWhenIdle);
@@ -507,7 +508,7 @@ function App() {
         return {
           ok: false,
           field: "none",
-          message: "Something went wrong. Please try again later.",
+          message: messages.connection,
         };
       }
 
@@ -522,7 +523,7 @@ function App() {
           field: status === 401 || status === 429 ? "both" : "none",
           message:
             status >= 500 || !error.response.data?.message
-              ? "Something went wrong. Please try again later."
+              ? messages.connection
               : error.response.data.message,
         };
       }
@@ -531,7 +532,7 @@ function App() {
       return {
         ok: false,
         field: "none",
-        message: "Something went wrong. Please try again later.",
+        message: messages.connection,
       };
     }
   };
@@ -550,7 +551,7 @@ function App() {
     } catch (error) {
       throw new Error(
         error.response?.data?.message ||
-          "Cannot connect to TraiSki right now. Check your internet connection and try again.",
+          messages.connection,
         { cause: error },
       );
     }
@@ -939,7 +940,7 @@ function App() {
       <ConfirmDialog
         open={Boolean(pendingNavigation)}
         title="Discard unsaved changes?"
-        message="You have unsaved changes. If you leave this page, your changes will be lost."
+        message="Unsaved changes will be lost."
         confirmLabel="Discard changes"
         cancelLabel="Stay on page"
         processingLabel="Leaving..."

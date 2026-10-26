@@ -76,8 +76,8 @@ function BlockedWords({ store, onNotice, onError }) {
     event.preventDefault();
     const entry = word.trim();
     const chosenLanguage = language === OTHER_LANGUAGE ? otherLanguage.trim() : language;
-    if (!entry) return setFormError("Type the word or phrase to block first.");
-    if (!chosenLanguage) return setFormError("Type the name of the language.");
+    if (!entry) return setFormError("Word is required.");
+    if (!chosenLanguage) return setFormError("Language is required.");
     setFormError("");
     const added = await save(
       () => store.actions.addBlockedWord(entry, chosenLanguage),
@@ -160,7 +160,7 @@ function BlockedWords({ store, onNotice, onError }) {
       <ConfirmDialog
         open={Boolean(unblocking)}
         title={`Unblock “${unblocking?.word ?? ""}”?`}
-        message="It will show again in Peer Learning posts, comments and tags. You can block it again anytime."
+        message="The word will no longer be hidden."
         confirmLabel="Unblock word"
         processingLabel="Unblocking..."
         variant="warning"
@@ -262,9 +262,9 @@ function PeerModeration({ store }) {
 
   const requestPostAction = (post, nextStatus) => {
     const labels = {
-      Visible: ["Restore", "This will make the discussion visible again and resolve its open moderation state.", "success"],
-      Hidden: ["Hide", "This will remove the discussion from community view while keeping it available to administrators.", "warning"],
-      Archived: ["Archive", "This will move the discussion out of the active community feed and keep it in moderation records.", "danger"],
+      Visible: ["Restore", "The discussion will be visible again.", "success"],
+      Hidden: ["Hide", "The discussion will be hidden from the community.", "warning"],
+      Archived: ["Archive", "The discussion will be archived.", "danger"],
     };
     const [verb, message, variant] = labels[nextStatus];
     setPendingAction({ kind: "post", post, nextStatus, verb, message, variant });
@@ -279,8 +279,8 @@ function PeerModeration({ store }) {
       nextStatus,
       verb,
       message: nextStatus === "Visible"
-        ? "This will restore the comment and resolve any open report attached to it."
-        : `This will ${nextStatus.toLowerCase()} the comment by ${comment.author} and record the moderation action.`,
+        ? "The comment will be visible and its reports resolved."
+        : `The comment by ${comment.author} will be ${nextStatus === "Hidden" ? "hidden" : "archived"}.`,
       variant: nextStatus === "Visible" ? "success" : nextStatus === "Hidden" ? "warning" : "danger",
     });
   };
@@ -289,7 +289,7 @@ function PeerModeration({ store }) {
     kind: "reports",
     post,
     verb: "Resolve reports",
-    message: "This will close all open reports on this discussion and its comments without deleting the conversation.",
+    message: "All open reports will be closed.",
     variant: "success",
   });
 
@@ -514,7 +514,7 @@ function PeerModeration({ store }) {
           <AdminEmptyState
             icon={reportedOnly ? Flag : queue === "waiting" ? Clock : MessageCircle}
             title={reportedOnly ? "No open reports" : queue === "waiting" ? "No posts to approve" : store.peerPosts.length ? "No discussions match these filters" : "No discussions yet"}
-            text={reportedOnly ? "There are no unresolved post or comment reports." : queue === "waiting" ? "New student posts will appear here." : store.peerPosts.length ? "Clear the search or adjust the subject and status filters." : "Peer Learning discussions will appear here when students begin posting."}
+            text={reportedOnly ? "No open reports." : queue === "waiting" ? "New student posts will appear here." : store.peerPosts.length ? "Clear the search or adjust the subject and status filters." : "Peer Learning discussions will appear here when students begin posting."}
           />
         )}
       </section>

@@ -22,6 +22,7 @@ import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFe
 import { apiErrorMessage, discussionRequests } from "../../utils/sharedApi";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import UserAvatar from "../../components/UserAvatar";
+import { messages } from "../../utils/messages.js";
 
 // Subject filter option for the subjects the user teaches or is enrolled in.
 const MY_SUBJECTS = "My subjects";
@@ -145,7 +146,7 @@ function PeerLearningPage({ role = "student" }) {
   );
   const showError = useCallback((error) => {
     setNotice("");
-    setErrorNotice(apiErrorMessage(error, "Something went wrong. Please try again."));
+    setErrorNotice(apiErrorMessage(error, messages.connection));
     setLoading(false);
   }, []);
   const reload = useCallback(() => discussionRequests.list().then(applyData, showError), [applyData, showError]);
@@ -240,8 +241,8 @@ function PeerLearningPage({ role = "student" }) {
         tags: newDiscussion.tags.trim(),
       }),
       (response) => {
-        const sent = response?.data?.pending ? "Post sent for approval. Others will see it once an administrator approves it." : "Post published.";
-        return response?.data?.filtered ? `${sent} Some words were hidden as ****.` : sent;
+        const sent = response?.data?.pending ? "Submitted for approval." : "Posted.";
+        return response?.data?.filtered ? `${sent} Blocked words hidden.` : sent;
       },
     );
     if (ok) {
@@ -255,7 +256,7 @@ function PeerLearningPage({ role = "student" }) {
     if (!text) return;
     const ok = await run(
       () => discussionRequests.reply(discussionId, text),
-      (response) => (response?.data?.filtered ? "Your comment was posted. Some words were hidden as **** because they are not allowed." : ""),
+      (response) => (response?.data?.filtered ? "Comment posted. Blocked words hidden." : ""),
     );
     if (ok) setCommentDrafts((current) => ({ ...current, [discussionId]: "" }));
   });
@@ -265,12 +266,12 @@ function PeerLearningPage({ role = "student" }) {
   const approveAnswer = (comment) =>
     run(
       () => discussionRequests.approveAnswer(comment.id, !comment.approvedBy),
-      comment.approvedBy ? "The approval was removed." : "Answer approved. Everyone now sees it as checked by a teacher.",
+      comment.approvedBy ? "Approval removed." : "Answer approved.",
     );
   const markHelpful = (comment) =>
     run(
       () => discussionRequests.setHelpful(comment.id, !comment.helpful),
-      comment.helpful ? "The comment is no longer marked helpful." : "Marked as a helpful answer.",
+      comment.helpful ? "Helpful mark removed." : "Marked helpful.",
     );
 
   const openReport = (target) => {
@@ -285,7 +286,7 @@ function PeerLearningPage({ role = "student" }) {
       type: "report",
       target: reportTarget,
       title: `Submit report for this ${reportTarget.kind}?`,
-      message: `The report will be sent to school moderators for review under “${reportReason}.” The author will not see who submitted it.`,
+      message: `Reason: ${reportReason}. The author will not see who reported it.`,
       confirmLabel: "Submit report",
       variant: "warning",
     });
@@ -298,8 +299,8 @@ function PeerLearningPage({ role = "student" }) {
       discussion,
       title: isTeacher && !discussion.mine ? "Remove this discussion?" : "Delete your discussion?",
       message: isTeacher && !discussion.mine
-        ? "The discussion and its comments will be hidden from the community. School moderators can still review it."
-        : "Your discussion and its comments will be removed from the community.",
+        ? "The discussion and its comments will be hidden."
+        : "The discussion and its comments will be removed.",
       confirmLabel: isTeacher && !discussion.mine ? "Remove discussion" : "Delete discussion",
       variant: "danger",
     });
@@ -311,7 +312,7 @@ function PeerLearningPage({ role = "student" }) {
       type: "resolve",
       discussion,
       title: "Keep this discussion?",
-      message: "Its open reports will be closed and it stays visible to the community.",
+      message: "Its reports will be closed.",
       confirmLabel: "Keep and resolve",
       variant: "success",
     });
@@ -323,7 +324,7 @@ function PeerLearningPage({ role = "student" }) {
       discussionId,
       comment,
       title: isTeacher && !comment.mine ? "Remove this comment?" : "Delete your comment?",
-      message: "The comment will be removed from this discussion.",
+      message: "The comment will be removed.",
       confirmLabel: isTeacher && !comment.mine ? "Remove comment" : "Delete comment",
       variant: "danger",
     });
@@ -339,15 +340,15 @@ function PeerLearningPage({ role = "student" }) {
           reason: reportReason,
           details: reportDetails.trim(),
         }),
-        "Your report was sent to the school moderation team.",
+        "Report submitted.",
       );
       if (ok) setReportTarget(null);
     } else if (pendingAction.type === "resolve") {
-      await run(() => discussionRequests.resolveReports(pendingAction.discussion.id), "The reports were resolved.");
+      await run(() => discussionRequests.resolveReports(pendingAction.discussion.id), "Reports resolved.");
     } else if (pendingAction.type === "post") {
-      await run(() => discussionRequests.removeDiscussion(pendingAction.discussion.id), "The discussion was removed.");
+      await run(() => discussionRequests.removeDiscussion(pendingAction.discussion.id), "Discussion removed.");
     } else {
-      await run(() => discussionRequests.removeReply(pendingAction.comment.id), "The comment was removed.");
+      await run(() => discussionRequests.removeReply(pendingAction.comment.id), "Comment removed.");
     }
     setPendingAction(null);
   };
@@ -385,7 +386,7 @@ function PeerLearningPage({ role = "student" }) {
               </div>
               {discussion.approval ? (
                 <div className={`flex flex-wrap items-center gap-2 border-t px-4 py-3 text-sm sm:px-6 ${discussion.approval === "pending" ? "border-sky-100 bg-sky-50 text-sky-800" : "border-stone-200 bg-stone-50 text-stone-700"}`}>
-                  {discussion.approval === "pending" ? <><Clock className="h-4 w-4 shrink-0" /><b>Waiting for approval.</b> Only you can see this post until an administrator approves it.</> : <><b>Declined.</b>{discussion.reviewNote && <span>Reason: {discussion.reviewNote}</span>}</>}
+                  {discussion.approval === "pending" ? <><Clock className="h-4 w-4 shrink-0" /><b>Pending approval.</b> Visible only to you.</> : <><b>Declined.</b>{discussion.reviewNote && <span>Reason: {discussion.reviewNote}</span>}</>}
                   <button type="button" onClick={() => deletePost(discussion)} className="ml-auto flex items-center gap-2 rounded-lg px-3 py-2 font-bold text-stone-500 hover:bg-red-50 hover:text-school-red"><Trash2 className="h-4 w-4" />Delete</button>
                 </div>
               ) : (

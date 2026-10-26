@@ -34,7 +34,7 @@ export default function AccountSecurityCard({ user, store }) {
             : "Not locked. Accounts lock for 5 minutes after 5 wrong passwords."}
         </p>
         {locked && (
-          <button type="button" disabled={Boolean(busy)} onClick={() => run("unlock", () => store.actions.unlockUser(user.id), "Account unlocked. They can log in now.")} className={adminSecondaryButton}>
+          <button type="button" disabled={Boolean(busy)} onClick={() => run("unlock", () => store.actions.unlockUser(user.id), "Account unlocked.")} className={adminSecondaryButton}>
             {busy === "unlock" ? "Unlocking..." : "Unlock"}
           </button>
         )}

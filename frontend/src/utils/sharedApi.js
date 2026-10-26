@@ -85,7 +85,7 @@ export async function downloadSubmissionFile(submissionId, fileName, attemptNo =
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
-    throw new Error(await fileErrorMessage(error, "The file could not be downloaded."), { cause: error });
+    throw new Error(await fileErrorMessage(error, "Download failed."), { cause: error });
   }
 }
 
@@ -96,7 +96,7 @@ export async function fetchSubmissionPreview(submissionId, attemptNo = null) {
     const response = await API.get(submissionFilePath(submissionId, attemptNo), { params: { view: 1 }, responseType: "blob", timeout: 5 * 60_000 });
     return response.data;
   } catch (error) {
-    throw new Error(await fileErrorMessage(error, "The file could not be opened."), { cause: error });
+    throw new Error(await fileErrorMessage(error, "Failed to open the file."), { cause: error });
   }
 }
 
@@ -157,7 +157,7 @@ export async function fetchFileBlob(path) {
     const response = await API.get(path, { responseType: "blob", timeout: 5 * 60_000 });
     return response.data;
   } catch (error) {
-    throw new Error(await fileErrorMessage(error, "The file could not be opened."), { cause: error });
+    throw new Error(await fileErrorMessage(error, "Failed to open the file."), { cause: error });
   }
 }
 
@@ -211,7 +211,7 @@ async function openModuleFile(path, fileName) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
     viewer?.close();
-    throw new Error(await fileErrorMessage(error, "The file could not be opened."), { cause: error });
+    throw new Error(await fileErrorMessage(error, "Failed to open the file."), { cause: error });
   }
 }
 
@@ -219,7 +219,7 @@ export function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("The file could not be read. Please choose it again."));
+    reader.onerror = () => reject(new Error("Invalid file."));
     reader.readAsDataURL(file);
   });
 }

@@ -118,7 +118,7 @@ export function buildStudentData(overview) {
       feedback: graded ? submission.feedback ?? "" : "",
       submissionType: row.submission_type ?? "text_file",
       type: submissionTypeLabels[row.submission_type ?? "text_file"],
-      instructions: row.description || "No instructions were added for this assignment.",
+      instructions: row.description || "No instructions.",
     };
   };
 
@@ -391,6 +391,7 @@ export const emptyStudentOverview = {
 import { maxUploadBytes, readFileAsDataUrl, submissionTypeLabels } from "./sharedApi";
 import { gradeTotals } from "./grading";
 import { studentMastery } from "./mastery";
+import { messages } from "./messages.js";
 
 export { maxUploadBytes };
 
@@ -402,7 +403,7 @@ export const studentRequests = {
     const payload = { action };
     if (text !== undefined) payload.text = text;
     if (file) {
-      if (file.size > maxUploadBytes) throw new Error("Files must be 10 MB or smaller.");
+      if (file.size > maxUploadBytes) throw new Error(messages.fileTooLarge);
       payload.file = { name: file.name, type: file.type, data: await readFileAsDataUrl(file) };
     }
     // Up to 10 MB may take minutes on slow mobile data.

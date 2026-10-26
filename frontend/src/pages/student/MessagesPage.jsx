@@ -149,7 +149,7 @@ function MessagesPage({ role = "student", onActivity }) {
 
   const showError = useCallback((error) => {
     setNotice("");
-    setErrorNotice(apiErrorMessage(error, "Messages could not be loaded."));
+    setErrorNotice(apiErrorMessage(error, "Failed to load messages."));
     setLoading(false);
   }, []);
 
@@ -344,7 +344,7 @@ function MessagesPage({ role = "student", onActivity }) {
       setErrorNotice("");
     } catch (error) {
       setNotice("");
-      setErrorNotice(apiErrorMessage(error, "The message could not be deleted."));
+      setErrorNotice(apiErrorMessage(error, "Failed to delete the message."));
     } finally {
       setDeletingMessage(null);
     }
@@ -507,7 +507,7 @@ function MessagesPage({ role = "student", onActivity }) {
               ))}
               {!visibleContacts.length && (
                 <p className="px-2 py-6 text-center text-sm text-stone-500">
-                  {contacts.length ? "No one matches your search." : "You can message people once you are enrolled in a class."}
+                  {contacts.length ? "No results." : "You can message people once you are enrolled in a class."}
                 </p>
               )}
             </div>
@@ -939,7 +939,7 @@ function MessagesPage({ role = "student", onActivity }) {
       <ConfirmDialog
         open={Boolean(deletingMessage)}
         title="Delete this message?"
-        message="It will be removed for everyone in this conversation and replaced with “This message was deleted”. This cannot be undone."
+        message="The message will be deleted for everyone."
         confirmLabel="Delete message"
         processingLabel="Deleting..."
         variant="danger"

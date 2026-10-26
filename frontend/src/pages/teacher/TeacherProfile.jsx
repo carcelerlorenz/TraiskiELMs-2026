@@ -85,12 +85,12 @@ function TeacherProfile({ onOpenClass }) {
       return;
     }
     if (draft.codeEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.codeEmail.trim())) {
-      setProfileFeedback({ type: "error", message: "Enter a valid email for login codes, like name@gmail.com." });
+      setProfileFeedback({ type: "error", message: "Invalid email for login codes." });
       return;
     }
     try {
       await actions.saveProfile({ ...draft, phone: toMobile(localMobile(draft.phone)) });
-      setProfileFeedback({ type: "success", message: "Profile changes saved successfully." });
+      setProfileFeedback({ type: "success", message: "Profile saved." });
       setEditing(false);
     } catch (error) {
       setProfileFeedback({ type: "error", message: error.message });

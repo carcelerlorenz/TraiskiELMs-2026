@@ -115,7 +115,7 @@ function UserManagement({ store }) {
   const save = async () => {
     if (Object.keys(accountErrors(editing)).length) {
       setShowErrors(true);
-      setSaveError("Please fix the fields marked in red.");
+      setSaveError("Check the fields marked in red.");
       return;
     }
     if (!editing.dbId && !meetsPasswordRules(editing.password ?? "")) {
@@ -129,7 +129,7 @@ function UserManagement({ store }) {
         type: "saveUser",
         user,
         title: `Deactivate ${user.name}?`,
-        message: "Saving these changes will prevent this user from accessing the portal. Existing records will be kept.",
+        message: "The user will not be able to log in. Records are kept.",
         confirmLabel: "Save and deactivate",
         variant: "danger",
       });
@@ -166,8 +166,8 @@ function UserManagement({ store }) {
       user,
       title: `${deactivating ? "Deactivate" : "Reactivate"} ${user.name}?`,
       message: deactivating
-        ? "The user will no longer be able to access the portal until the account is reactivated. Existing records will be kept."
-        : "The user will regain access to the portal with their current account credentials.",
+        ? "The user will not be able to log in. Records are kept."
+        : "The user will be able to log in.",
       confirmLabel: deactivating ? "Deactivate account" : "Reactivate account",
       variant: deactivating ? "danger" : "success",
     });

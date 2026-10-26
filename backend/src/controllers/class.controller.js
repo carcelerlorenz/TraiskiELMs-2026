@@ -2,6 +2,7 @@ import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { taughtBy } from "../utils/classAccess.js";
+import { messages } from "../utils/messages.js";
 
 // "1 student", "2 students".
 const count = (n, singular, pluralForm = `${singular}s`) => `${n} ${n === 1 ? singular : pluralForm}`;
@@ -53,10 +54,10 @@ async function validateClass(body, classId = null) {
     const studentIds = Array.isArray(body.student_ids) ? body.student_ids.map(Number) : [];
 
     if (!name || !subject_id) return "Class name and subject are required.";
-    if (!allowedStatus.includes(status)) return "Status must be active or inactive.";
+    if (!allowedStatus.includes(status)) return messages.invalidStatus;
 
     const [subjects] = await pool.query("SELECT subject_id, subject_name FROM subjects WHERE subject_id = ?", [subject_id]);
-    if (subjects.length === 0) return "The selected subject does not exist.";
+    if (subjects.length === 0) return "Subject not found.";
     const [[duplicate]] = await pool.query(
         "SELECT class_id FROM classes WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND subject_id = ? AND class_id <> ?",
         [name, subject_id, classId ?? 0]
@@ -68,7 +69,7 @@ async function validateClass(body, classId = null) {
             "SELECT user_id FROM users WHERE user_id = ? AND role = 'teacher'",
             [teacher_id]
         );
-        if (teachers.length === 0) return "The selected teacher does not exist.";
+        if (teachers.length === 0) return "Teacher not found.";
     }
 
     if (studentIds.length) {
@@ -76,7 +77,7 @@ async function validateClass(body, classId = null) {
             "SELECT user_id FROM users WHERE user_id IN (?) AND role = 'student'",
             [studentIds]
         );
-        if (students.length !== new Set(studentIds).size) return "One or more selected students do not exist.";
+        if (students.length !== new Set(studentIds).size) return "Student not found.";
     }
 
     return "";
@@ -133,7 +134,7 @@ export async function getClasses(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve classes."
+            message: "Failed to load classes."
         });
     }
 }
@@ -170,7 +171,7 @@ export async function createClass(req, res) {
 
         res.status(201).json({
             success: true,
-            message: "Class created successfully.",
+            message: "Class created.",
             data: classRecord
         });
 
@@ -234,7 +235,7 @@ export async function updateClass(req, res) {
 
         res.status(200).json({
             success: true,
-            message: "Class updated successfully.",
+            message: "Class updated.",
             data: classRecord
         });
 
@@ -260,7 +261,7 @@ async function sectionRequest(req, res) {
     const section = String(req.body.section ?? "").trim();
     const studentIds = [...new Set((Array.isArray(req.body.student_ids) ? req.body.student_ids : []).map(Number).filter(Boolean))];
     if (!section || !studentIds.length) {
-        res.status(400).json({ success: false, message: "Choose a section and at least one student." });
+        res.status(400).json({ success: false, message: "Section and student are required." });
         return null;
     }
     const [classRows] = await pool.query("SELECT class_id FROM classes WHERE name = ? AND status = 'active'", [section]);
@@ -270,7 +271,7 @@ async function sectionRequest(req, res) {
     }
     const [students] = await pool.query("SELECT user_id FROM users WHERE user_id IN (?) AND role = 'student'", [studentIds]);
     if (students.length !== studentIds.length) {
-        res.status(400).json({ success: false, message: "One or more selected students do not exist." });
+        res.status(400).json({ success: false, message: "Student not found." });
         return null;
     }
     return { section, studentIds, classIds: classRows.map((row) => row.class_id) };
@@ -321,24 +322,24 @@ export async function createSection(req, res) {
         const name = String(req.body.name ?? "").replace(/\s+/g, " ").trim();
         const rows = Array.isArray(req.body.classes) ? req.body.classes : [];
         if (!name || name.length > 100) {
-            return res.status(400).json({ success: false, message: "Enter the section name, for example STEM 12-Aristotle." });
+            return res.status(400).json({ success: false, message: "Section name is required." });
         }
         if (!rows.length || rows.length > 30) {
-            return res.status(400).json({ success: false, message: "Choose at least one subject." });
+            return res.status(400).json({ success: false, message: "Subject is required." });
         }
         const subjectIds = rows.map((row) => Number(row.subject_id));
         if (new Set(subjectIds).size !== subjectIds.length) {
-            return res.status(400).json({ success: false, message: "Each subject can be added only once." });
+            return res.status(400).json({ success: false, message: "Duplicate subject." });
         }
         const [subjects] = await pool.query("SELECT subject_id, subject_name FROM subjects WHERE subject_id IN (?)", [subjectIds]);
         if (subjects.length !== subjectIds.length) {
-            return res.status(400).json({ success: false, message: "One of the subjects does not exist." });
+            return res.status(400).json({ success: false, message: "Subject not found." });
         }
         const teacherIds = [...new Set(rows.map((row) => Number(row.teacher_id)).filter(Boolean))];
         if (teacherIds.length) {
             const [teachers] = await pool.query("SELECT user_id FROM users WHERE user_id IN (?) AND role = 'teacher'", [teacherIds]);
             if (teachers.length !== teacherIds.length) {
-                return res.status(400).json({ success: false, message: "One of the teachers does not exist." });
+                return res.status(400).json({ success: false, message: "Teacher not found." });
             }
         }
         const [existing] = await pool.query(

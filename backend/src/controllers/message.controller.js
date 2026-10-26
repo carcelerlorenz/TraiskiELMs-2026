@@ -4,6 +4,7 @@ import { notifyUsers } from '../utils/notify.js';
 import { taughtBy } from '../utils/classAccess.js';
 import { maskBlockedWords, maskRows } from '../utils/profanity.js';
 import { logActivity } from '../utils/activityLog.js';
+import { messages } from '../utils/messages.js';
 
 // Conversations (direct and group) between people who share a class.
 
@@ -74,7 +75,7 @@ export const listContacts = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('List contacts error:', error);
-    res.status(500).json({ success: false, message: 'Error loading contacts' });
+    res.status(500).json({ success: false, message: 'Failed to load contacts.' });
   }
 };
 
@@ -129,7 +130,7 @@ export const listConversations = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('List conversations error:', error);
-    res.status(500).json({ success: false, message: 'Error loading conversations' });
+    res.status(500).json({ success: false, message: 'Failed to load conversations.' });
   }
 };
 
@@ -180,7 +181,7 @@ export const getConversationMessages = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Get messages error:', error);
-    res.status(500).json({ success: false, message: 'Error loading messages' });
+    res.status(500).json({ success: false, message: 'Failed to load messages.' });
   }
 };
 
@@ -192,7 +193,7 @@ export const startDirectConversation = async (req, res) => {
     const otherId = Number(req.body.user_id);
     const contacts = await getContacts(req.user);
     if (!contacts.some((contact) => contact.user_id === otherId)) {
-      return res.status(403).json({ success: false, message: 'You can only message people in your classes.' });
+      return res.status(403).json({ success: false, message: messages.accessDenied });
     }
 
     const [[existing]] = await connection.query(
@@ -226,7 +227,7 @@ export const startDirectConversation = async (req, res) => {
     await connection.rollback();
     if (dbErrorResponse(res, error)) return;
     console.error('Start conversation error:', error);
-    res.status(500).json({ success: false, message: 'Error starting the conversation' });
+    res.status(500).json({ success: false, message: 'Failed to start conversation.' });
   } finally {
     connection.release();
   }
@@ -238,12 +239,12 @@ export const createGroupConversation = async (req, res) => {
   try {
     const name = String(req.body.name ?? '').trim();
     const memberIds = [...new Set((req.body.member_ids ?? []).map(Number))];
-    if (!name) return res.status(400).json({ success: false, message: 'Enter a group name.' });
-    if (memberIds.length === 0) return res.status(400).json({ success: false, message: 'Choose at least one member.' });
+    if (!name) return res.status(400).json({ success: false, message: 'Group name is required.' });
+    if (memberIds.length === 0) return res.status(400).json({ success: false, message: 'Member is required.' });
 
     const allowed = new Set((await getContacts(req.user)).filter((c) => c.role === 'student').map((c) => c.user_id));
     if (memberIds.some((id) => !allowed.has(id))) {
-      return res.status(403).json({ success: false, message: 'Groups can only include students from your classes.' });
+      return res.status(403).json({ success: false, message: messages.accessDenied });
     }
 
     await connection.beginTransaction();
@@ -268,7 +269,7 @@ export const createGroupConversation = async (req, res) => {
     await connection.rollback();
     if (dbErrorResponse(res, error)) return;
     console.error('Create group error:', error);
-    res.status(500).json({ success: false, message: 'Error creating the group' });
+    res.status(500).json({ success: false, message: 'Failed to create group.' });
   } finally {
     connection.release();
   }
@@ -280,12 +281,12 @@ export const sendMessage = async (req, res) => {
     // as *** so they never reach the other person.
     const masked = await maskBlockedWords(String(req.body.body ?? '').trim());
     const body = masked.text;
-    if (!body) return res.status(400).json({ success: false, message: 'Write a message first.' });
-    if (body.length > 5000) return res.status(400).json({ success: false, message: 'Messages must be 5000 characters or fewer.' });
+    if (!body) return res.status(400).json({ success: false, message: 'Message is required.' });
+    if (body.length > 5000) return res.status(400).json({ success: false, message: 'Maximum 5,000 characters.' });
 
     const membership = await findMembership(req.params.id, req.user.user_id);
     if (!membership) return res.status(404).json({ success: false, message: 'Conversation not found.' });
-    if (membership.blocked) return res.status(403).json({ success: false, message: 'Unblock this conversation to send messages.' });
+    if (membership.blocked) return res.status(403).json({ success: false, message: 'Conversation blocked.' });
 
     const [result] = await pool.query(
       'INSERT INTO chat_messages (conversation_id, sender_id, body) VALUES (?, ?, ?)',
@@ -318,7 +319,7 @@ export const sendMessage = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Send message error:', error);
-    res.status(500).json({ success: false, message: 'Error sending the message' });
+    res.status(500).json({ success: false, message: 'Failed to send message.' });
   }
 };
 
@@ -351,7 +352,7 @@ export const deleteMessage = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Delete message error:', error);
-    res.status(500).json({ success: false, message: 'Error deleting the message' });
+    res.status(500).json({ success: false, message: 'Failed to delete message.' });
   }
 };
 
@@ -368,11 +369,11 @@ export const updateConversationSettings = async (req, res) => {
       `UPDATE conversation_members SET ${changes.map((key) => `${key} = ?`).join(', ')} WHERE conversation_id = ? AND user_id = ?`,
       [...changes.map((key) => (req.body[key] ? 1 : 0)), req.params.id, req.user.user_id]
     );
-    res.json({ success: true, message: 'Conversation updated' });
+    res.json({ success: true, message: 'Conversation updated.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Update conversation error:', error);
-    res.status(500).json({ success: false, message: 'Error updating the conversation' });
+    res.status(500).json({ success: false, message: 'Failed to update conversation.' });
   }
 };
 
@@ -384,10 +385,10 @@ export const clearConversation = async (req, res) => {
       [req.params.id, req.user.user_id]
     );
     if (result.affectedRows === 0) return res.status(404).json({ success: false, message: 'Conversation not found.' });
-    res.json({ success: true, message: 'Conversation removed' });
+    res.json({ success: true, message: 'Conversation removed.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Clear conversation error:', error);
-    res.status(500).json({ success: false, message: 'Error removing the conversation' });
+    res.status(500).json({ success: false, message: 'Failed to remove conversation.' });
   }
 };

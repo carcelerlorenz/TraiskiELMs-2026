@@ -30,7 +30,7 @@ export default function SystemSettings() {
         setData(response.data.data);
         setError("");
       })
-      .catch((problem) => setError(apiErrorMessage(problem, "Could not load the system settings.")))
+      .catch((problem) => setError(apiErrorMessage(problem, "Failed to load system settings.")))
       .finally(() => setLoading(false));
   const load = () => {
     setLoading(true);

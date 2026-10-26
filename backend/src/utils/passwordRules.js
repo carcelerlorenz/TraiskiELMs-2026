@@ -19,12 +19,12 @@ export const passwordRules = [
 // The message to show, or "" when the password is fine.
 export function passwordProblem(password) {
     const value = String(password ?? "");
-    if (value.length > 128) return "The password must be 128 characters or fewer.";
-    if (value !== value.trim()) return "The password cannot start or end with a space.";
+    if (value.length > 128) return "Password: maximum 128 characters.";
+    if (value !== value.trim()) return "Password cannot start or end with a space.";
     const missing = passwordRules.filter(([, test]) => !test(value)).map(([label]) => label);
     if (!missing.length) return "";
     const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}`;
-    return `The password needs ${list}.`;
+    return `Password requires ${list}.`;
 }
 
 // Temporary passwords the admin hands out: 10 characters that pass the rule,

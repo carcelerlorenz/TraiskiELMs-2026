@@ -55,7 +55,7 @@ export async function listNotes(req, res) {
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("List calendar notes error:", error);
-        res.status(500).json({ success: false, message: "Failed to load your notes." });
+        res.status(500).json({ success: false, message: "Failed to load notes." });
     }
 }
 
@@ -64,7 +64,7 @@ export async function createNote(req, res) {
         const { note, problem } = await readNote(req.body);
         if (problem) return res.status(400).json({ success: false, message: problem });
         const [[{ count }]] = await pool.query("SELECT COUNT(*) AS count FROM calendar_notes WHERE user_id = ?", [req.user.user_id]);
-        if (count >= 1000) return res.status(400).json({ success: false, message: "You have reached the limit of 1,000 notes. Delete old notes first." });
+        if (count >= 1000) return res.status(400).json({ success: false, message: "Maximum 1,000 notes." });
 
         const [result] = await pool.query(
             "INSERT INTO calendar_notes (user_id, note_date, note_time, title, description, tag) VALUES (?, ?, ?, ?, ?, ?)",

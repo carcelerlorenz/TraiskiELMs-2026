@@ -4,6 +4,7 @@ import API from "../utils/api";
 import { AdminModal, adminFieldClass, adminPrimaryButton, adminSecondaryButton } from "./admin/AdminUI";
 import PasswordChecklist from "./PasswordChecklist";
 import { meetsPasswordRules, passwordRuleMessage } from "../utils/passwordRules";
+import { messages } from "../utils/messages.js";
 
 // "Change password" from the profile menu, for every role. The current
 // password is required; changing it signs out the account's other devices
@@ -19,10 +20,10 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
   };
 
   const save = async () => {
-    if (!form.current) return setError("Enter your current password.");
+    if (!form.current) return setError("Current password is required.");
     if (!meetsPasswordRules(form.next)) return setError(`The new password is too weak. ${passwordRuleMessage}`);
     if (form.next === form.current) return setError("Choose a new password that is different from the current one.");
-    if (form.next !== form.confirm) return setError("The new passwords do not match.");
+    if (form.next !== form.confirm) return setError("Passwords do not match.");
     setSaving(true);
     setError("");
     try {
@@ -31,9 +32,9 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
         new_password: form.next,
         remember: localStorage.getItem("traiski-remember") === "1",
       });
-      onChanged("Your password was changed. Other devices logged in to your account were logged out.");
+      onChanged("Password changed. Other devices logged out.");
     } catch (problem) {
-      setError(problem.response?.data?.message || "Cannot connect to TraiSki right now. Please try again.");
+      setError(problem.response?.data?.message || messages.connection);
       setSaving(false);
     }
   };

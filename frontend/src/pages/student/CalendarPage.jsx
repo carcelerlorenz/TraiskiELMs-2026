@@ -60,7 +60,7 @@ function CalendarPage({ initialSelectedDate, onBack }) {
         initialDate={initialSelectedDate && { year: initialSelectedDate.year, monthIndex: initialSelectedDate.monthIndex, day: initialSelectedDate.day }}
         eventsForMonth={eventsForMonth}
         legendKinds={["assignment", "quiz"]}
-        emptyHint="No deadlines this day."
+        emptyHint="No deadlines."
       />
     </div>
   );

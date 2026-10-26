@@ -11,6 +11,7 @@ import schoolLogo from "../../PHOTO/optimized/logo.webp";
 import { clearSignOutNotice, readSignOutNotice } from "../utils/api";
 import SignInCodeStep from "./SignInCodeStep";
 import AccountRecovery from "./AccountRecovery";
+import { messages } from "../utils/messages.js";
 
 function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   // The second step (code texted to the phone) after a right password.
@@ -56,10 +57,10 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
     if (submittingRef.current) return;
     if (!form.account.trim() || !form.password.trim()) {
       if (!form.account.trim()) {
-        setError("Please enter your email/username.");
+        setError("Email/username is required.");
         setErrorField("account");
       } else {
-        setError("Please enter your password.");
+        setError("Password is required.");
         setErrorField("password");
       }
       return;
@@ -82,7 +83,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
 
       if (!isSuccess) {
         // The typed email/username stays; only the password is cleared.
-        setError(result?.message || "Incorrect email/username or password. Please try again.");
+        setError(result?.message || "Incorrect email/username or password.");
         setErrorField(result?.field || "both");
         setForm((current) => ({ ...current, password: "" }));
         return;
@@ -93,7 +94,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
       const authenticatedUser = result?.account || result?.user || result;
       await Promise.resolve(onLogin(authenticatedUser));
     } catch (err) {
-      setError(err?.response?.data?.message || "Something went wrong. Please try again later.");
+      setError(err?.response?.data?.message || messages.connection);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -288,7 +289,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                         remember: event.target.checked,
                       }))
                     }
-                    className="h-4 w-4 accent-school-red"
+                    className="login-check"
                   />{" "}
                   Keep me logged in
                 </label>

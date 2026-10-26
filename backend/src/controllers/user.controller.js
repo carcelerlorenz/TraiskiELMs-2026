@@ -7,6 +7,7 @@ import { logActivity } from "../utils/activityLog.js";
 import { forgetTrustedDevices } from "./auth.controller.js";
 import { normalizePhone } from "../utils/sms.js";
 import { isOwner } from "../middleware/owner.middleware.js";
+import { messages } from "../utils/messages.js";
 
 // Teaches (or co-teaches) active class `c`; for the subqueries below.
 const teachesClass = `c.status = 'active' AND (c.teacher_id = u.user_id
@@ -63,10 +64,10 @@ const namePattern = /^\p{L}[\p{L}\p{M} .'-]*$/u;
 // Also refuses names that are not real, like "ssssss": the same letter 3
 // times in a row, or a word of 4+ letters with no vowel ("Ng" is fine).
 export function nameProblem(label, value) {
-    if (!namePattern.test(value)) return `${label} can only have letters, spaces, hyphens (-), periods (.) and apostrophes ('). Remove numbers and symbols.`;
+    if (!namePattern.test(value)) return `${label} contains invalid characters.`;
     const plain = value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
     if (/(\p{L})\1\1/u.test(plain) || plain.split(/[\s.'-]+/).some((word) => word.length >= 4 && !/[aeiouy]/.test(word))) {
-        return `${label} doesn't look like a real name. Check the spelling.`;
+        return `${label} is invalid.`;
     }
     return "";
 }
@@ -78,17 +79,17 @@ function accountProblem({ first_name, last_name, email, username }, strict = tru
     const first = String(first_name ?? "").trim();
     const last = String(last_name ?? "").trim();
     const mail = String(email ?? "").trim();
-    if (!first) return "Enter the first name.";
-    if (!last) return "Enter the last name.";
-    if (first.length > 50 || last.length > 50) return "First and last name must be 50 characters or fewer each.";
+    if (!first) return "First name is required.";
+    if (!last) return "Last name is required.";
+    if (first.length > 50 || last.length > 50) return "Name: maximum 50 characters.";
     if (strict) {
-        const badName = nameProblem("The first name", first) || nameProblem("The last name", last);
+        const badName = nameProblem("First name", first) || nameProblem("Last name", last);
         if (badName) return badName;
     }
-    if (!emailPattern.test(mail) || mail.length > 60) return `Enter a valid email address (for example name@${schoolDomain}).`;
-    if (strict && !mail.toLowerCase().endsWith(`@${schoolDomain}`)) return `Use the school email address, ending in @${schoolDomain}.`;
+    if (!emailPattern.test(mail) || mail.length > 60) return "Invalid email address.";
+    if (strict && !mail.toLowerCase().endsWith(`@${schoolDomain}`)) return `Email must end in @${schoolDomain}.`;
     if (!usernamePattern.test(String(username ?? "").trim())) {
-        return "Username must be 3 to 30 characters with no spaces: letters, numbers, dots, dashes, underscores or @.";
+        return "Invalid username.";
     }
     return "";
 }
@@ -98,13 +99,13 @@ const cleanLrn = (value) => String(value ?? "").replace(/\s+/g, "");
 async function lrnProblem(body, userId = null) {
     const lrn = cleanLrn(body.lrn);
     if (body.role !== "student" || !lrn) return "";
-    if (!/^\d{12}$/.test(lrn)) return "The LRN must be exactly 12 digits.";
+    if (!/^\d{12}$/.test(lrn)) return "LRN must be 12 digits.";
     const [[taken]] = await pool.query(
         `SELECT u.first_name, u.last_name FROM user_profiles p JOIN users u ON u.user_id = p.user_id
          WHERE p.lrn = ? AND p.user_id <> ?`,
         [lrn, userId ?? 0]
     );
-    return taken ? `That LRN already belongs to ${taken.first_name} ${taken.last_name}.` : "";
+    return taken ? "LRN already exists." : "";
 }
 
 // The email for login codes belongs to one account only. Returns a message or "".
@@ -115,7 +116,7 @@ export async function codeEmailProblem(codeEmail, userId = null) {
          WHERE p.code_email = ? AND p.user_id <> ?`,
         [codeEmail, userId ?? 0]
     );
-    return taken ? `That email for login codes already belongs to ${taken.first_name} ${taken.last_name}. Each account needs its own.` : "";
+    return taken ? "Email for login codes already exists." : "";
 }
 
 // An admin cannot lock themselves out, and the school always keeps at least
@@ -125,14 +126,14 @@ async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
     if (!target) return "";
     const staysActiveAdmin = nextRole === "admin" && nextStatus === "active";
     if (Number(targetId) === Number(req.user.user_id) && !staysActiveAdmin) {
-        return "You cannot deactivate your own account or remove your own administrator role.";
+        return "Cannot deactivate or demote your own account.";
     }
     if (target.role === "admin" && target.status === "active" && !staysActiveAdmin) {
         const [[others]] = await pool.query(
             "SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active' AND user_id <> ?",
             [targetId]
         );
-        if (others.n === 0) return "At least one active administrator account is required.";
+        if (others.n === 0) return "At least 1 active administrator is required.";
     }
     return "";
 }
@@ -143,26 +144,26 @@ async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
 function profileProblem(body) {
     // Required: a mobile number for everyone; guardian and address for students.
     const isStudent = body.role === "student";
-    const required = isStudent ? [["contact_number", "the mobile number"], ["guardian_contact", "the guardian's mobile number"], ["guardian_name", "the guardian's name"], ["address", "the home address"]] : [["contact_number", "the mobile number"]];
+    const required = isStudent ? [["contact_number", "Mobile number"], ["guardian_contact", "Guardian mobile number"], ["guardian_name", "Guardian name"], ["address", "Home address"]] : [["contact_number", "Mobile number"]];
     const missing = required.filter(([key]) => !String(body[key] ?? "").trim()).map(([, label]) => label);
-    if (missing.length) return `Enter ${missing.join(", ")}.`;
-    for (const [key, label] of [["contact_number", "The contact number"], ["guardian_contact", "The guardian's contact number"]]) {
+    if (missing.length) return `${missing[0]} is required.`;
+    for (const [key, label] of [["contact_number", "Mobile number"], ["guardian_contact", "Guardian mobile number"]]) {
         const value = String(body[key] ?? "").trim();
         if (!value) { body[key] = ""; continue; }
         const phone = normalizePhone(value);
-        if (!phone) return `${label} must be a Philippine mobile number: +63 and 10 digits starting with 9 (like +63 917 123 4567).`;
+        if (!phone) return `${label} is invalid.`;
         body[key] = phone;
     }
     // Optional: a real inbox for login codes (the school email may not receive mail).
     const codeEmail = String(body.code_email ?? "").trim().toLowerCase();
-    if (codeEmail && (!emailPattern.test(codeEmail) || codeEmail.length > 100)) return "Enter a valid email for login codes, like name@gmail.com.";
+    if (codeEmail && (!emailPattern.test(codeEmail) || codeEmail.length > 100)) return "Invalid email for login codes.";
     body.code_email = codeEmail;
     const guardian = String(body.guardian_name ?? "").trim();
-    if (guardian.length > 100) return "The guardian's name must be 100 characters or fewer.";
-    if (String(body.address ?? "").trim().length > 200) return "The home address must be 200 characters or fewer.";
-    if (String(body.class_name ?? "").trim().length > 60) return "The advisory section must be 60 characters or fewer.";
+    if (guardian.length > 100) return "Guardian name: maximum 100 characters.";
+    if (String(body.address ?? "").trim().length > 200) return "Home address: maximum 200 characters.";
+    if (String(body.class_name ?? "").trim().length > 60) return "Advisory section: maximum 60 characters.";
     if (guardian) {
-        const bad = nameProblem("The guardian's name", guardian);
+        const bad = nameProblem("Guardian name", guardian);
         if (bad) return bad;
     }
     body.guardian_name = guardian;
@@ -218,7 +219,7 @@ export async function getUsers(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve users"
+            message: "Failed to load users."
         });
     }
 }
@@ -256,14 +257,14 @@ export async function createUser(req, res) {
         if (!allowedRoles.includes(role)) {
             return res.status(400).json({
                 success: false,
-                message: "Role must be admin, teacher, or student."
+                message: "Invalid role."
             });
         }
 
         if (!["active", "inactive"].includes(status)) {
             return res.status(400).json({
                 success: false,
-                message: "Status must be active or inactive."
+                message: messages.invalidStatus
             });
         }
 
@@ -320,7 +321,7 @@ export async function createUser(req, res) {
 
         res.status(201).json({
             success: true,
-            message: "User created successfully.",
+            message: "User created.",
             data: users[0]
         });
 
@@ -426,7 +427,7 @@ async function checkImportRows(input) {
             row[key] = phone;
         }
         if (row.guardian_name) {
-            const bad = nameProblem("The guardian's name", row.guardian_name);
+            const bad = nameProblem("Guardian name", row.guardian_name);
             if (bad) return fail(bad);
         }
         if (row.role !== "student") Object.assign(row, { guardian_name: "", guardian_contact: "", address: "" });
@@ -452,10 +453,10 @@ async function checkImportRows(input) {
 export async function importUsers(req, res) {
     const input = Array.isArray(req.body.rows) ? req.body.rows : [];
     if (!input.length) {
-        return res.status(400).json({ success: false, message: "The file has no accounts in it." });
+        return res.status(400).json({ success: false, message: "No accounts in file." });
     }
     if (input.length > importLimit) {
-        return res.status(400).json({ success: false, message: `Import at most ${importLimit} accounts at a time.` });
+        return res.status(400).json({ success: false, message: `Maximum ${importLimit} accounts per import.` });
     }
 
     const connection = await pool.getConnection();
@@ -467,7 +468,7 @@ export async function importUsers(req, res) {
 
         const ready = checked.filter((row) => row.status === "ready");
         if (!ready.length) {
-            return res.status(400).json({ success: false, message: "Nothing to import: every row is skipped or has a problem." });
+            return res.status(400).json({ success: false, message: "No valid rows to import." });
         }
 
         for (const row of ready) row.password = temporaryPassword();
@@ -516,7 +517,7 @@ export async function importUsers(req, res) {
         await connection.rollback().catch(() => {});
         if (dbErrorResponse(res, error)) return;
         console.error("Import accounts error:", error);
-        res.status(500).json({ success: false, message: "The accounts could not be imported. Nothing was saved." });
+        res.status(500).json({ success: false, message: "Import failed. Nothing saved." });
     } finally {
         connection.release();
     }
@@ -545,7 +546,7 @@ export async function deleteUser(req, res) {
         const [[user]] = await pool.query("SELECT user_id, username, first_name, last_name, role, status FROM users WHERE user_id = ?", [req.params.id]);
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
         if (user.role === "admin") return res.status(400).json({ success: false, message: "Administrator accounts cannot be deleted." });
-        if (user.status !== "inactive") return res.status(400).json({ success: false, message: "Deactivate the account first, then delete it." });
+        if (user.status !== "inactive") return res.status(400).json({ success: false, message: "Deactivate the account before deleting." });
         const found = [];
         for (const [label, sql] of schoolRecords) {
             const [[row]] = await pool.query(sql, [user.user_id]);
@@ -630,7 +631,7 @@ export async function setUserPhoto(req, res) {
     try {
         const photo = req.body.photo ?? null;
         if (photo !== null && (typeof photo !== "string" || !/^data:image\/(png|jpe?g|webp);base64,/i.test(photo) || photo.length > maxPhotoLength)) {
-            return res.status(400).json({ success: false, message: "The ID photo must be a PNG, JPG or WebP image smaller than 2 MB." });
+            return res.status(400).json({ success: false, message: "Photo must be PNG, JPG or WebP, max 2 MB." });
         }
         const [[user]] = await pool.query("SELECT user_id, first_name, last_name, role FROM users WHERE user_id = ?", [req.params.id]);
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
@@ -677,7 +678,7 @@ export async function getUserById(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve user."
+            message: "Failed to load user."
         });
     }
 }
@@ -749,7 +750,7 @@ export async function resetPassword(req, res) {
 
         res.status(200).json({
             success: true,
-            message: "Password reset successfully."
+            message: "Password reset."
         });
 
     } catch (error) {
@@ -795,7 +796,7 @@ export async function updateUser(req, res) {
         if (!allowedRoles.includes(role)) {
             return res.status(400).json({
                 success: false,
-                message: "Role must be admin, teacher, or student."
+                message: "Invalid role."
             });
         }
 
@@ -804,7 +805,7 @@ export async function updateUser(req, res) {
         if (!allowedStatus.includes(status)) {
             return res.status(400).json({
                 success: false,
-                message: "Status must be active or inactive."
+                message: messages.invalidStatus
             });
         }
 
@@ -873,7 +874,7 @@ export async function updateUser(req, res) {
 
         res.status(200).json({
             success: true,
-            message: "User updated successfully.",
+            message: "User updated.",
             data: users[0]
         });
     } catch (error) {
@@ -915,7 +916,7 @@ export async function deactivateUser(req, res) {
 
         res.status(200).json({
             success: true,
-            message: "User deactivated successfully."
+            message: "User deactivated."
         });
 
     } catch (error) {

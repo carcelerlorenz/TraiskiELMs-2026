@@ -54,6 +54,7 @@ import { competencyKey } from "../../utils/mastery";
 import { plural } from "../../utils/plural";
 import { NoFile, SubmittedFile, WrittenAnswer } from "../../components/SubmissionParts";
 import { currentView, recordView, viewBack } from "../../utils/portalHistory";
+import { messages } from "../../utils/messages.js";
 
 const tabs = [
   "Overview",
@@ -753,11 +754,11 @@ function AddMaterialDialog({ module, onClose, onSave }) {
   const [saving, setSaving] = useState(false);
   const save = async () => {
     if (!file) {
-      setError("Choose a file to upload.");
+      setError("File is required.");
       return;
     }
     if (file.size > maxUploadBytes) {
-      setError("Files must be 10 MB or smaller. Save the PowerPoint as PDF or compress its pictures, then try again.");
+      setError(messages.fileTooLarge);
       return;
     }
     setSaving(true);
@@ -883,11 +884,11 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
     if (!file) return;
     if (file.size > maxUploadBytes) {
       setNotice("");
-      setErrorNotice("Files must be 10 MB or smaller.");
+      setErrorNotice(messages.fileTooLarge);
       return;
     }
     setHandoutBusyId(module.id);
-    await runAction(() => actions.saveHandout(module.id, file), `The handout for ${module.title} was saved. Students can open it now.`);
+    await runAction(() => actions.saveHandout(module.id, file), "Handout saved.");
     setHandoutBusyId(null);
   };
 
@@ -1250,7 +1251,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
       <ConfirmDialog
         open={Boolean(pendingModule)}
         title={pendingModule?.published ? "Move this module back to draft?" : "Publish this module?"}
-        message={pendingModule?.published ? "Students will no longer see this module until it is published again." : "Students in this class will be able to open the module and its learning items."}
+        message={pendingModule?.published ? "Students will not see this module." : "Students will see this module."}
         confirmLabel={pendingModule?.published ? "Move to draft" : "Publish module"}
         processingLabel="Updating..."
         variant={pendingModule?.published ? "warning" : "success"}
@@ -1296,7 +1297,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
         variant="danger"
         onCancel={() => setRemovingHandout(null)}
         onConfirm={async () => {
-          await runAction(() => actions.removeHandout(removingHandout.id), `The handout for ${removingHandout.title} was removed.`);
+          await runAction(() => actions.removeHandout(removingHandout.id), "Handout removed.");
           setRemovingHandout(null);
         }}
       />
@@ -1362,7 +1363,7 @@ function ModuleForm({ module, subject, section, onClose, onSave }) {
 
   const submit = async () => {
     if (!form.title.trim()) {
-      setError("Enter a module title.");
+      setError("Title is required.");
       return;
     }
     setSaving(true);
@@ -1448,7 +1449,7 @@ function AnnouncementsPanel({ announcements, subject, section, subjects, actions
       setTitle("");
       setMessage("");
       setErrorNotice("");
-      setNotice(`Announcement posted to ${pendingPost.subjectName} • ${sectionList(pendingPost.targets)}.`);
+      setNotice("Announcement posted.");
     } catch (error) {
       setNotice("");
       setErrorNotice(error.message);
@@ -1884,10 +1885,10 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
 
   const submit = async () => {
     const points = Number(form.maxPoints);
-    if (!form.title.trim()) return setError("Enter an assignment title.");
-    if (needsDue && !form.dueDate) return setError("Choose a due date.");
-    if (isNew && needsDue && !isFutureDeadline(form.dueDate)) return setError("The deadline must be later than now.");
-    if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be a whole number from 10 to 100.");
+    if (!form.title.trim()) return setError("Title is required.");
+    if (needsDue && !form.dueDate) return setError("Due date is required.");
+    if (isNew && needsDue && !isFutureDeadline(form.dueDate)) return setError("Deadline must be in the future.");
+    if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be 10 to 100.");
     setSaving(true);
     setError("");
     try {
@@ -2045,9 +2046,9 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
 
   const submit = async () => {
     const points = Number(maxPoints);
-    if (!dueDate) return setError("Choose the deadline date and time.");
-    if (!isFutureDeadline(dueDate)) return setError("The deadline must be later than now.");
-    if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be a whole number from 10 to 100.");
+    if (!dueDate) return setError("Deadline is required.");
+    if (!isFutureDeadline(dueDate)) return setError("Deadline must be in the future.");
+    if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be 10 to 100.");
     setSaving(true);
     setError("");
     try {
@@ -2263,8 +2264,8 @@ function SubmissionList({
           subject={subject}
           section={section}
           onClose={() => setMessaging(null)}
-          onSent={(names) => {
-            setNotice(`Message sent to ${names}. Replies arrive in Messages.`);
+          onSent={() => {
+            setNotice("Message sent.");
             setMessaging(null);
           }}
         />
@@ -2288,14 +2289,14 @@ function MessageStudentsDialog({ recipients, reminder, assignment, subject, sect
   const names = recipients.length === 1 ? recipients[0].name : `${recipients.length} students`;
 
   const send = async () => {
-    if (!text.trim()) return setError("Write a message first.");
+    if (!text.trim()) return setError("Message is required.");
     setSending(true);
     setError("");
     try {
       const { sent, skipped } = await teacherRequests.messageStudents(assignment.id, recipients.map((student) => student.id), text.trim());
       onSent(skipped ? `${sent} ${sent === 1 ? "student" : "students"} (${skipped} blocked the chat and did not get it)` : names);
     } catch (sendError) {
-      setError(apiErrorMessage(sendError, "The message could not be sent."));
+      setError(apiErrorMessage(sendError, "Failed to send the message."));
       setSending(false);
     }
   };
@@ -2400,7 +2401,7 @@ function SubmissionReview({
       setConfirmingGrade(false);
     } catch (error) {
       setSaved(false);
-      setSaveError(error.message || "Unable to save this grade. Please try again.");
+      setSaveError(error.message || "Failed to save grade.");
       setConfirmingGrade(false);
     } finally {
       setSaving(false);
@@ -2482,8 +2483,8 @@ function SubmissionReview({
               subject={subject}
               section={section}
               onClose={() => setMessaging(false)}
-              onSent={(names) => {
-                setMessageNotice(`Message sent to ${names}. Replies arrive in Messages.`);
+              onSent={() => {
+                setMessageNotice("Message sent.");
                 setMessaging(false);
               }}
             />
@@ -2670,7 +2671,7 @@ function SubmissionReview({
       <ConfirmDialog
         open={confirmingGrade}
         title="Save this student's grade?"
-        message={`Record ${numericScore} out of ${assignment.maxPoints} for ${submission.name} in “${assignment.title}”? The student submission will be marked as graded.`}
+        message={`${submission.name}: ${numericScore}/${assignment.maxPoints}.`}
         confirmLabel="Save grade"
         processingLabel="Saving grade..."
         variant="warning"
@@ -2680,7 +2681,7 @@ function SubmissionReview({
       <ConfirmDialog
         open={Boolean(pendingLeave)}
         title="Discard unsaved changes?"
-        message="You have an unsaved score or feedback. If you leave this student now, your changes will be lost."
+        message="Unsaved changes will be lost."
         confirmLabel="Discard changes"
         cancelLabel="Stay on page"
         variant="warning"

@@ -2,6 +2,7 @@ import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { notifyUsers } from "../utils/notify.js";
+import { messages } from "../utils/messages.js";
 
 const allowedStatus = ["open", "in_progress", "resolved"];
 const allowedPriority = ["normal", "high"];
@@ -43,7 +44,7 @@ export async function getConcerns(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve support concerns."
+            message: "Failed to load help requests."
         });
     }
 }
@@ -62,13 +63,13 @@ export async function createConcern(req, res) {
             });
         }
         if (!String(details ?? "").trim()) {
-            return res.status(400).json({ success: false, message: "Describe the concern in the details." });
+            return res.status(400).json({ success: false, message: "Details are required." });
         }
 
         if (!allowedPriority.includes(priority)) {
             return res.status(400).json({
                 success: false,
-                message: "Priority must be normal or high."
+                message: "Invalid priority."
             });
         }
 
@@ -82,7 +83,7 @@ export async function createConcern(req, res) {
 
         res.status(201).json({
             success: true,
-            message: "Support concern submitted.",
+            message: "Help request submitted.",
             data: rows[0]
         });
 
@@ -92,7 +93,7 @@ export async function createConcern(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to submit support concern."
+            message: "Failed to submit help request."
         });
     }
 }
@@ -107,7 +108,7 @@ export async function updateConcernStatus(req, res) {
         if (!allowedStatus.includes(status)) {
             return res.status(400).json({
                 success: false,
-                message: "Status must be open, in_progress, or resolved."
+                message: messages.invalidStatus
             });
         }
 
@@ -119,7 +120,7 @@ export async function updateConcernStatus(req, res) {
         if (result.affectedRows === 0) {
             return res.status(404).json({
                 success: false,
-                message: "Support concern not found."
+                message: "Help request not found."
             });
         }
 
@@ -138,7 +139,7 @@ export async function updateConcernStatus(req, res) {
 
         res.status(200).json({
             success: true,
-            message: "Support concern updated.",
+            message: "Help request updated.",
             data: rows[0]
         });
 
@@ -148,7 +149,7 @@ export async function updateConcernStatus(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to update support concern."
+            message: "Failed to update help request."
         });
     }
 }

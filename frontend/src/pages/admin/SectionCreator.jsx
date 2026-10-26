@@ -40,8 +40,8 @@ export default function SectionCreator({ store, sectionName = "", onClose, onCre
   const setField = (id, key, value) => setPicked((current) => ({ ...current, [id]: { ...current[id], [key]: value } }));
 
   const save = async () => {
-    if (!name.trim()) return setError("Enter the section name, for example STEM 12-Aristotle.");
-    if (!chosen.length) return setError("Tick at least one subject.");
+    if (!name.trim()) return setError("Section name is required.");
+    if (!chosen.length) return setError("Subject is required.");
     setSaving(true);
     setError("");
     try {

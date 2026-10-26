@@ -145,10 +145,10 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
       ? Boolean(attachmentName)
       : Boolean(attachmentName || answerText.trim());
   const missingAnswerMessage = selectedAssignment?.submissionType === "text"
-    ? "Write your answer first."
+    ? "Answer is required."
     : selectedAssignment?.submissionType === "file"
-      ? "Add your file first."
-      : "Write your answer or add a file first.";
+      ? "File is required."
+      : "Answer or file is required.";
   useUnsavedChanges(hasUnsavedSubmission);
 
   // Which assignment's form is filled in, so returning to it with Forward
@@ -259,7 +259,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
     if (attemptsLeft <= 0) {
       setSubmissionFeedback({
         type: "error",
-        message: `You have used all ${maxAttempts} attempts for this assignment.`,
+        message: `No attempts remaining (${maxAttempts} used).`,
       });
       return;
     }
@@ -383,7 +383,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                 </FeedbackBanner>
               )}
               {!modules.length && (
-                <EmptyState compact icon={BookOpen} title="No modules yet" description="Your teacher has not published any modules for this subject." />
+                <EmptyState compact icon={BookOpen} title="No modules yet" description="No modules." />
               )}
               {modules.length > 1 && (
                 <label className="flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5">
@@ -431,7 +431,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                                   if (module.done === module.lessons.length && !module.finishedAt) {
                                     try {
                                       await actions.finishModule(module.id);
-                                      setSubmissionFeedback({ type: "success", message: `You finished ${module.title}. Your teacher can see it.` });
+                                      setSubmissionFeedback({ type: "success", message: `${module.title} completed.` });
                                     } catch (error) {
                                       setSubmissionFeedback({ type: "error", message: error.message });
                                     }
@@ -484,7 +484,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                                 onDownload={() => downloadModuleFile(`material-${material.id}`, moduleMaterialPath(material.id), material.name)}
                               />
                             ))}
-                            {!module.lessons.length && !module.handout && !module.materials.length && <p className="px-4 py-3 text-sm text-stone-500">{module.description || "No lessons listed yet."}</p>}
+                            {!module.lessons.length && !module.handout && !module.materials.length && <p className="px-4 py-3 text-sm text-stone-500">{module.description || "No lessons."}</p>}
                             {module.lessons.length > 0 && (
                               <>
                                 <div className={`${lessonColumns} border-b border-stone-100 px-4 py-2 text-xs font-bold text-stone-500`}>
@@ -576,7 +576,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       </div>
                     )}
                     {!selectedAssignment.closed && selectedAssignment.status === "Missing" && selectedAssignment.allowLate && (
-                      <p className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-stone-600">The deadline has passed, but your teacher accepts late work. It will be marked late.</p>
+                      <p className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-stone-600">Past due. Late submissions accepted.</p>
                     )}
 
                     {selectedSubmissionRecord && !preparingAnswer && (
@@ -695,7 +695,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                           <p className="mt-2 text-xs text-stone-500">
                             {attemptsLeft > 0
                               ? `You can replace your submission ${attemptsLeft} more ${attemptsLeft === 1 ? "time" : "times"} until it is graded.`
-                              : "You have used all your attempts."}
+                              : "No attempts remaining."}
                           </p>
                         )}
                         {submissionStatus && (
@@ -755,7 +755,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       </p>
                       <p className="mt-1 text-xs text-stone-500">
                         {selectedAssignment.score === null
-                          ? "Not graded yet"
+                          ? "Not graded"
                           : selectedSubmissionRecord?.gradedBy
                             ? `Graded by ${selectedSubmissionRecord.gradedBy}`
                             : "Graded by your teacher"}
@@ -788,7 +788,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                           ? "Draft (not submitted)"
                           : selectedSubmissionRecord?.status === "Submitted for grading"
                             ? "Submitted"
-                            : selectedSubmissionRecord?.status ?? (selectedAssignment.score !== null ? "Graded" : "Nothing submitted yet")}
+                            : selectedSubmissionRecord?.status ?? (selectedAssignment.score !== null ? "Graded" : "No submission")}
                       </p>
                       <p className="mt-2 text-xs text-stone-500">
                         Attempts used: {attemptsUsed} of {maxAttempts}
@@ -1010,7 +1010,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
       <ConfirmDialog
         open={Boolean(pendingAssignment)}
         title="Discard unsaved changes?"
-        message="You have unsaved changes. If you open another assignment, your changes will be lost."
+        message="Unsaved changes will be lost."
         confirmLabel="Discard changes"
         cancelLabel="Stay on page"
         variant="warning"

@@ -1,6 +1,7 @@
 import { ImageUp, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { adminRequests, apiErrorMessage } from "../../utils/adminApi";
+import { messages } from "../../utils/messages.js";
 
 const maxBytes = 2 * 1024 * 1024;
 
@@ -29,9 +30,9 @@ export default function IdPhotoCard({ user }) {
     try {
       await adminRequests.setUserPhoto(user.dbId, value);
       setPhoto(value);
-      setMessage({ type: "ok", text: value ? "ID photo saved. It now shows on their portal." : "ID photo removed." });
+      setMessage({ type: "ok", text: value ? "ID photo saved." : "ID photo removed." });
     } catch (error) {
-      setMessage({ type: "error", text: apiErrorMessage(error, "Could not save the ID photo.") });
+      setMessage({ type: "error", text: apiErrorMessage(error, "Failed to save the ID photo.") });
     } finally {
       setBusy(false);
     }
@@ -39,11 +40,11 @@ export default function IdPhotoCard({ user }) {
 
   const choose = (file) => {
     if (!file) return;
-    if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) return setMessage({ type: "error", text: "Choose a JPG, PNG or WebP picture." });
-    if (file.size > maxBytes) return setMessage({ type: "error", text: "Choose a picture smaller than 2 MB." });
+    if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) return setMessage({ type: "error", text: messages.fileType });
+    if (file.size > maxBytes) return setMessage({ type: "error", text: "Image exceeds 2 MB limit." });
     const reader = new FileReader();
     reader.onload = () => save(String(reader.result));
-    reader.onerror = () => setMessage({ type: "error", text: "The picture could not be read. Try another file." });
+    reader.onerror = () => setMessage({ type: "error", text: "Invalid image file." });
     reader.readAsDataURL(file);
   };
 

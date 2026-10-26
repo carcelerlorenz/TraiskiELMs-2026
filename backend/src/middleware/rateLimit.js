@@ -91,7 +91,7 @@ export const apiLimit = (req, res, next) => (isLogin(req) || isAvatar(req) ? nex
 const writeRules = rateLimit([
     // A teacher typing scores into the gradebook sends one request per cell.
     { name: "write-minute", windowMs: minute, max: 120 },
-    { name: "write-day", windowMs: day, max: 3000, message: "You have reached today's limit for changes. Please try again tomorrow." },
+    { name: "write-day", windowMs: day, max: 3000, message: "Daily limit reached." },
 ]);
 export const writeLimit = (req, res, next) => (isWrite(req) && !isLogin(req) ? writeRules(req, res, next) : next());
 
@@ -111,7 +111,7 @@ const waitText = (resetAt) => {
     const minutes = Math.min(loginLockMinutes, Math.max(1, Math.ceil((new Date(resetAt).getTime() - Date.now()) / minute)));
     return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
 };
-const lockedMessage = (wait) => `Too many failed attempts. Please try again in ${wait}.`;
+const lockedMessage = (wait) => `Too many attempts. Try again in ${wait}.`;
 const accountKey = (name) => `login-account:account:${String(name ?? "").trim().toLowerCase().slice(0, 200)}`.slice(0, 255);
 const userKey = (userId) => `login-user:${userId}`;
 const loginRules = [
@@ -214,27 +214,27 @@ setInterval(() => {
 // Heavier or spammable actions.
 export const uploadLimit = rateLimit([
     { name: "upload-hour", windowMs: hour, max: 30 },
-    { name: "upload-day", windowMs: day, max: 100, message: "You have reached today's upload limit. Please try again tomorrow." },
+    { name: "upload-day", windowMs: day, max: 100, message: "Daily upload limit reached." },
 ]);
 export const messageLimit = rateLimit([
-    { name: "message-minute", windowMs: minute, max: 30, message: "You are sending messages too quickly. Please slow down." },
-    { name: "message-day", windowMs: day, max: 1000, message: "You have reached today's message limit." },
+    { name: "message-minute", windowMs: minute, max: 30, message: "Too many messages. Try again later." },
+    { name: "message-day", windowMs: day, max: 1000, message: "Daily message limit reached." },
 ]);
 export const newConversationLimit = rateLimit([
-    { name: "conversation-hour", windowMs: hour, max: 30, message: "You are starting too many conversations. Please try again later." },
+    { name: "conversation-hour", windowMs: hour, max: 30, message: "Too many new conversations. Try again later." },
 ]);
 export const peerPostLimit = rateLimit([
-    { name: "peer-10min", windowMs: 10 * minute, max: 20, message: "You are posting too quickly. Please wait a few minutes." },
-    { name: "peer-day", windowMs: day, max: 200, message: "You have reached today's posting limit." },
+    { name: "peer-10min", windowMs: 10 * minute, max: 20, message: "Too many posts. Try again later." },
+    { name: "peer-day", windowMs: day, max: 200, message: "Daily posting limit reached." },
 ]);
 // "Can't access your account?": per network (a school may share one); each
 // account also has its own code limits in recovery.controller.js.
 export const recoveryLimit = rateLimit([
-    { name: "recover-hour", windowMs: hour, max: 60, message: "Too many password reset attempts from this network. Please try again later." },
+    { name: "recover-hour", windowMs: hour, max: 60, message: "Too many attempts. Try again later." },
 ]);
 export const supportLimit = rateLimit([
-    { name: "support-day", windowMs: day, max: 10, message: "You have sent the maximum number of support concerns for today." },
+    { name: "support-day", windowMs: day, max: 10, message: "Daily help request limit reached." },
 ]);
 export const announcementLimit = rateLimit([
-    { name: "announcement-hour", windowMs: hour, max: 30, message: "You are posting announcements too quickly. Please try again later." },
+    { name: "announcement-hour", windowMs: hour, max: 30, message: "Too many announcements. Try again later." },
 ]);
