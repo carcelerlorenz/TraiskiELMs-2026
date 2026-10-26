@@ -6,6 +6,8 @@ import { matchingStep, newSecret, otpauthUrl } from "../utils/totp.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 import { backupCodesLeft, newBackupCodes, removeBackupCodes } from "../utils/backupCodes.js";
 import { finishAuthenticatorLink } from "./auth.controller.js";
+import { messages } from "../utils/messages.js";
+import { setupGrace, useSetupGrace } from "../utils/authenticatorGrace.js";
 
 // Linking an authenticator app (Google Authenticator, Microsoft Authenticator
 // or Authy): at login (OTP_CHANNEL=authenticator), in "Can't access your
@@ -61,7 +63,8 @@ export async function confirmAuthenticator(req, res) {
         if (step === null) return fail(res, 400, "Incorrect code.");
         await pool.query(
             `UPDATE user_profiles
-             SET totp_secret = totp_pending_secret, totp_pending_secret = NULL, totp_enabled_at = NOW(), totp_last_step = ?
+             SET totp_secret = totp_pending_secret, totp_pending_secret = NULL, totp_enabled_at = NOW(), totp_last_step = ?,
+                 authenticator_skip_started_at = NULL, authenticator_skips = 0
              WHERE user_id = ?`,
             [step, req.user.user_id]
         );
@@ -117,5 +120,23 @@ export async function renewBackupCodes(req, res) {
         if (dbErrorResponse(res, error)) return;
         console.error("Backup codes error:", error);
         fail(res, 500, "Failed to create backup codes.");
+    }
+}
+
+// POST /auth/authenticator/skip: "Set up later" during login. Opens the
+// portal with the password only while the grace lasts (utils/authenticatorGrace.js).
+export async function skipAuthenticatorSetup(req, res) {
+    try {
+        if (!req.user.link) return fail(res, 400, "Not available.");
+        const left = await useSetupGrace(req.user.user_id);
+        if (!left) return res.status(403).json({ success: false, code: "SETUP_REQUIRED", message: "Authenticator setup required.", data: await setupGrace(req.user.user_id) });
+        await logActivity(req, "Authenticator setup skipped", req.user.username, "Security");
+        await notifyBySchoolMail(req.user.user_id, schoolMailNotices.authenticatorSetupPending(left));
+        await finishAuthenticatorLink(res, req.user);
+        res.json({ success: true, message: "Setup skipped.", data: left });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Skip authenticator setup error:", error);
+        fail(res, 500, messages.connection);
     }
 }

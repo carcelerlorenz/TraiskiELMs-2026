@@ -72,6 +72,10 @@ export const schoolMailNotices = {
         subject: "Authenticator app removed.",
         body: `${byAdmin ? "A school administrator removed" : "The authenticator app was removed from"} your account on ${when()}.${byAdmin ? "" : `\n\n${ifNotYou}`}`,
     }),
+    authenticatorSetupPending: ({ days_left: days, logins_left: logins }) => ({
+        subject: "Authenticator setup pending.",
+        body: `You logged in without an authenticator app on ${when()}. Setup is required in ${days} ${days === 1 ? "day" : "days"} or ${logins} ${logins === 1 ? "login" : "logins"}, whichever comes first.`,
+    }),
     authenticatorReset: () => ({
         subject: "Authenticator reset by administrator.",
         body: `A school administrator reset the authenticator app on your account on ${when()}. Link an authenticator app at your next login.`,

@@ -15,6 +15,7 @@ import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 import { getOtpChannel, smsAllowed } from "../utils/otpChannel.js";
 import { backupCodesLeft, looksLikeBackupCode, useBackupCode } from "../utils/backupCodes.js";
 import { matchingStep } from "../utils/totp.js";
+import { setupGrace } from "../utils/authenticatorGrace.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
 const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
@@ -452,7 +453,9 @@ async function finishSignIn(res, user, remember, { link = false } = {}) {
                 role: user.role,
                 isOwner: Boolean(profiles[0]?.is_owner),
                 mustChangePassword,
-                mustLinkAuthenticator: link
+                mustLinkAuthenticator: link,
+                // "Set up later" left (null when the app does not have to be linked now).
+                authenticatorGrace: link ? await setupGrace(user.user_id) : null
             }
         }
     });

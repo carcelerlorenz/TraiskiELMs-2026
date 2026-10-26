@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { Clock, ShieldCheck } from "lucide-react";
+import API from "../utils/api";
+import { messages } from "../utils/messages";
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
 import { BackupCodes, LinkSteps } from "./AuthenticatorSetup";
@@ -10,6 +12,59 @@ import { BackupCodes, LinkSteps } from "./AuthenticatorSetup";
 // onDone() opens the portal; onLogout() goes back to the login page.
 export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
   const [codes, setCodes] = useState(null);
+  const [showOthers, setShowOthers] = useState(false);
+  const [grace, setGrace] = useState(account?.authenticatorGrace ?? null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // "Set up later": the password only, while the grace lasts.
+  const setUpLater = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await API.post("/auth/authenticator/skip");
+      onDone();
+    } catch (problem) {
+      const data = problem.response?.data;
+      if (data?.data) setGrace(data.data);
+      setError(data?.message || messages.connection);
+      setBusy(false);
+    }
+  };
+  const left = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  // Other ways than linking the app now. Hidden when there are none.
+  const otherMethods = [
+    grace?.available && {
+      key: "later",
+      icon: Clock,
+      label: "Set up later",
+      detail: `Setup required in ${left(grace.days_left, "day")} or ${left(grace.logins_left, "login")}.`,
+      pick: setUpLater,
+    },
+  ].filter(Boolean);
+  const anotherMethod = otherMethods.length > 0 && (
+    <div className="mt-3">
+      <button type="button" onClick={() => setShowOthers((current) => !current)} aria-expanded={showOthers} className="text-sm font-semibold text-[#861f2d] hover:underline">
+        Use another method
+      </button>
+      {showOthers && (
+        <ul className="mt-2 space-y-2">
+          {otherMethods.map(({ key, icon: Icon, label, detail, pick }) => (
+            <li key={key}>
+              <button type="button" disabled={busy} onClick={pick} className="flex w-full items-center gap-3 rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-3 py-2.5 text-left hover:border-[#861f2d] hover:bg-[#fef2f2] disabled:opacity-60">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#fef2f2] text-[#861f2d]"><Icon className="h-5 w-5" /></span>
+                <span className="min-w-0">
+                  <b className="block text-sm text-[#292524]">{label}</b>
+                  <span className="block text-xs text-[#57534e]">{detail}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <p role="alert" className="mt-2 rounded-xl bg-[#fef2f2] px-3 py-2 text-sm font-semibold text-[#b91c1c]">{error}</p>}
+    </div>
+  );
 
   return (
     <main className="login-viewport min-h-screen bg-[#f7f2eb] text-[#292524]">
@@ -45,6 +100,7 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
               ) : (
                 <LinkSteps
                   tone="login"
+                  afterCode={anotherMethod}
                   submitLabel="Link app"
                   extraButtons={<button type="button" onClick={onLogout} className="rounded-xl border border-[#a8a29e] bg-[#ffffff] px-4 py-2.5 text-sm font-semibold text-[#292524] hover:bg-[#f5f5f4]">Log out</button>}
                   onLinked={setCodes}

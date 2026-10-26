@@ -173,7 +173,7 @@ function App() {
   // (OTP_CHANNEL=authenticator); the server allows nothing else until then.
   const [pendingLinkAccount, setPendingLinkAccount] = useState(() =>
     savedSignIn?.mustLinkAuthenticator && !savedSignIn.mustChangePassword
-      ? { account: savedSignIn.username, role: savedSignIn.role }
+      ? { account: savedSignIn.username, role: savedSignIn.role, authenticatorGrace: savedSignIn.authenticatorGrace ?? null }
       : null,
   );
   const [pendingPasswordAccount, setPendingPasswordAccount] = useState(
@@ -499,6 +499,7 @@ function App() {
       role: user.role ? user.role.toLowerCase() : "student",
       mustChangePassword: user.mustChangePassword || false,
       mustLinkAuthenticator: user.mustLinkAuthenticator || false,
+      authenticatorGrace: user.authenticatorGrace ?? null,
     };
   };
 
@@ -781,7 +782,11 @@ function App() {
           onContinue={() => {
             // After the new password, an account without an authenticator app links one.
             if (pendingPasswordAccount.mustLinkAuthenticator) {
-              setPendingLinkAccount({ account: pendingPasswordAccount.account ?? pendingPasswordAccount.username, role: pendingPasswordAccount.role });
+              setPendingLinkAccount({
+                account: pendingPasswordAccount.account ?? pendingPasswordAccount.username,
+                role: pendingPasswordAccount.role,
+                authenticatorGrace: pendingPasswordAccount.authenticatorGrace ?? null,
+              });
               setPendingPasswordAccount(null);
               return;
             }

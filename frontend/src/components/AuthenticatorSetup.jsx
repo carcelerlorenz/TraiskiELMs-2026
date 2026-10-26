@@ -46,7 +46,8 @@ const onTouchDevice = () => typeof window !== "undefined" && window.matchMedia?.
 
 // Steps 1-3: the QR code (or the setup key behind "Can't scan?"), then the
 // first code. onLinked(backupCodes) after the server accepts the code.
-export function LinkSteps({ onLinked, submitLabel = "Link app", extraButtons = null, tone = "portal" }) {
+// afterCode: shown under the code field (the login's "Use another method").
+export function LinkSteps({ onLinked, submitLabel = "Link app", extraButtons = null, tone = "portal", afterCode = null }) {
   const look = tones[tone];
   const [setup, setSetup] = useState(null);
   const [qr, setQr] = useState("");
@@ -148,6 +149,7 @@ export function LinkSteps({ onLinked, submitLabel = "Link app", extraButtons = n
               className={`${look.field} text-center font-mono text-xl tracking-[0.3em]`}
             />
           </label>
+          {afterCode}
         </li>
       </ol>
       {error && <p role="alert" className="rounded-xl bg-[#fef2f2] px-3 py-2.5 text-sm font-semibold text-[#b91c1c]">{error}</p>}
