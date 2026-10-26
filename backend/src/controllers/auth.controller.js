@@ -541,7 +541,7 @@ async function finishSignIn(res, user, remember, { link = false, alternatives = 
 // The same message for a wrong password and an unknown account, so it does
 // not reveal which emails and usernames have accounts. Both lock after
 // loginMaxTries tries (middleware/rateLimit.js).
-const wrongLoginMessage = "Incorrect email/username or password.";
+const wrongLoginMessage = "Incorrect username or password.";
 function wrongPasswordMessage(triesLeft, lockMinutes = loginLockMinutes) {
     if (triesLeft !== null && triesLeft !== undefined && triesLeft <= 0) {
         return `Too many attempts. Try again in ${lockMinutes} minutes.`;

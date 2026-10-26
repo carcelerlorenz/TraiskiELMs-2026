@@ -70,7 +70,7 @@ export default function OwnerLoginModal({ onClose, onAuthenticate, onCodeVerifie
         return;
       }
       if (!(result?.ok || result?.account)) {
-        setError(result?.message || "Incorrect email/username or password.");
+        setError(result?.message || "Incorrect username or password.");
         setPassword("");
         return;
       }
