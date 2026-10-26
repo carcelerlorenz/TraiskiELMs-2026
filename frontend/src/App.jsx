@@ -173,7 +173,7 @@ function App() {
   // (OTP_CHANNEL=authenticator); the server allows nothing else until then.
   const [pendingLinkAccount, setPendingLinkAccount] = useState(() =>
     savedSignIn?.mustLinkAuthenticator && !savedSignIn.mustChangePassword
-      ? { account: savedSignIn.username, role: savedSignIn.role, authenticatorGrace: savedSignIn.authenticatorGrace ?? null }
+      ? { account: savedSignIn.username, role: savedSignIn.role, authenticatorGrace: savedSignIn.authenticatorGrace ?? null, authenticatorAlternatives: savedSignIn.authenticatorAlternatives ?? null }
       : null,
   );
   const [pendingPasswordAccount, setPendingPasswordAccount] = useState(
@@ -500,6 +500,7 @@ function App() {
       mustChangePassword: user.mustChangePassword || false,
       mustLinkAuthenticator: user.mustLinkAuthenticator || false,
       authenticatorGrace: user.authenticatorGrace ?? null,
+      authenticatorAlternatives: user.authenticatorAlternatives ?? null,
     };
   };
 
@@ -786,6 +787,7 @@ function App() {
                 account: pendingPasswordAccount.account ?? pendingPasswordAccount.username,
                 role: pendingPasswordAccount.role,
                 authenticatorGrace: pendingPasswordAccount.authenticatorGrace ?? null,
+                authenticatorAlternatives: pendingPasswordAccount.authenticatorAlternatives ?? null,
               });
               setPendingPasswordAccount(null);
               return;

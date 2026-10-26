@@ -8,9 +8,11 @@ import { schoolMailEmail } from "./emailTemplates.js";
 // .env picks where it goes:
 //   internal (default)  the School Mail page in TraiSki (table school_mail);
 //                       the school's domain has no mail server
-//   gmail | brevo       a real email through that service (utils/email.js),
+//   gmail | brevo | smtp  a real email through that service (utils/email.js),
 //                       for when the school email can receive mail
-const drivers = { internal: "internal", gmail: "Gmail", brevo: "Brevo" };
+const drivers = { internal: "internal", gmail: "Gmail", brevo: "Brevo", smtp: "SMTP" };
+// The email service (utils/email.js) a real-mail driver uses.
+export const mailProvider = (driver) => drivers[driver];
 const requested = (process.env.MAIL_DRIVER || "internal").trim().toLowerCase();
 export const mailDriver = drivers[requested] ? requested : "internal";
 if (!drivers[requested]) console.warn(`MAIL_DRIVER=${requested} is not known; using internal.`);
@@ -85,6 +87,10 @@ export const schoolMailNotices = {
         body: `A backup code was used for your account on ${when()}. ${left} ${left === 1 ? "code" : "codes"} remaining.
 
 ${ifNotYou}`,
+    }),
+    verificationMethodChanged: (method) => ({
+        subject: "Verification method changed.",
+        body: `Your login code method was changed to ${method} on ${when()}.\n\n${ifNotYou}`,
     }),
     mobileChanged: (hint) => ({
         subject: "Mobile number changed.",

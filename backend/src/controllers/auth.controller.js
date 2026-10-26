@@ -12,8 +12,10 @@ import { clearSessionCookie, deviceCookieName, oneSessionOnly, readCookie, setDe
 import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 import { messages } from "../utils/messages.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
-import { getOtpChannel, smsAllowed } from "../utils/otpChannel.js";
-import { backupCodesLeft, looksLikeBackupCode, useBackupCode } from "../utils/backupCodes.js";
+import { getOtpChannel } from "../utils/otpChannel.js";
+import { maskPhone, otpMethodsFor, sendCodeByEmail, smsAvailable, smsCodeText } from "../utils/otpMethods.js";
+import { EmailError } from "../utils/email.js";
+import { looksLikeBackupCode, useBackupCode } from "../utils/backupCodes.js";
 import { matchingStep } from "../utils/totp.js";
 import { setupGrace } from "../utils/authenticatorGrace.js";
 import { passwordOnly } from "../utils/adminLogin.js";
@@ -105,28 +107,31 @@ async function trustThisDevice(res, userId) {
 export async function forgetTrustedDevices(userId) {
     await pool.query("DELETE FROM trusted_devices WHERE user_id = ?", [userId]);
 }
-// Demo mode (no SMS service) shows the code on the login page, but never on
-// a real server.
+// Login codes by text or email: 6 digits, valid for 5 minutes, used once,
+// stored hashed. A new one after 60 seconds; 5 wrong codes end the login.
 const codeLifetimeMinutes = 5;
 const challengeLifetimeMinutes = 15;
 const maxCodeAttempts = 5;
 const maxSendsPerChallenge = 4;
 const maxSendsPerUserPer15Minutes = 8;
 const resendWaitSeconds = 60;
+const tooManyAttempts = "Too many attempts. Try again in 15 minutes.";
 
 const hashCode = (challengeId, code) => crypto.createHash("sha256").update(`${challengeId}:${code}`).digest("hex");
 
-// Sends a fresh 6-digit code for this login by text. Throws a SendLimit
-// error when too many codes went out recently (each SMS costs money).
+// Sends a fresh 6-digit code for this login by text (to `phone`) or email
+// (to `email`). Throws a SendLimit error when too many codes went out
+// recently (each SMS costs money). OTP_CHANNEL=demo texts nothing: the code
+// is printed here and shown on the page.
 class SendLimit extends Error {}
-async function sendSignInCode(challenge, phone) {
+async function sendSignInCode(challenge, { phone = null, email = null }) {
     const [[recent]] = await pool.query(
         `SELECT COALESCE(SUM(sends), 0) AS sends FROM sign_in_challenges
          WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE`,
         [challenge.user_id]
     );
     if (Number(recent.sends) >= maxSendsPerUserPer15Minutes || challenge.sends >= maxSendsPerChallenge) {
-        throw new SendLimit("Too many attempts. Try again in 15 minutes.");
+        throw new SendLimit(tooManyAttempts);
     }
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
     await pool.query(
@@ -136,98 +141,109 @@ async function sendSignInCode(challenge, phone) {
          WHERE challenge_id = ?`,
         [phone, hashCode(challenge.challenge_id, code), challenge.challenge_id]
     );
-    if (await getOtpChannel() === "demo") {
+    if (email) {
+        await sendCodeByEmail(email, code, codeLifetimeMinutes);
+    } else if (await getOtpChannel() === "demo") {
         console.log(`[demo] Login code for ${phoneHint(phone)}: ${code}`);
     } else {
-        await sendSms(phone, `${code} is your TraiSki login code. It expires in ${codeLifetimeMinutes} minutes. Do not share it with anyone.`);
+        await sendSms(phone, smsCodeText(code, codeLifetimeMinutes));
     }
     return code;
 }
 
-// A code that could not go out: too many sends, or the SMS service failed.
+// A code that could not go out: too many sends, or the SMS/email service failed.
 function sendProblem(res, error) {
     if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
-    if (error instanceof SmsError) {
+    if (error instanceof SmsError || error instanceof EmailError) {
         console.error(error.message);
-        return res.status(502).json({ success: false, message: "Unable to send text message." });
+        return res.status(502).json({ success: false, message: error instanceof EmailError ? "Unable to send email." : "Unable to send text message." });
     }
     return null;
 }
 
-// The ways this account can get a code, for "Other ways to get your code":
-// its saved mobile number (hint only) and a linked authenticator app.
-async function codeWays(userId) {
-    const [[profile]] = await pool.query("SELECT contact_number, totp_secret FROM user_profiles WHERE user_id = ?", [userId]);
-    const phone = normalizePhone(profile?.contact_number);
-    return { text: phone ? phoneHint(phone) : null, app: Boolean(profile?.totp_secret) };
+// 5 wrong codes in one login keep the account from new codes for 15 minutes.
+async function codesBlocked(userId) {
+    const [[row]] = await pool.query(
+        `SELECT COUNT(*) AS blocked FROM sign_in_challenges
+         WHERE user_id = ? AND attempts >= ? AND created_at > NOW() - INTERVAL 15 MINUTE`,
+        [userId, maxCodeAttempts]
+    );
+    return Number(row.blocked) > 0;
+}
+const blockedAnswer = (res) => res.status(429).json({ success: false, message: tooManyAttempts });
+
+async function newChallenge(userId, remember) {
+    await pool.query("DELETE FROM sign_in_challenges WHERE created_at < NOW() - INTERVAL 1 DAY");
+    const challenge = { challenge_id: crypto.randomUUID(), user_id: userId, sends: 0 };
+    await pool.query(
+        "INSERT INTO sign_in_challenges (challenge_id, user_id, remember) VALUES (?, ?, ?)",
+        [challenge.challenge_id, userId, remember ? 1 : 0]
+    );
+    return challenge;
 }
 
-// What the login page needs for the code step. In demo mode (no SMS
-// service configured) the code itself is included so it can be shown.
-// `req` decides whether a demo code may be shown (utils/sms.js demoCodeAllowed).
-async function codeStepResponse(req, challenge, phone, code, ways = null) {
+// What the code step needs: the method in use (app, backup, sms or email),
+// the methods this account may switch to ("Use another method"), where a code
+// went, and, in demo mode, the code itself (never on a real server).
+async function codeStepResponse(req, challenge, { method, methods, sentTo = null, code = null, needsPhone = false }) {
     const demoChannel = await getOtpChannel() === "demo";
-    const showCode = demoChannel ? process.env.NODE_ENV !== "production" : demoCodeAllowed(req);
+    const showCode = method === "sms" && (demoChannel ? process.env.NODE_ENV !== "production" : demoCodeAllowed(req));
     return {
-        ways,
         two_step: true,
         challenge: challenge.challenge_id,
-        method: "sms",
-        needs_phone: !phone,
-        phone_hint: phone ? phoneHint(phone) : null,
-        resend_after: phone ? resendWaitSeconds : 0,
+        method,
+        methods,
+        needs_phone: needsPhone,
+        sent_to: sentTo,
+        // Older pages read phone_hint.
+        phone_hint: method === "sms" ? sentTo : null,
+        expires_minutes: codeLifetimeMinutes,
+        resend_after: method === "sms" || method === "email" ? resendWaitSeconds : 0,
         trust_days: trustDays,
-        demo: smsDemoMode || demoChannel,
+        demo: method === "sms" && (smsDemoMode || demoChannel),
         ...(showCode && code ? { demo_code: code } : {})
     };
 }
 
-// The code step with an authenticator app: nothing is sent; the person types
-// the app's code (or a backup code).
-async function startAppChallenge(res, user, remember) {
-    await pool.query("DELETE FROM sign_in_challenges WHERE created_at < NOW() - INTERVAL 1 DAY");
-    const challengeId = crypto.randomUUID();
-    await pool.query(
-        "INSERT INTO sign_in_challenges (challenge_id, user_id, remember) VALUES (?, ?, ?)",
-        [challengeId, user.user_id, remember ? 1 : 0]
-    );
-    return res.status(200).json({
+// Sends a code by text or email for this login and answers with the code step.
+async function sendCodeAnswer(req, res, challenge, method, available) {
+    const code = await sendSignInCode(challenge, method === "email" ? { email: available.email } : { phone: available.phone });
+    return res.json({
         success: true,
-        message: "Enter the code from your authenticator app.",
-        data: {
-            two_step: true,
-            challenge: challengeId,
-            method: "app",
-            backup_codes_left: await backupCodesLeft(user.user_id),
-            ways: { text: null, app: true },
-            trust_days: trustDays
-        }
+        message: "Code sent.",
+        data: await codeStepResponse(req, challenge, { method, methods: available.hints, sentTo: available.hints[method], code })
     });
 }
 
-async function startSignInChallenge(res, user, remember) {
-    await pool.query("DELETE FROM sign_in_challenges WHERE created_at < NOW() - INTERVAL 1 DAY");
-    const challenge = { challenge_id: crypto.randomUUID(), user_id: user.user_id, sends: 0 };
-    await pool.query(
-        "INSERT INTO sign_in_challenges (challenge_id, user_id, remember) VALUES (?, ?, ?)",
-        [challenge.challenge_id, user.user_id, remember ? 1 : 0]
-    );
-    const [[profile]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [user.user_id]);
-    const phone = normalizePhone(profile?.contact_number);
-
-    let code = null;
-    if (phone) {
+// The code step after the password. The first method: the one picked in My
+// Profile when it can be used now; else the authenticator app when
+// OTP_CHANNEL=authenticator, else a text; else whatever the account has.
+// A text or email goes out at once.
+async function startCodeStep(res, user, remember, channel) {
+    if (await codesBlocked(user.user_id)) return blockedAnswer(res);
+    const challenge = await newChallenge(user.user_id, remember);
+    const available = await otpMethodsFor(user.user_id, channel);
+    const { hints } = available;
+    const first = available.preferred && hints[available.preferred] ? available.preferred
+        : channel === "authenticator" && hints.app ? "app"
+        : hints.sms ? "sms"
+        : hints.app ? "app"
+        : hints.email ? "email"
+        : null;
+    if (first === "sms" || first === "email") {
         try {
-            code = await sendSignInCode(challenge, phone);
+            return await sendCodeAnswer(res.req, res, challenge, first, available);
         } catch (error) {
             if (sendProblem(res, error)) return;
             throw error;
         }
     }
+    // No saved number but texts are possible: the person enters one.
+    const needsPhone = !first && smsAvailable(channel);
     return res.status(200).json({
         success: true,
-        message: phone ? "Code sent." : "No mobile number saved.",
-        data: await codeStepResponse(res.req, challenge, phone, code, await codeWays(user.user_id))
+        message: first === "app" ? "Enter the code from your authenticator app." : "No mobile number saved.",
+        data: await codeStepResponse(res.req, challenge, { method: first ?? "sms", methods: hints, needsPhone })
     });
 }
 
@@ -247,6 +263,7 @@ async function findChallenge(challengeId) {
 
 const challengeExpired = (res) =>
     res.status(410).json({ success: false, code: "CHALLENGE_EXPIRED", message: messages.sessionExpired });
+const notAvailable = (res) => res.status(400).json({ success: false, message: "Not available." });
 
 // A user without a mobile number enters one during login; the code sent to
 // it proves the number is theirs before it is saved. body: { challenge, phone }
@@ -254,7 +271,8 @@ export async function setSignInPhone(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
-        if (!smsAllowed(await getOtpChannel())) return res.status(400).json({ success: false, message: "Not available." });
+        const channel = await getOtpChannel();
+        if (!smsAvailable(channel)) return notAvailable(res);
         if (challenge.phone && !challenge.new_phone) {
             return res.status(400).json({ success: false, message: "Code already sent." });
         }
@@ -266,8 +284,13 @@ export async function setSignInPhone(req, res) {
             return res.status(429).json({ success: false, message: `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.` });
         }
         await pool.query("UPDATE sign_in_challenges SET new_phone = 1 WHERE challenge_id = ?", [challenge.challenge_id]);
-        const code = await sendSignInCode(challenge, phone);
-        res.json({ success: true, message: "Code sent.", data: await codeStepResponse(req, challenge, phone, code, await codeWays(challenge.user_id)) });
+        const available = await otpMethodsFor(challenge.user_id, channel);
+        const code = await sendSignInCode(challenge, { phone });
+        res.json({
+            success: true,
+            message: "Code sent.",
+            data: await codeStepResponse(req, challenge, { method: "sms", methods: { ...available.hints, sms: maskPhone(phone) }, sentTo: maskPhone(phone), code })
+        });
     } catch (error) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -279,23 +302,16 @@ export async function setSignInPhone(req, res) {
 const waitBeforeResend = (res, challenge) =>
     res.status(429).json({ success: false, message: `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.` });
 
-// "Other ways to get your code" > Text: sends the code to the saved number.
-// body: { challenge }
+// "Use another method": a code by text or email. body: { challenge, method: "sms" | "email" }
 export async function sendSignInCodeBy(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
-        if (!smsAllowed(await getOtpChannel())) return res.status(400).json({ success: false, message: "Not available." });
-        // No wait here, so it works at once; sendSignInCode still limits how
-        // many codes go out.
-        const ways = await codeWays(challenge.user_id);
-        const [[profile]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [challenge.user_id]);
-        const phone = normalizePhone(profile?.contact_number);
-        if (!phone) {
-            return res.json({ success: true, message: "No mobile number saved.", data: await codeStepResponse(req, challenge, null, null, ways) });
-        }
-        const code = await sendSignInCode(challenge, phone);
-        res.json({ success: true, message: "Code sent.", data: await codeStepResponse(req, challenge, phone, code, ways) });
+        const method = req.body.method === "email" ? "email" : "sms";
+        const available = await otpMethodsFor(challenge.user_id, await getOtpChannel());
+        if (!available.hints[method]) return notAvailable(res);
+        // No wait when switching; sendSignInCode still limits how many codes go out.
+        return await sendCodeAnswer(req, res, challenge, method, available);
     } catch (error) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -304,16 +320,20 @@ export async function sendSignInCodeBy(req, res) {
     }
 }
 
-// Sends the code again (after a short wait). body: { challenge }
+// "Resend code" (after 60 seconds), the same way. body: { challenge, method }
 export async function resendSignInCode(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
-        if (!smsAllowed(await getOtpChannel())) return res.status(400).json({ success: false, message: "Not available." });
         if (Number(challenge.seconds_since_send) < resendWaitSeconds) return waitBeforeResend(res, challenge);
-        if (!challenge.phone) return res.status(400).json({ success: false, message: "No mobile number saved." });
-        const code = await sendSignInCode(challenge, challenge.phone);
-        res.json({ success: true, message: "Code sent.", data: await codeStepResponse(req, challenge, challenge.phone, code, await codeWays(challenge.user_id)) });
+        const method = req.body.method === "email" ? "email" : "sms";
+        const available = await otpMethodsFor(challenge.user_id, await getOtpChannel());
+        if (method === "sms" && challenge.new_phone && challenge.phone) {
+            available.phone = challenge.phone;
+            available.hints = { ...available.hints, sms: maskPhone(challenge.phone) };
+        }
+        if (!available.hints[method]) return notAvailable(res);
+        return await sendCodeAnswer(req, res, challenge, method, available);
     } catch (error) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -322,29 +342,29 @@ export async function resendSignInCode(req, res) {
     }
 }
 
-// Second step: the right code finishes logging in. body: { challenge, code }
+// Checks a text/email code for this challenge. Returns null when right, or
+// the answer to send ({ status, body }) when not.
+async function wrongCode(challenge, given) {
+    if (!challenge.code_hash) return { status: 410, body: { success: false, code: "CHALLENGE_EXPIRED", message: messages.sessionExpired } };
+    if (challenge.attempts >= maxCodeAttempts) return { status: 429, body: { success: false, message: tooManyAttempts } };
+    if (challenge.code_expired) return { status: 400, body: { success: false, code: "CODE_EXPIRED", message: "Code expired." } };
+    const code = String(given ?? "").replace(/\s/g, "");
+    const ok = /^\d{6}$/.test(code) && crypto.timingSafeEqual(Buffer.from(hashCode(challenge.challenge_id, code)), Buffer.from(challenge.code_hash));
+    if (ok) return null;
+    await pool.query("UPDATE sign_in_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);
+    const left = maxCodeAttempts - challenge.attempts - 1;
+    return { status: left > 0 ? 401 : 429, body: { success: false, message: left > 0 ? `Incorrect code. ${left} ${left === 1 ? "attempt" : "attempts"} remaining.` : tooManyAttempts } };
+}
+
+// Second step: the right code finishes logging in.
+// body: { challenge, code, method?: "app" (authenticator or backup code), remember_device }
 export async function verifySignInCode(req, res) {
     try {
         if (req.body.method === "app") return await verifyAppSignIn(req, res);
         const challenge = await findChallenge(req.body.challenge);
-        if (!challenge || !challenge.code_hash) return challengeExpired(res);
-        if (challenge.attempts >= maxCodeAttempts) {
-            return res.status(429).json({ success: false, message: "Too many attempts. Request a new code." });
-        }
-        if (challenge.code_expired) {
-            return res.status(400).json({ success: false, code: "CODE_EXPIRED", message: "Code expired." });
-        }
-        const code = String(req.body.code ?? "").replace(/\s/g, "");
-        const given = Buffer.from(hashCode(challenge.challenge_id, code));
-        const expected = Buffer.from(challenge.code_hash);
-        if (!/^\d{6}$/.test(code) || !crypto.timingSafeEqual(given, expected)) {
-            await pool.query("UPDATE sign_in_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);
-            const left = maxCodeAttempts - challenge.attempts - 1;
-            return res.status(401).json({
-                success: false,
-                message: left > 0 ? `Incorrect code. ${left} ${left === 1 ? "attempt" : "attempts"} remaining.` : "Too many attempts. Request a new code."
-            });
-        }
+        if (!challenge) return challengeExpired(res);
+        const problem = await wrongCode(challenge, req.body.code);
+        if (problem) return res.status(problem.status).json(problem.body);
 
         // The code is used up; a number entered during this login is now
         // known to be the user's and is saved to their profile.
@@ -377,10 +397,10 @@ async function verifyAppSignIn(req, res) {
     const challenge = await findChallenge(req.body.challenge);
     if (!challenge) return challengeExpired(res);
     if (challenge.attempts >= maxCodeAttempts) {
-        return res.status(429).json({ success: false, message: "Too many attempts. Log in again." });
+        return res.status(429).json({ success: false, message: tooManyAttempts });
     }
     const [[profile]] = await pool.query("SELECT totp_secret, totp_last_step FROM user_profiles WHERE user_id = ?", [challenge.user_id]);
-    if (!profile?.totp_secret) return res.status(400).json({ success: false, message: "Not available." });
+    if (!profile?.totp_secret) return notAvailable(res);
     const code = String(req.body.code ?? "").trim();
     let accepted = false;
     if (looksLikeBackupCode(code)) {
@@ -401,9 +421,9 @@ async function verifyAppSignIn(req, res) {
     if (!accepted) {
         await pool.query("UPDATE sign_in_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);
         const left = maxCodeAttempts - challenge.attempts - 1;
-        return res.status(401).json({
+        return res.status(left > 0 ? 401 : 429).json({
             success: false,
-            message: left > 0 ? `Incorrect code. ${left} ${left === 1 ? "attempt" : "attempts"} remaining.` : "Too many attempts. Log in again."
+            message: left > 0 ? `Incorrect code. ${left} ${left === 1 ? "attempt" : "attempts"} remaining.` : tooManyAttempts
         });
     }
     await pool.query("DELETE FROM sign_in_challenges WHERE challenge_id = ?", [challenge.challenge_id]);
@@ -412,9 +432,53 @@ async function verifyAppSignIn(req, res) {
     return await finishSignIn(res, user, Boolean(challenge.remember));
 }
 
+// "Use another method" on the "Link an authenticator app" screen (a
+// setup-only session): a code by text or email instead of the app.
+// POST /auth/authenticator/alt/send  body: { method: "sms" | "email", challenge? }
+export async function sendLinkAlternativeCode(req, res) {
+    try {
+        if (!req.user.link) return notAvailable(res);
+        const method = req.body.method === "email" ? "email" : "sms";
+        const available = await otpMethodsFor(req.user.user_id, await getOtpChannel());
+        if (!available.hints[method]) return notAvailable(res);
+        let challenge = await findChallenge(req.body.challenge);
+        if (challenge && challenge.user_id !== req.user.user_id) challenge = null;
+        if (challenge && challenge.last_sent_at && Number(challenge.seconds_since_send) < resendWaitSeconds) return waitBeforeResend(res, challenge);
+        if (!challenge && await codesBlocked(req.user.user_id)) return blockedAnswer(res);
+        challenge ??= await newChallenge(req.user.user_id, Boolean(req.user.rm));
+        return await sendCodeAnswer(req, res, challenge, method, available);
+    } catch (error) {
+        if (sendProblem(res, error)) return;
+        if (dbErrorResponse(res, error)) return;
+        console.error("Link alternative code error:", error);
+        res.status(500).json({ success: false, message: "Unable to send code." });
+    }
+}
+
+// POST /auth/authenticator/alt/verify  body: { challenge, code }
+// The right code opens the portal without linking an app.
+export async function verifyLinkAlternativeCode(req, res) {
+    try {
+        if (!req.user.link) return notAvailable(res);
+        const challenge = await findChallenge(req.body.challenge);
+        if (!challenge || challenge.user_id !== req.user.user_id) return challengeExpired(res);
+        const problem = await wrongCode(challenge, req.body.code);
+        if (problem) return res.status(problem.status).json(problem.body);
+        await pool.query("DELETE FROM sign_in_challenges WHERE challenge_id = ?", [challenge.challenge_id]);
+        await logActivity(req, challenge.phone ? "Logged in with a text code" : "Logged in with an email code", req.user.username, "Security");
+        await finishAuthenticatorLink(res, req.user);
+        res.json({ success: true, message: "Code accepted." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Link alternative verify error:", error);
+        res.status(500).json({ success: false, message: messages.connection });
+    }
+}
+
 // Signs the user in on this device and answers with their account.
-// link: the account must link an authenticator app before anything else.
-async function finishSignIn(res, user, remember, { link = false } = {}) {
+// link: the account must link an authenticator app before anything else
+// (alternatives: the text/email hints offered instead).
+async function finishSignIn(res, user, remember, { link = false, alternatives = null } = {}) {
     const [profiles] = await pool.query(
         "SELECT must_change_password, is_owner, last_login_device FROM user_profiles WHERE user_id = ?",
         [user.user_id]
@@ -467,7 +531,8 @@ async function finishSignIn(res, user, remember, { link = false } = {}) {
                 mustChangePassword,
                 mustLinkAuthenticator: link,
                 // "Set up later" left (null when the app does not have to be linked now).
-                authenticatorGrace: link ? await setupGrace(user.user_id) : null
+                authenticatorGrace: link ? await setupGrace(user.user_id) : null,
+                authenticatorAlternatives: link ? alternatives ?? { sms: null, email: null } : null
             }
         }
     });
@@ -579,14 +644,16 @@ export async function login(req, res) {
         if (channel === "off" || passwordOnly(user.role, superAdmin)) {
             return await finishSignIn(res, user, remember);
         }
-        const [[security]] = await pool.query("SELECT totp_secret FROM user_profiles WHERE user_id = ?", [user.user_id]);
-        if (channel === "authenticator" && !security?.totp_secret) {
-            // No app yet (new accounts and older ones): link one now, before the portal.
-            return await finishSignIn(res, user, remember, { link: true });
+        const available = await otpMethodsFor(user.user_id, channel);
+        const { hints } = available;
+        if ((channel === "authenticator" && !hints.app) || (!hints.app && !hints.sms && !hints.email && !smsAvailable(channel))) {
+            // No app yet (new accounts and older ones): link one now, before
+            // the portal, or "Use another method" (a text or email code, or
+            // "Set up later").
+            return await finishSignIn(res, user, remember, { link: true, alternatives: { sms: hints.sms, email: hints.email } });
         }
         if (await isTrustedDevice(req, user.user_id)) return await finishSignIn(res, user, remember);
-        if (channel === "authenticator") return await startAppChallenge(res, user, remember);
-        return await startSignInChallenge(res, user, remember);
+        return await startCodeStep(res, user, remember, channel);
 
     } catch (error) {
         if (dbErrorResponse(res, error)) return;

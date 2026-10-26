@@ -8,10 +8,12 @@ import {
     sendSignInCodeBy,
     setSignInPhone,
     updateMe,
-    verifySignInCode
+    verifySignInCode,
+    sendLinkAlternativeCode,
+    verifyLinkAlternativeCode,
 } from "../controllers/auth.controller.js";
 import { resendRecoveryCode, setRecoveredPassword, startRecovery, textRecoveryCode, verifyRecoveryCode } from "../controllers/recovery.controller.js";
-import { confirmAuthenticator, getAuthenticator, removeAuthenticator, renewBackupCodes, skipAuthenticatorSetup, startAuthenticatorSetup } from "../controllers/authenticator.controller.js";
+import { confirmAuthenticator, getAuthenticator, getLoginMethod, removeAuthenticator, renewBackupCodes, setLoginMethod, skipAuthenticatorSetup, startAuthenticatorSetup } from "../controllers/authenticator.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
 
 const router = express.Router();
@@ -34,6 +36,10 @@ router.post("/authenticator/confirm", authenticateToken, confirmAuthenticator);
 router.post("/authenticator/remove", authenticateToken, removeAuthenticator);
 router.post("/authenticator/backup-codes", authenticateToken, renewBackupCodes);
 router.post("/authenticator/skip", authenticateToken, skipAuthenticatorSetup);
+router.get("/login-method", authenticateToken, getLoginMethod);
+router.post("/login-method", authenticateToken, setLoginMethod);
+router.post("/authenticator/alt/send", authenticateToken, sendLinkAlternativeCode);
+router.post("/authenticator/alt/verify", authenticateToken, verifyLinkAlternativeCode);
 router.post("/logout", authenticateToken, logout);
 router.get("/me", authenticateToken, getMe);
 router.put("/me", authenticateToken, updateMe);

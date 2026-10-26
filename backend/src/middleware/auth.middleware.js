@@ -107,6 +107,8 @@ const linkSetupRoutes = new Set([
   "POST /api/auth/authenticator/setup",
   "POST /api/auth/authenticator/confirm",
   "POST /api/auth/authenticator/skip",
+  "POST /api/auth/authenticator/alt/send",
+  "POST /api/auth/authenticator/alt/verify",
   "POST /api/auth/change-password",
   "POST /api/auth/logout",
 ]);

@@ -1,8 +1,9 @@
 import "dotenv/config";
 import nodemailer from "nodemailer";
 
-// Real email through Gmail or Brevo, whichever keys are set in .env. Not
-// used by default: it is the MAIL_DRIVER=gmail / brevo option of
+// Real email through Gmail, Brevo or any SMTP server (SMTP_HOST, SMTP_PORT,
+// SMTP_USER, SMTP_PASS), whichever is set in .env. Not used by default: it is
+// the MAIL_DRIVER=gmail / brevo / smtp option of
 // sendSchoolMail() (utils/schoolMail.js), for when school emails can receive
 // mail. EMAIL_PRIMARY=brevo puts Brevo first when both are set.
 const allProviders = [
@@ -21,11 +22,19 @@ const allProviders = [
             auth: { user: process.env.BREVO_SMTP_LOGIN, pass: process.env.BREVO_SMTP_KEY },
         }),
     },
+    process.env.SMTP_HOST && {
+        name: "SMTP",
+        transport: nodemailer.createTransport({
+            host: process.env.SMTP_HOST,
+            port: Number(process.env.SMTP_PORT) || 587,
+            ...(process.env.SMTP_USER ? { auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? "" } } : {}),
+        }),
+    },
 ].filter(Boolean);
 const emailProviders = (process.env.EMAIL_PRIMARY ?? "").toLowerCase() === "brevo" ? allProviders.reverse() : allProviders;
 export const emailProviderNames = emailProviders.map((provider) => provider.name);
 export const emailEnabled = emailProviders.length > 0;
-const from = process.env.EMAIL_FROM || process.env.GMAIL_USER;
+const from = process.env.EMAIL_FROM || process.env.GMAIL_USER || process.env.SMTP_USER;
 
 export class EmailError extends Error {}
 

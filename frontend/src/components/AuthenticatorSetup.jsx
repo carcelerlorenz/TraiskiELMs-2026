@@ -202,14 +202,69 @@ export default function AuthenticatorSetup({ optional = false, onClose = null })
   const [newCodes, setNewCodes] = useState(null);
   const [asking, setAsking] = useState(null); // "remove" | "codes"
   const [notice, setNotice] = useState("");
+  // The login code method used first (students and teachers): { choices, preferred }.
+  const [loginMethod, setLoginMethod] = useState(null);
+  const [methodError, setMethodError] = useState("");
+  const [savingMethod, setSavingMethod] = useState(false);
 
-  const load = () =>
+  const load = () => {
     API.get("/auth/authenticator")
       .then((response) => setStatus(response.data.data))
       .catch(() => setStatus({ enabled: false, unavailable: true }));
+    if (!optional) {
+      API.get("/auth/login-method")
+        .then((response) => setLoginMethod(response.data.data))
+        .catch(() => setLoginMethod(null));
+    }
+  };
+
+  const chooseMethod = async (method) => {
+    setSavingMethod(true);
+    setMethodError("");
+    setNotice("");
+    try {
+      const response = await API.post("/auth/login-method", { method });
+      setLoginMethod(response.data.data);
+      setNotice(response.data.message);
+    } catch (error) {
+      setMethodError(error.response?.data?.message || "Unable to save.");
+    } finally {
+      setSavingMethod(false);
+    }
+  };
+  // Only with a real choice: one method needs no setting.
+  const methodPicker = loginMethod && loginMethod.choices.length > 1 && (
+    <fieldset className="mt-5 border-t border-stone-100 pt-4">
+      <legend className="pt-4 text-sm font-semibold text-stone-900">Preferred login code</legend>
+      <p className="mt-1 text-xs text-stone-500">Used first at login. &quot;Use another method&quot; still lists the others.</p>
+      <div className="mt-3 space-y-2">
+        {loginMethod.choices.map(({ method, label, detail }) => (
+          // Plain classes (not has-[:checked]) so the dark theme recolors the chosen one.
+          <label key={method} className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-sm ${loginMethod.current === method ? "border-school-red bg-red-50" : "border-stone-200"}`}>
+            <input
+              type="radio"
+              name="preferred-login-method"
+              value={method}
+              checked={loginMethod.current === method}
+              disabled={savingMethod}
+              onChange={() => chooseMethod(method)}
+              className="h-4 w-4 accent-school-red"
+            />
+            <span className="min-w-0">
+              <b className="block font-semibold text-stone-800">{label}</b>
+              {detail && <span className="block break-words text-xs text-stone-500">{detail}</span>}
+            </span>
+          </label>
+        ))}
+      </div>
+      {methodError && <p role="alert" className="mt-2 text-sm font-semibold text-red-700">{methodError}</p>}
+    </fieldset>
+  );
 
   useEffect(() => {
     load();
+    // Loads once; load() runs again after each change on this card.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -238,6 +293,7 @@ export default function AuthenticatorSetup({ optional = false, onClose = null })
           {onClose && <button type="button" onClick={onClose} className={adminSecondaryButton}>Close</button>}
         </div>
       )}
+      {methodPicker}
       {linking && (
         <AdminModal eyebrow="Login security" title={status?.enabled ? "Link a new authenticator app" : "Set up an authenticator app"} onClose={() => setLinking(false)}>
           <LinkSteps

@@ -8,6 +8,8 @@ import { backupCodesLeft, newBackupCodes, removeBackupCodes } from "../utils/bac
 import { finishAuthenticatorLink } from "./auth.controller.js";
 import { messages } from "../utils/messages.js";
 import { setupGrace, useSetupGrace } from "../utils/authenticatorGrace.js";
+import { getOtpChannel } from "../utils/otpChannel.js";
+import { otpMethodsFor } from "../utils/otpMethods.js";
 
 // Linking an authenticator app (Google Authenticator, Microsoft Authenticator
 // or Authy): at login (OTP_CHANNEL=authenticator), in "Can't access your
@@ -30,6 +32,56 @@ export async function getAuthenticator(req, res) {
         if (dbErrorResponse(res, error)) return;
         console.error("Get authenticator error:", error);
         fail(res, 500, "Failed to load login security.");
+    }
+}
+
+// The login code method picked in My Profile. Only methods this account can
+// use now are offered (utils/otpMethods.js); "Use another method" at login
+// still lists the others.
+const methodLabels = { app: "Authenticator app", sms: "Text code", email: "Email code" };
+async function loginMethodChoices(userId) {
+    const channel = await getOtpChannel();
+    const { hints, preferred } = await otpMethodsFor(userId, channel);
+    const choices = Object.keys(methodLabels)
+        .filter((method) => hints[method])
+        .map((method) => ({ method, label: methodLabels[method], detail: method === "app" ? null : hints[method] }));
+    const saved = choices.some((choice) => choice.method === preferred) ? preferred : null;
+    // The method a login starts with now (same order as the code step).
+    const current = saved ?? (channel === "authenticator" && hints.app ? "app" : hints.sms ? "sms" : hints.app ? "app" : hints.email ? "email" : null);
+    return { choices, preferred: saved, current };
+}
+
+// GET /auth/login-method: { choices, preferred }
+export async function getLoginMethod(req, res) {
+    try {
+        res.json({ success: true, data: await loginMethodChoices(req.user.user_id) });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Get login method error:", error);
+        fail(res, 500, "Failed to load login security.");
+    }
+}
+
+// POST /auth/login-method  body: { method: "app" | "sms" | "email" }
+export async function setLoginMethod(req, res) {
+    try {
+        const { choices, preferred } = await loginMethodChoices(req.user.user_id);
+        const method = String(req.body.method ?? "");
+        if (!choices.some((choice) => choice.method === method)) return fail(res, 400, "Not available.");
+        if (method !== preferred) {
+            await pool.query(
+                `INSERT INTO user_profiles (user_id, preferred_otp_method) VALUES (?, ?)
+                 ON DUPLICATE KEY UPDATE preferred_otp_method = VALUES(preferred_otp_method)`,
+                [req.user.user_id, method]
+            );
+            await logActivity(req, "Verification method changed", `${req.user.username}: ${methodLabels[method]}`, "Security");
+            await notifyBySchoolMail(req.user.user_id, schoolMailNotices.verificationMethodChanged(methodLabels[method]));
+        }
+        res.json({ success: true, message: "Verification method saved.", data: { choices, preferred: method, current: method } });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Set login method error:", error);
+        fail(res, 500, messages.connection);
     }
 }
 
