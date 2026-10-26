@@ -9,6 +9,7 @@ import { normalizePhone, phoneHint } from "../utils/sms.js";
 import { isOwner } from "../middleware/owner.middleware.js";
 import { messages } from "../utils/messages.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
+import { removeBackupCodes } from "../utils/backupCodes.js";
 
 // Teaches (or co-teaches) active class `c`; for the subqueries below.
 const teachesClass = `c.status = 'active' AND (c.teacher_id = u.user_id
@@ -622,8 +623,8 @@ export async function unlockUser(req, res) {
     }
 }
 
-// REMOVE AUTHENTICATOR (admin): for a lost or replaced phone; the person can
-// link the new phone from their profile.
+// RESET AUTHENTICATOR (admin): for a lost or replaced phone. The app and its
+// backup codes stop working; the person links a new app at their next login.
 export async function removeUserAuthenticator(req, res) {
     try {
         const [[user]] = await pool.query("SELECT user_id, username, first_name, last_name FROM users WHERE user_id = ?", [req.params.id]);
@@ -632,9 +633,11 @@ export async function removeUserAuthenticator(req, res) {
             "UPDATE user_profiles SET totp_secret = NULL, totp_pending_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL WHERE user_id = ?",
             [user.user_id]
         );
-        await logActivity(req, "Authenticator app removed by admin", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
-        await notifyBySchoolMail(user.user_id, schoolMailNotices.authenticatorRemoved(true));
-        res.json({ success: true, message: "Authenticator app removed." });
+        await removeBackupCodes(user.user_id);
+        await logActivity(req, "Authenticator reset by admin", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+        // With OTP_CHANNEL=authenticator they link a new app at their next login.
+        await notifyBySchoolMail(user.user_id, schoolMailNotices.authenticatorReset());
+        res.json({ success: true, message: "Authenticator reset." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Remove user authenticator error:", error);

@@ -67,7 +67,7 @@ export default function useAdminStore() {
       unlockUser: (userId) =>
         run(() => adminRequests.unlockUser(find("users", userId)), ["users"], "Failed to unlock the account."),
       removeAuthenticator: (userId) =>
-        run(() => adminRequests.removeAuthenticator(find("users", userId)), ["users"], "Failed to remove the authenticator app."),
+        run(() => adminRequests.removeAuthenticator(find("users", userId)), ["users"], "Failed to reset the authenticator."),
       saveUser: (user) =>
         run(
           () => (user.dbId ? adminRequests.updateUser(user) : adminRequests.createUser(user)),

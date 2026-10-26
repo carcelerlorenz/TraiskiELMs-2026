@@ -1,5 +1,7 @@
 import { loginLockMinutes, loginMaxTries } from "../middleware/rateLimit.js";
 import { smsDemoMode, smsProviderNames } from "../utils/sms.js";
+import { envOtpChannel, getOtpChannel, otpChannels, setOtpChannel } from "../utils/otpChannel.js";
+import { logActivity } from "../utils/activityLog.js";
 
 // SYSTEM SETTINGS (System Owner only): SMS and billing straight from
 // Semaphore, and the sign-in security settings this server runs with.
@@ -56,7 +58,9 @@ export async function getSystemSettings(req, res) {
                     philsms: await philSmsStatus(),
                 },
                 security: {
-                    signInCodes: (process.env.SIGN_IN_CODES ?? "sms").toLowerCase() !== "off",
+                    otpChannel: await getOtpChannel(),
+                    otpChannelFromEnv: envOtpChannel,
+                    superAdminRequiresCode: String(process.env.SUPERADMIN_REQUIRE_OTP ?? "true").trim().toLowerCase() !== "false",
                     triesBeforeLock: loginMaxTries,
                     lockMinutes: loginLockMinutes,
                     rememberDeviceDays: trustDays,
@@ -67,5 +71,21 @@ export async function getSystemSettings(req, res) {
     } catch (error) {
         console.error("System settings error:", error);
         res.status(500).json({ success: false, message: "Failed to load system settings." });
+    }
+}
+
+// PUT /admin/system/otp-channel  body: { channel: "authenticator" | "sms" | "demo" | "off" | null }
+// null goes back to OTP_CHANNEL in .env. Applies to the next login.
+export async function updateOtpChannel(req, res) {
+    try {
+        const channel = req.body.channel ?? null;
+        if (channel !== null && !otpChannels.includes(channel)) return res.status(400).json({ success: false, message: "Invalid login code setting." });
+        await setOtpChannel(channel, req.user.user_id);
+        const now = await getOtpChannel();
+        await logActivity(req, "Login code setting changed", channel === null ? `${now} (.env)` : now, "Security");
+        res.json({ success: true, message: "Login code setting saved.", data: { otpChannel: now } });
+    } catch (error) {
+        console.error("OTP channel error:", error);
+        res.status(500).json({ success: false, message: "Failed to save the setting." });
     }
 }

@@ -28,6 +28,8 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
   const [phone, setPhone] = useState("");
   const [sent, setSent] = useState(null);
   const [code, setCode] = useState("");
+  // With the authenticator app: a backup code instead (lost phone).
+  const [useBackup, setUseBackup] = useState(false);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -103,7 +105,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
   const verify = async (event) => {
     event.preventDefault();
-    if (code.length !== 6) return setError("Code is required.");
+    if (useBackup ? code.replace(/[^a-z0-9]/gi, "").length !== 8 : code.length !== 6) return setError("Code is required.");
     const ok = await run(() => API.post("/auth/recover/verify", { challenge: recovery.challenge, code, method: method === "app" ? "app" : "sms" }), messages.connection);
     if (ok) setStep("password");
   };
@@ -128,18 +130,21 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     </div>
   );
   const errorBox = error && <p role="alert" className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>;
-  const codeInput = (label) => (
+  const codeInput = (label, backup = false) => (
     <label htmlFor="recover-code" className="block text-sm font-black text-[#292524]">
       {label}
       <input
         id="recover-code"
-        inputMode="numeric"
+        inputMode={backup ? "text" : "numeric"}
         autoComplete="one-time-code"
-        maxLength={6}
+        maxLength={backup ? 9 : 6}
         value={code}
-        onChange={(event) => { setCode(event.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }}
-        placeholder="••••••"
-        className={codeFieldClass}
+        onChange={(event) => {
+          setCode(backup ? event.target.value.replace(/[^a-z0-9-]/gi, "").toLowerCase().slice(0, 9) : event.target.value.replace(/\D/g, "").slice(0, 6));
+          setError("");
+        }}
+        placeholder={backup ? "xxxx-xxxx" : "••••••"}
+        className={backup ? `${fieldClass} text-center font-mono text-2xl tracking-[0.2em]` : codeFieldClass}
       />
     </label>
   );
@@ -256,11 +261,16 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
           {method === "app" && (
             <form onSubmit={verify} className="space-y-4">
-              <p className="text-sm leading-6 text-[#57534e]">Open your authenticator app and type the 6-digit code shown for <b>TraiSki</b>. The code changes every 30 seconds.</p>
-              {codeInput("Code from the app")}
+              <p className="text-sm leading-6 text-[#57534e]">
+                {useBackup ? "Each backup code works once." : <>Open your authenticator app and enter the 6-digit code for <b>TraiSki</b>.</>}
+              </p>
+              {codeInput(useBackup ? "Backup code" : "Code from the app", useBackup)}
               {errorBox}
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center gap-4">
                 <button type="submit" disabled={busy} className={primaryButton}>{busy ? "Checking..." : "Next"}</button>
+                <button type="button" onClick={() => { setUseBackup((current) => !current); setCode(""); setError(""); }} className={linkButton}>
+                  {useBackup ? "Use the authenticator app" : "Use a backup code"}
+                </button>
               </div>
             </form>
           )}

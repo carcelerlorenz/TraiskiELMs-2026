@@ -81,7 +81,27 @@ export async function authenticateToken(req, res, next) {
     });
   }
 
+  // A setup-only session (OTP_CHANNEL=authenticator, no app linked yet): only
+  // linking the app, the first password change, reading the profile and
+  // logging out work until the app is linked.
+  if (decoded.link && !linkSetupRoutes.has(`${req.method} ${req.originalUrl.split("?")[0]}`)) {
+    return res.status(403).json({
+      success: false,
+      code: "LINK_AUTHENTICATOR",
+      message: "Authenticator app setup required.",
+    });
+  }
+
   req.user = decoded;
   touchLastSeen(decoded.user_id);
   next();
 }
+
+const linkSetupRoutes = new Set([
+  "GET /api/auth/me",
+  "GET /api/auth/authenticator",
+  "POST /api/auth/authenticator/setup",
+  "POST /api/auth/authenticator/confirm",
+  "POST /api/auth/change-password",
+  "POST /api/auth/logout",
+]);

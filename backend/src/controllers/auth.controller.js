@@ -12,18 +12,25 @@ import { clearSessionCookie, deviceCookieName, readCookie, setDeviceCookie, setS
 import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 import { messages } from "../utils/messages.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
+import { getOtpChannel, smsAllowed } from "../utils/otpChannel.js";
+import { backupCodesLeft, looksLikeBackupCode, useBackupCode } from "../utils/backupCodes.js";
+import { matchingStep } from "../utils/totp.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
 const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
 
 // A login token valid for one day. Its id (jti) lets sign-out cancel it.
-export function issueToken(user) {
+// link: the person must link an authenticator app first; until then the
+// server allows only the setup (auth.middleware.js). rm: "Remember me", kept
+// for the full session that follows.
+export function issueToken(user, { link = false, remember = false } = {}) {
     return jwt.sign(
         {
             user_id: user.user_id,
             username: user.username,
             email: user.email,
-            role: user.role
+            role: user.role,
+            ...(link ? { link: true, rm: remember } : {})
         },
         process.env.JWT_SECRET,
         { expiresIn: "1d", jwtid: crypto.randomUUID() }
@@ -33,8 +40,8 @@ export function issueToken(user) {
 // Signs the user in on this device. A student may be logged in on one device
 // at a time: the newest login becomes the only valid one, which signs out
 // any older device (auth.middleware.js).
-async function startSession(res, user, remember) {
-    const token = issueToken(user);
+async function startSession(res, user, remember, { link = false } = {}) {
+    const token = issueToken(user, { link, remember });
     if (user.role === "student") {
         await pool.query(
             `INSERT INTO user_profiles (user_id, current_session_jti) VALUES (?, ?)
@@ -45,15 +52,18 @@ async function startSession(res, user, remember) {
     setSessionCookie(res, token, remember);
 }
 
-// SIGN_IN_CODES in .env: "sms" (the default) texts a code after the password;
-// "off" signs in with the password alone.
-const signInCodesOn = (process.env.SIGN_IN_CODES ?? "sms").toLowerCase() !== "off";
-// The Super Admin (System Owner) logs in with the password only, unless
-// SUPERADMIN_REQUIRE_OTP=true in .env. Decided here on the server after the
-// password is checked; nothing the page sends can change it. To make up for
-// it: a 12-character password, a 15-minute lock after 5 wrong passwords, a
-// School Mail notice and an audit log entry on every login.
-const superAdminRequiresCode = String(process.env.SUPERADMIN_REQUIRE_OTP ?? "false").trim().toLowerCase() === "true";
+// After the authenticator app is linked: the full session replaces the setup-only one.
+export async function finishAuthenticatorLink(res, tokenUser) {
+    await startSession(res, tokenUser, Boolean(tokenUser.rm));
+}
+
+// The second step after the password follows OTP_CHANNEL (utils/otpChannel.js).
+// The Super Admin (System Owner) follows it too, unless
+// SUPERADMIN_REQUIRE_OTP=false in .env: then the password alone. Decided here
+// on the server after the password is checked; nothing the page sends can
+// change it. Either way: a 12-character password, a 15-minute lock after 5
+// wrong passwords, a School Mail notice and an audit log entry on every login.
+const superAdminRequiresCode = String(process.env.SUPERADMIN_REQUIRE_OTP ?? "true").trim().toLowerCase() !== "false";
 const superAdminLockMinutes = 15;
 async function isSuperAdmin(userId) {
     const [[profile]] = await pool.query("SELECT is_owner FROM user_profiles WHERE user_id = ?", [userId]);
@@ -123,7 +133,11 @@ async function sendSignInCode(challenge, phone) {
          WHERE challenge_id = ?`,
         [phone, hashCode(challenge.challenge_id, code), challenge.challenge_id]
     );
-    await sendSms(phone, `${code} is your TraiSki login code. It expires in ${codeLifetimeMinutes} minutes. Do not share it with anyone.`);
+    if (await getOtpChannel() === "demo") {
+        console.log(`[demo] Login code for ${phoneHint(phone)}: ${code}`);
+    } else {
+        await sendSms(phone, `${code} is your TraiSki login code. It expires in ${codeLifetimeMinutes} minutes. Do not share it with anyone.`);
+    }
     return code;
 }
 
@@ -138,17 +152,19 @@ function sendProblem(res, error) {
 }
 
 // The ways this account can get a code, for "Other ways to get your code":
-// its saved mobile number (hint only).
+// its saved mobile number (hint only) and a linked authenticator app.
 async function codeWays(userId) {
-    const [[profile]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [userId]);
+    const [[profile]] = await pool.query("SELECT contact_number, totp_secret FROM user_profiles WHERE user_id = ?", [userId]);
     const phone = normalizePhone(profile?.contact_number);
-    return { text: phone ? phoneHint(phone) : null };
+    return { text: phone ? phoneHint(phone) : null, app: Boolean(profile?.totp_secret) };
 }
 
 // What the login page needs for the code step. In demo mode (no SMS
 // service configured) the code itself is included so it can be shown.
 // `req` decides whether a demo code may be shown (utils/sms.js demoCodeAllowed).
-function codeStepResponse(req, challenge, phone, code, ways = null) {
+async function codeStepResponse(req, challenge, phone, code, ways = null) {
+    const demoChannel = await getOtpChannel() === "demo";
+    const showCode = demoChannel ? process.env.NODE_ENV !== "production" : demoCodeAllowed(req);
     return {
         ways,
         two_step: true,
@@ -158,9 +174,32 @@ function codeStepResponse(req, challenge, phone, code, ways = null) {
         phone_hint: phone ? phoneHint(phone) : null,
         resend_after: phone ? resendWaitSeconds : 0,
         trust_days: trustDays,
-        demo: smsDemoMode,
-        ...(demoCodeAllowed(req) && code ? { demo_code: code } : {})
+        demo: smsDemoMode || demoChannel,
+        ...(showCode && code ? { demo_code: code } : {})
     };
+}
+
+// The code step with an authenticator app: nothing is sent; the person types
+// the app's code (or a backup code).
+async function startAppChallenge(res, user, remember) {
+    await pool.query("DELETE FROM sign_in_challenges WHERE created_at < NOW() - INTERVAL 1 DAY");
+    const challengeId = crypto.randomUUID();
+    await pool.query(
+        "INSERT INTO sign_in_challenges (challenge_id, user_id, remember) VALUES (?, ?, ?)",
+        [challengeId, user.user_id, remember ? 1 : 0]
+    );
+    return res.status(200).json({
+        success: true,
+        message: "Enter the code from your authenticator app.",
+        data: {
+            two_step: true,
+            challenge: challengeId,
+            method: "app",
+            backup_codes_left: await backupCodesLeft(user.user_id),
+            ways: { text: null, app: true },
+            trust_days: trustDays
+        }
+    });
 }
 
 async function startSignInChallenge(res, user, remember) {
@@ -185,7 +224,7 @@ async function startSignInChallenge(res, user, remember) {
     return res.status(200).json({
         success: true,
         message: phone ? "Code sent." : "No mobile number saved.",
-        data: codeStepResponse(res.req, challenge, phone, code, await codeWays(user.user_id))
+        data: await codeStepResponse(res.req, challenge, phone, code, await codeWays(user.user_id))
     });
 }
 
@@ -212,6 +251,7 @@ export async function setSignInPhone(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
+        if (!smsAllowed(await getOtpChannel())) return res.status(400).json({ success: false, message: "Not available." });
         if (challenge.phone && !challenge.new_phone) {
             return res.status(400).json({ success: false, message: "Code already sent." });
         }
@@ -224,7 +264,7 @@ export async function setSignInPhone(req, res) {
         }
         await pool.query("UPDATE sign_in_challenges SET new_phone = 1 WHERE challenge_id = ?", [challenge.challenge_id]);
         const code = await sendSignInCode(challenge, phone);
-        res.json({ success: true, message: "Code sent.", data: codeStepResponse(req, challenge, phone, code, await codeWays(challenge.user_id)) });
+        res.json({ success: true, message: "Code sent.", data: await codeStepResponse(req, challenge, phone, code, await codeWays(challenge.user_id)) });
     } catch (error) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -242,16 +282,17 @@ export async function sendSignInCodeBy(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
+        if (!smsAllowed(await getOtpChannel())) return res.status(400).json({ success: false, message: "Not available." });
         // No wait here, so it works at once; sendSignInCode still limits how
         // many codes go out.
         const ways = await codeWays(challenge.user_id);
         const [[profile]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [challenge.user_id]);
         const phone = normalizePhone(profile?.contact_number);
         if (!phone) {
-            return res.json({ success: true, message: "No mobile number saved.", data: codeStepResponse(req, challenge, null, null, ways) });
+            return res.json({ success: true, message: "No mobile number saved.", data: await codeStepResponse(req, challenge, null, null, ways) });
         }
         const code = await sendSignInCode(challenge, phone);
-        res.json({ success: true, message: "Code sent.", data: codeStepResponse(req, challenge, phone, code, ways) });
+        res.json({ success: true, message: "Code sent.", data: await codeStepResponse(req, challenge, phone, code, ways) });
     } catch (error) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -265,10 +306,11 @@ export async function resendSignInCode(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
+        if (!smsAllowed(await getOtpChannel())) return res.status(400).json({ success: false, message: "Not available." });
         if (Number(challenge.seconds_since_send) < resendWaitSeconds) return waitBeforeResend(res, challenge);
         if (!challenge.phone) return res.status(400).json({ success: false, message: "No mobile number saved." });
         const code = await sendSignInCode(challenge, challenge.phone);
-        res.json({ success: true, message: "Code sent.", data: codeStepResponse(req, challenge, challenge.phone, code, await codeWays(challenge.user_id)) });
+        res.json({ success: true, message: "Code sent.", data: await codeStepResponse(req, challenge, challenge.phone, code, await codeWays(challenge.user_id)) });
     } catch (error) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -280,6 +322,7 @@ export async function resendSignInCode(req, res) {
 // Second step: the right code finishes logging in. body: { challenge, code }
 export async function verifySignInCode(req, res) {
     try {
+        if (req.body.method === "app") return await verifyAppSignIn(req, res);
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || !challenge.code_hash) return challengeExpired(res);
         if (challenge.attempts >= maxCodeAttempts) {
@@ -325,8 +368,50 @@ export async function verifySignInCode(req, res) {
     }
 }
 
+// The code from the authenticator app, or a backup code, finishes logging in.
+// body: { challenge, code, method: "app", remember_device }
+async function verifyAppSignIn(req, res) {
+    const challenge = await findChallenge(req.body.challenge);
+    if (!challenge) return challengeExpired(res);
+    if (challenge.attempts >= maxCodeAttempts) {
+        return res.status(429).json({ success: false, message: "Too many attempts. Log in again." });
+    }
+    const [[profile]] = await pool.query("SELECT totp_secret, totp_last_step FROM user_profiles WHERE user_id = ?", [challenge.user_id]);
+    if (!profile?.totp_secret) return res.status(400).json({ success: false, message: "Not available." });
+    const code = String(req.body.code ?? "").trim();
+    let accepted = false;
+    if (looksLikeBackupCode(code)) {
+        const left = await useBackupCode(challenge.user_id, code);
+        if (left !== null) {
+            accepted = true;
+            await logActivity(req, "Backup code used", `user #${challenge.user_id}`, "Security", challenge.user_id);
+            await notifyBySchoolMail(challenge.user_id, schoolMailNotices.backupCodeUsed(left));
+        }
+    } else {
+        const step = matchingStep(profile.totp_secret, code);
+        // A code works once: the same 30-second code cannot be replayed.
+        if (step !== null && (profile.totp_last_step === null || step > Number(profile.totp_last_step))) {
+            accepted = true;
+            await pool.query("UPDATE user_profiles SET totp_last_step = ? WHERE user_id = ?", [step, challenge.user_id]);
+        }
+    }
+    if (!accepted) {
+        await pool.query("UPDATE sign_in_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);
+        const left = maxCodeAttempts - challenge.attempts - 1;
+        return res.status(401).json({
+            success: false,
+            message: left > 0 ? `Incorrect code. ${left} ${left === 1 ? "attempt" : "attempts"} remaining.` : "Too many attempts. Log in again."
+        });
+    }
+    await pool.query("DELETE FROM sign_in_challenges WHERE challenge_id = ?", [challenge.challenge_id]);
+    const [[user]] = await pool.query("SELECT user_id, first_name, last_name, email, username, role FROM users WHERE user_id = ?", [challenge.user_id]);
+    if (req.body.remember_device === true) await trustThisDevice(res, user.user_id);
+    return await finishSignIn(res, user, Boolean(challenge.remember));
+}
+
 // Signs the user in on this device and answers with their account.
-async function finishSignIn(res, user, remember) {
+// link: the account must link an authenticator app before anything else.
+async function finishSignIn(res, user, remember, { link = false } = {}) {
     const [profiles] = await pool.query(
         "SELECT must_change_password, is_owner, last_login_device FROM user_profiles WHERE user_id = ?",
         [user.user_id]
@@ -352,7 +437,7 @@ async function finishSignIn(res, user, remember) {
 
     // The token goes in an httpOnly cookie (utils/session.js), never to
     // the page's scripts.
-    await startSession(res, user, remember);
+    await startSession(res, user, remember, { link });
 
     return res.status(200).json({
         success: true,
@@ -366,7 +451,8 @@ async function finishSignIn(res, user, remember) {
                 username: user.username,
                 role: user.role,
                 isOwner: Boolean(profiles[0]?.is_owner),
-                mustChangePassword
+                mustChangePassword,
+                mustLinkAuthenticator: link
             }
         }
     });
@@ -436,7 +522,11 @@ export async function login(req, res) {
         const passwordMatch = await bcrypt.compare(rawPassword, user.password).catch(() => false);
 
         const superAdmin = await isSuperAdmin(user.user_id);
-        if (!passwordMatch) {
+        // The hidden "System owner login" form (owner_only) is only a shortcut:
+        // any other account gets exactly the wrong-password answer, and it
+        // counts as a wrong try. The normal form accepts the Super Admin too.
+        const notOwnerOnOwnerForm = req.body.owner_only === true && !superAdmin;
+        if (!passwordMatch || notOwnerOnOwnerForm) {
             recordFailedLogin();
             const triesLeft = await req.recordLoginFailure?.(user.user_id);
             const lockMinutes = superAdmin ? superAdminLockMinutes : loginLockMinutes;
@@ -467,13 +557,20 @@ export async function login(req, res) {
             await pool.query("UPDATE user_profiles SET must_change_password = 1 WHERE user_id = ?", [user.user_id]);
         }
 
-        // Right password: the second step is a code texted to the user's
-        // mobile number (finished in verifySignInCode), unless login codes
-        // are turned off in .env (SIGN_IN_CODES=off). The Super Admin skips it.
-        if (!signInCodesOn || (superAdmin && !superAdminRequiresCode) || await isTrustedDevice(req, user.user_id)) {
-            return await finishSignIn(res, user, req.body.remember === true);
+        // Right password: the second step follows OTP_CHANNEL.
+        const remember = req.body.remember === true;
+        const channel = await getOtpChannel();
+        if (channel === "off" || (superAdmin && !superAdminRequiresCode)) {
+            return await finishSignIn(res, user, remember);
         }
-        return await startSignInChallenge(res, user, req.body.remember === true);
+        const [[security]] = await pool.query("SELECT totp_secret FROM user_profiles WHERE user_id = ?", [user.user_id]);
+        if (channel === "authenticator" && !security?.totp_secret) {
+            // No app yet (new accounts and older ones): link one now, before the portal.
+            return await finishSignIn(res, user, remember, { link: true });
+        }
+        if (await isTrustedDevice(req, user.user_id)) return await finishSignIn(res, user, remember);
+        if (channel === "authenticator") return await startAppChallenge(res, user, remember);
+        return await startSignInChallenge(res, user, remember);
 
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
@@ -538,7 +635,7 @@ export async function changePassword(req, res) {
         await forgetTrustedDevices(userId);
         await notifyBySchoolMail(userId, schoolMailNotices.passwordChanged());
         // Keep "remember me" as it was: a cookie with an expiry was remembered.
-        await startSession(res, req.user, req.body.remember === true);
+        await startSession(res, req.user, req.body.remember === true, { link: Boolean(req.user.link) });
 
         return res.status(200).json({
             success: true,

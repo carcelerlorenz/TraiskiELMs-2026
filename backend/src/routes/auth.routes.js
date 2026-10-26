@@ -11,7 +11,7 @@ import {
     verifySignInCode
 } from "../controllers/auth.controller.js";
 import { resendRecoveryCode, setRecoveredPassword, startRecovery, textRecoveryCode, verifyRecoveryCode } from "../controllers/recovery.controller.js";
-import { confirmAuthenticator, getAuthenticator, removeAuthenticator, startAuthenticatorSetup } from "../controllers/authenticator.controller.js";
+import { confirmAuthenticator, getAuthenticator, removeAuthenticator, renewBackupCodes, startAuthenticatorSetup } from "../controllers/authenticator.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
 
 const router = express.Router();
@@ -32,6 +32,7 @@ router.get("/authenticator", authenticateToken, getAuthenticator);
 router.post("/authenticator/setup", authenticateToken, startAuthenticatorSetup);
 router.post("/authenticator/confirm", authenticateToken, confirmAuthenticator);
 router.post("/authenticator/remove", authenticateToken, removeAuthenticator);
+router.post("/authenticator/backup-codes", authenticateToken, renewBackupCodes);
 router.post("/logout", authenticateToken, logout);
 router.get("/me", authenticateToken, getMe);
 router.put("/me", authenticateToken, updateMe);

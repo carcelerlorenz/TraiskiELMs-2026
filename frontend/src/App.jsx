@@ -8,6 +8,7 @@ import Header from "./components/Header";
 import HelpSupportPage from "./pages/student/HelpSupportPage";
 import LoginPage from "./components/LoginPage";
 import ChangePasswordPage from "./components/ChangePasswordPage";
+import LinkAuthenticatorPage from "./components/LinkAuthenticatorPage";
 import MessagesPage from "./pages/student/MessagesPage";
 import PeerLearningPage from "./pages/student/PeerLearningPage";
 import StudentProfile from "./pages/student/StudentProfile";
@@ -161,13 +162,20 @@ function App() {
   const [savedSignIn] = useState(readSavedSignIn);
   const [savedView] = useState(() => readSavedPortalView(savedSignIn));
   const [isAuthenticated, setIsAuthenticated] = useState(
-    Boolean(savedSignIn && !savedSignIn.mustChangePassword),
+    Boolean(savedSignIn && !savedSignIn.mustChangePassword && !savedSignIn.mustLinkAuthenticator),
   );
   const [userRole, setUserRole] = useState(savedSignIn?.role ?? "student");
   const [activePage, setActivePage] = useState(
     savedView?.page === "Class Workspace" ? "Classes" : savedView?.page ?? "Dashboard",
   );
   const [publicLegalPage, setPublicLegalPage] = useState(null);
+  // An account that must link an authenticator app before the portal opens
+  // (OTP_CHANNEL=authenticator); the server allows nothing else until then.
+  const [pendingLinkAccount, setPendingLinkAccount] = useState(() =>
+    savedSignIn?.mustLinkAuthenticator && !savedSignIn.mustChangePassword
+      ? { account: savedSignIn.username, role: savedSignIn.role }
+      : null,
+  );
   const [pendingPasswordAccount, setPendingPasswordAccount] = useState(
     savedSignIn?.mustChangePassword ? savedSignIn : null,
   );
@@ -251,6 +259,7 @@ function App() {
     clearSavedSignIn();
     setPendingRestore(null);
     setPendingPasswordAccount(null);
+    setPendingLinkAccount(null);
     setSidebarOpen(false);
     setIsAuthenticated(false);
     window.history.replaceState(
@@ -489,16 +498,20 @@ function App() {
       account: user.username || user.email || identifier,
       role: user.role ? user.role.toLowerCase() : "student",
       mustChangePassword: user.mustChangePassword || false,
+      mustLinkAuthenticator: user.mustLinkAuthenticator || false,
     };
   };
 
   // Signs in through the backend; every account lives in the database.
-  const handleAuthenticate = async (identifier, password, remember = false) => {
+  // ownerOnly: the hidden "System owner login" form (the server accepts only
+  // the Super Admin there and answers others like a wrong password).
+  const handleAuthenticate = async (identifier, password, remember = false, { ownerOnly = false } = {}) => {
     try {
       const response = await API.post("/auth/login", {
         username: identifier.trim(),
         password: password,
         remember,
+        ...(ownerOnly ? { owner_only: true } : {}),
       });
 
       // A right password leads to the second step: a code texted to the
@@ -602,8 +615,25 @@ function App() {
       );
       return;
     }
+    if (account.mustLinkAuthenticator) {
+      setPendingLinkAccount(account);
+      return;
+    }
 
     enterPortal(account.role);
+  };
+
+  // The authenticator app is linked: the portal opens.
+  const finishLinking = () => {
+    const role = pendingLinkAccount?.role;
+    try {
+      const user = JSON.parse(localStorage.getItem("user") ?? "{}");
+      localStorage.setItem("user", JSON.stringify({ ...user, mustLinkAuthenticator: false }));
+    } catch {
+      // the portal still opens
+    }
+    setPendingLinkAccount(null);
+    enterPortal(role);
   };
 
   const goToPage = (page, subject, courseTab = "Modules") => requestNavigation(() => {
@@ -731,12 +761,32 @@ function App() {
   };
 
   if (!isAuthenticated) {
+    if (pendingLinkAccount) {
+      return (
+        <LinkAuthenticatorPage
+          account={pendingLinkAccount}
+          onDone={finishLinking}
+          onLogout={() => {
+            API.post("/auth/logout").catch(() => {});
+            endSession();
+          }}
+        />
+      );
+    }
     if (pendingPasswordAccount) {
       return (
         <ChangePasswordPage
           account={pendingPasswordAccount}
           onPasswordChanged={saveRequiredPassword}
-          onContinue={() => enterPortal(pendingPasswordAccount.role)}
+          onContinue={() => {
+            // After the new password, an account without an authenticator app links one.
+            if (pendingPasswordAccount.mustLinkAuthenticator) {
+              setPendingLinkAccount({ account: pendingPasswordAccount.account ?? pendingPasswordAccount.username, role: pendingPasswordAccount.role });
+              setPendingPasswordAccount(null);
+              return;
+            }
+            enterPortal(pendingPasswordAccount.role);
+          }}
         />
       );
     }

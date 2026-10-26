@@ -32,6 +32,26 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   const [submitting, setSubmitting] = useState(false);
   // Blocks a second submit before the button turns disabled (double click).
   const submittingRef = useRef(false);
+  // "System owner login": the same form and login, opened by clicking the
+  // flame in the logo 5 times within 3 seconds. Only a shortcut: the server
+  // decides everything, and the normal form accepts the Super Admin too.
+  const [ownerMode, setOwnerMode] = useState(false);
+  const flameClicks = useRef([]);
+  const clickFlame = () => {
+    const now = Date.now();
+    // A click more than 3 seconds after the last one starts over.
+    const recent = flameClicks.current.filter((time) => now - time <= 3000);
+    flameClicks.current = [...recent, now];
+    if (flameClicks.current.length >= 5) {
+      flameClicks.current = [];
+      setOwnerMode(true);
+      setRecovering(false);
+      setError("");
+      setErrorField("");
+    }
+  };
+  // An invisible spot over the flame in the middle of the logo (no hint, not focusable).
+  const flameSpot = <span aria-hidden="true" onClick={clickFlame} className="absolute left-[35%] top-[25%] h-[40%] w-[30%]" />;
 
   // The code and recovery steps get their own history entry, so the browser's
   // Back button returns to the password form like "Back to log in" does.
@@ -69,7 +89,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const result = await Promise.resolve(onAuthenticate(form.account, form.password, form.remember));
+      const result = await Promise.resolve(onAuthenticate(form.account, form.password, form.remember, { ownerOnly: ownerMode }));
 
       const isSuccess = result && (result.ok || result.success || result.status === 200 || result.account);
 
@@ -113,12 +133,13 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
           <div className="absolute inset-0 bg-gradient-to-t from-[#6e0715]/95 via-school-red/25 to-[#12233d]/15" />
           <div className="login-photo-content relative flex h-full min-h-64 flex-col justify-between p-4 sm:min-h-80 sm:p-5 lg:p-4 xl:p-5">
             <div className="login-photo-brand flex items-center gap-2 text-white">
-              <span className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-full sm:h-28 sm:w-28">
+              <span className="relative grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-full sm:h-28 sm:w-28">
                 <img
                   src={schoolLogo}
                   alt="SRTVHS logo"
                   className="h-full w-full scale-150 object-contain"
                 />
+                {flameSpot}
               </span>
               <div>
                 <p className="text-xs font-black uppercase tracking-[0.22em] text-amber-200 sm:text-sm">
@@ -156,12 +177,13 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
         <section className="flex items-center justify-center bg-[#fffdf9] px-5 py-10 sm:px-10 lg:px-16 xl:px-24">
           <div className="w-full max-w-xl">
             <div className="hidden items-center gap-2 lg:flex">
-              <span className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-full">
+              <span className="relative grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-full">
                 <img
                   src={schoolLogo}
                   alt=""
                   className="h-full w-full scale-150 object-contain"
                 />
+                {flameSpot}
               </span>
               <div>
                 <p className="max-w-xs text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-school-red sm:text-sm sm:leading-5">
@@ -174,10 +196,14 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               </div>
             </div>
             <h2 className="mt-7 text-3xl font-black text-school-red sm:text-4xl">
-              Welcome to SRTVHS
+              {ownerMode ? "System owner login" : "Welcome to SRTVHS"}
             </h2>
             <p className="mt-2 text-base text-[#6b625f]">
-              Log in to access the Learning Management System.
+              {ownerMode ? (
+                <button type="button" onClick={() => { setOwnerMode(false); setError(""); setErrorField(""); }} className="font-bold text-school-red hover:underline">
+                  Back to log in
+                </button>
+              ) : "Log in to access the Learning Management System."}
             </p>
 
             {codeStep ? (

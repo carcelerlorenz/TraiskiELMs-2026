@@ -4,11 +4,14 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { matchingStep, newSecret, otpauthUrl } from "../utils/totp.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
+import { backupCodesLeft, newBackupCodes, removeBackupCodes } from "../utils/backupCodes.js";
+import { finishAuthenticatorLink } from "./auth.controller.js";
 
-// Linking an authenticator app (Google or Microsoft Authenticator) from the
-// profile, so "Can't access your account?" can verify with its code instead
-// of a text message. Setup: get a key (as a QR code), then prove the app
-// works by typing its current code.
+// Linking an authenticator app (Google Authenticator, Microsoft Authenticator
+// or Authy): at login (OTP_CHANNEL=authenticator), in "Can't access your
+// account?", and from the profile. Setup: get a key (as a QR code), prove the
+// app works by typing its current code, then get 8 one-time backup codes.
+// Linking again replaces the old app and its backup codes.
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 
@@ -16,7 +19,11 @@ const fail = (res, status, message) => res.status(status).json({ success: false,
 export async function getAuthenticator(req, res) {
     try {
         const [[profile]] = await pool.query("SELECT totp_enabled_at FROM user_profiles WHERE user_id = ?", [req.user.user_id]);
-        res.json({ success: true, data: { enabled: Boolean(profile?.totp_enabled_at), enabled_at: profile?.totp_enabled_at ?? null } });
+        const enabled = Boolean(profile?.totp_enabled_at);
+        res.json({
+            success: true,
+            data: { enabled, enabled_at: profile?.totp_enabled_at ?? null, backup_codes_left: enabled ? await backupCodesLeft(req.user.user_id) : 0 },
+        });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Get authenticator error:", error);
@@ -44,8 +51,9 @@ export async function startAuthenticatorSetup(req, res) {
 // POST /auth/authenticator/confirm  body: { code }
 export async function confirmAuthenticator(req, res) {
     try {
-        const [[profile]] = await pool.query("SELECT totp_pending_secret FROM user_profiles WHERE user_id = ?", [req.user.user_id]);
+        const [[profile]] = await pool.query("SELECT totp_pending_secret, totp_secret FROM user_profiles WHERE user_id = ?", [req.user.user_id]);
         if (!profile?.totp_pending_secret) return fail(res, 400, "Setup expired.");
+        const relinked = Boolean(profile.totp_secret);
         const step = matchingStep(profile.totp_pending_secret, req.body.code);
         if (step === null) return fail(res, 400, "Incorrect code.");
         await pool.query(
@@ -54,9 +62,12 @@ export async function confirmAuthenticator(req, res) {
              WHERE user_id = ?`,
             [step, req.user.user_id]
         );
-        await logActivity(req, "Authenticator app linked", req.user.username, "Security");
+        const backupCodes = await newBackupCodes(req.user.user_id);
+        await logActivity(req, relinked ? "Authenticator app linked again" : "Authenticator app linked", req.user.username, "Security");
         await notifyBySchoolMail(req.user.user_id, schoolMailNotices.authenticatorLinked());
-        res.json({ success: true, message: "Authenticator app linked." });
+        // Linked during login: the full session replaces the setup-only one.
+        if (req.user.link) await finishAuthenticatorLink(res, req.user);
+        res.json({ success: true, message: "Authenticator app linked.", data: { backup_codes: backupCodes } });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Confirm authenticator error:", error);
@@ -74,6 +85,7 @@ export async function removeAuthenticator(req, res) {
             "UPDATE user_profiles SET totp_secret = NULL, totp_pending_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL WHERE user_id = ?",
             [req.user.user_id]
         );
+        await removeBackupCodes(req.user.user_id);
         await logActivity(req, "Authenticator app removed", req.user.username, "Security");
         await notifyBySchoolMail(req.user.user_id, schoolMailNotices.authenticatorRemoved());
         res.json({ success: true, message: "Authenticator app removed." });
@@ -81,5 +93,26 @@ export async function removeAuthenticator(req, res) {
         if (dbErrorResponse(res, error)) return;
         console.error("Remove authenticator error:", error);
         fail(res, 500, "Failed to remove the app.");
+    }
+}
+
+// POST /auth/authenticator/backup-codes  body: { password }
+// 8 new backup codes; the old ones stop working.
+export async function renewBackupCodes(req, res) {
+    try {
+        const [[user]] = await pool.query(
+            "SELECT u.password, p.totp_secret FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ?",
+            [req.user.user_id]
+        );
+        if (!user?.totp_secret) return fail(res, 400, "No authenticator app linked.");
+        const ok = await bcrypt.compare(String(req.body.password ?? ""), user.password).catch(() => false);
+        if (!ok) return fail(res, 401, "Incorrect password.");
+        const backupCodes = await newBackupCodes(req.user.user_id);
+        await logActivity(req, "New backup codes", req.user.username, "Security");
+        res.json({ success: true, message: "New backup codes created.", data: { backup_codes: backupCodes } });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Backup codes error:", error);
+        fail(res, 500, "Failed to create backup codes.");
     }
 }

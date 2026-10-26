@@ -9,7 +9,8 @@ import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsEr
 import { forgetTrustedDevices } from "./auth.controller.js";
 import { matchingStep } from "../utils/totp.js";
 import { messages } from "../utils/messages.js";
-import { otpChannel, smsCodesAllowed } from "../utils/otpChannel.js";
+import { getOtpChannel, smsAllowed } from "../utils/otpChannel.js";
+import { looksLikeBackupCode, useBackupCode } from "../utils/backupCodes.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 
 // "Can't access your account?": 1. who are you, 2. verify it is you, by
@@ -49,7 +50,7 @@ async function sendCode(challenge) {
          WHERE challenge_id = ?`,
         [hashCode(challenge.challenge_id, code), challenge.challenge_id]
     );
-    if (otpChannel === "demo") {
+    if (await getOtpChannel() === "demo") {
         // OTP_CHANNEL=demo: nothing is texted; the code is in the console and on screen.
         console.log(`[demo] Password reset code for ${phoneHint(challenge.phone)}: ${code}`);
     } else {
@@ -59,13 +60,13 @@ async function sendCode(challenge) {
 }
 
 // What the page shows after a code is sent.
-const codeResponse = (req, challenge, code) => ({
+const codeResponse = (req, challenge, code, channel) => ({
     challenge: challenge.challenge_id,
     sent_to: phoneHint(challenge.phone),
     expires_minutes: codeLifetimeMinutes,
     resend_after: resendWaitSeconds,
-    demo: smsDemoMode || otpChannel === "demo",
-    ...((otpChannel === "demo" ? process.env.NODE_ENV !== "production" : demoCodeAllowed(req)) && code ? { demo_code: code } : {})
+    demo: smsDemoMode || channel === "demo",
+    ...((channel === "demo" ? process.env.NODE_ENV !== "production" : demoCodeAllowed(req)) && code ? { demo_code: code } : {})
 });
 
 // A send that failed: too many, or the SMS service did not answer.
@@ -114,10 +115,11 @@ export async function startRecovery(req, res) {
              WHERE LOWER(u.username) = ? OR LOWER(u.email) = ? LIMIT 1`,
             [identifier, identifier]
         );
-        const phone = smsCodesAllowed ? normalizePhone(user?.contact_number) : null;
+        const channel = await getOtpChannel();
+        const phone = smsAllowed(channel) || channel === "off" ? normalizePhone(user?.contact_number) : null;
         const app = Boolean(user?.totp_secret);
         if (!user || user.status !== "active" || (!phone && !app)) {
-            return res.status(200).json({ success: true, data: { challenge: null, methods: { sms: null, app: false }, channel: otpChannel } });
+            return res.status(200).json({ success: true, data: { challenge: null, methods: { sms: null, app: false }, channel } });
         }
 
         await pool.query("DELETE FROM password_reset_challenges WHERE created_at < NOW() - INTERVAL 1 DAY");
@@ -131,7 +133,7 @@ export async function startRecovery(req, res) {
             data: {
                 challenge: challengeId,
                 methods: { sms: phone ? phoneHint(phone) : null, app },
-                channel: otpChannel,
+                channel,
                 expires_minutes: codeLifetimeMinutes
             }
         });
@@ -150,7 +152,8 @@ export async function textRecoveryCode(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || challenge.verified_at) return expired(res);
-        if (!smsCodesAllowed || !challenge.phone) return fail(res, 400, "Not available.");
+        const channel = await getOtpChannel();
+        if (!(smsAllowed(channel) || channel === "off") || !challenge.phone) return fail(res, 400, "Not available.");
         if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many attempts. Try again in 15 minutes.");
         if (normalizePhone(req.body.phone) !== challenge.phone) {
             return mismatch(res, challenge, "Mobile number does not match.", "PHONE_MISMATCH");
@@ -159,7 +162,7 @@ export async function textRecoveryCode(req, res) {
             return fail(res, 429, `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.`);
         }
         const code = await sendCode(challenge);
-        res.json({ success: true, message: "Code sent.", data: codeResponse(req, challenge, code) });
+        res.json({ success: true, message: "Code sent.", data: codeResponse(req, challenge, code, await getOtpChannel()) });
     } catch (error) {
         if (sendFailure(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -174,12 +177,13 @@ export async function resendRecoveryCode(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || challenge.verified_at || !challenge.last_sent_at) return expired(res);
-        if (!smsCodesAllowed) return fail(res, 400, "Not available.");
+        const channel = await getOtpChannel();
+        if (!(smsAllowed(channel) || channel === "off")) return fail(res, 400, "Not available.");
         if (Number(challenge.seconds_since_send) < resendWaitSeconds) {
             return fail(res, 429, `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.`);
         }
         const code = await sendCode(challenge);
-        res.json({ success: true, message: "Code sent.", data: codeResponse(req, challenge, code) });
+        res.json({ success: true, message: "Code sent.", data: codeResponse(req, challenge, code, await getOtpChannel()) });
     } catch (error) {
         if (sendFailure(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -192,7 +196,8 @@ export async function resendRecoveryCode(req, res) {
 export async function verifyRecoveryCode(req, res) {
     try {
         if (req.body.method === "app") return await verifyAppCode(req, res);
-        if (!smsCodesAllowed) return fail(res, 400, "Not available.");
+        const channel = await getOtpChannel();
+        if (!(smsAllowed(channel) || channel === "off")) return fail(res, 400, "Not available.");
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || !challenge.code_hash) return expired(res);
         if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many attempts. Request a new code.");
@@ -222,6 +227,17 @@ async function verifyAppCode(req, res) {
     if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many attempts. Try again in 15 minutes.");
     const [[profile]] = await pool.query("SELECT totp_secret, totp_last_step FROM user_profiles WHERE user_id = ?", [challenge.user_id]);
     if (!profile?.totp_secret) return fail(res, 400, "No authenticator app on this account.");
+    if (looksLikeBackupCode(req.body.code)) {
+        const left = await useBackupCode(challenge.user_id, req.body.code);
+        if (left === null) {
+            await pool.query("UPDATE password_reset_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);
+            const tries = maxCodeAttempts - challenge.attempts - 1;
+            return fail(res, 401, tries > 0 ? `Incorrect code. ${tries} ${tries === 1 ? "attempt" : "attempts"} remaining.` : "Too many attempts. Try again in 15 minutes.");
+        }
+        await notifyBySchoolMail(challenge.user_id, schoolMailNotices.backupCodeUsed(left));
+        await pool.query("UPDATE password_reset_challenges SET code_hash = NULL, verified_at = NOW() WHERE challenge_id = ?", [challenge.challenge_id]);
+        return res.json({ success: true, message: "Code accepted." });
+    }
     const step = matchingStep(profile.totp_secret, req.body.code);
     if (step === null) {
         await pool.query("UPDATE password_reset_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);

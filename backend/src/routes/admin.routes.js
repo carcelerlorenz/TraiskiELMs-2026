@@ -15,7 +15,7 @@ import { authenticateToken } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
 import { usageSnapshot } from "../utils/usageMonitor.js";
 import { requireOwner } from "../middleware/owner.middleware.js";
-import { getSystemSettings } from "../controllers/system.controller.js";
+import { getSystemSettings, updateOtpChannel } from "../controllers/system.controller.js";
 import { reviewDiscussion } from "../controllers/discussion.controller.js";
 
 const router = express.Router();
@@ -26,6 +26,7 @@ router.use(authenticateToken, requireRole("admin"));
 router.get("/usage", (req, res) => res.json({ success: true, data: usageSnapshot() }));
 // System Owner only: SMS and billing, security settings.
 router.get("/system", requireOwner, getSystemSettings);
+router.put("/system/otp-channel", requireOwner, updateOtpChannel);
 
 router.get("/content", getContent);
 router.patch("/content/:source/:id/status", updateContentStatus);

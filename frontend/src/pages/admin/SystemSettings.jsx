@@ -19,6 +19,51 @@ function Row({ label, children }) {
 // System Owner only: SMS and billing (live from Semaphore) and the login
 // security settings. These live in the server's .env file; the page shows
 // them and explains where to change them.
+const channelLabels = {
+  authenticator: "Authenticator app",
+  sms: "Text message",
+  demo: "Demo (code on screen)",
+  off: "Off (password only)",
+};
+
+// Login code setting (OTP_CHANNEL): the Super Admin's choice wins over .env.
+function OtpChannelRow({ security, onSaved }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const change = async (value) => {
+    setSaving(true);
+    setError("");
+    try {
+      await API.put("/admin/system/otp-channel", { channel: value === "env" ? null : value });
+      onSaved();
+    } catch (problem) {
+      setError(apiErrorMessage(problem, "Failed to save the setting."));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Row label="Login code">
+      <span className="flex flex-col items-start gap-1">
+        <select
+          aria-label="Login code"
+          value={security.otpChannel}
+          disabled={saving}
+          onChange={(event) => change(event.target.value)}
+          className="rounded-lg border border-stone-200 bg-white px-2 py-1.5 text-sm font-semibold text-stone-800"
+        >
+          {Object.entries(channelLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <button type="button" disabled={saving || security.otpChannel === security.otpChannelFromEnv} onClick={() => change("env")} className="text-xs font-semibold text-school-red hover:underline disabled:cursor-default disabled:text-stone-400 disabled:no-underline">
+          Use .env setting ({channelLabels[security.otpChannelFromEnv]})
+        </button>
+        {security.otpChannel === "demo" && <span className="text-xs font-semibold text-amber-700">Demo only. Never in production.</span>}
+        {error && <span role="alert" className="text-xs font-semibold text-school-red">{error}</span>}
+      </span>
+    </Row>
+  );
+}
+
 export default function SystemSettings() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -104,7 +149,8 @@ export default function SystemSettings() {
               </div>
             </header>
             <dl>
-              <Row label="Code by text at login">{security.signInCodes ? "On" : "Off"}</Row>
+              <OtpChannelRow security={security} onSaved={fetchSettings} />
+              <Row label="Super Admin login code">{security.superAdminRequiresCode ? "Required" : "Not required (password only)"}</Row>
               <Row label="Wrong passwords before lock">{security.triesBeforeLock}</Row>
               <Row label="Lock time">{security.lockMinutes} minutes</Row>
               <Row label="Remember this device">{security.rememberDeviceDays ? `${security.rememberDeviceDays} days` : "Off (code every login)"}</Row>

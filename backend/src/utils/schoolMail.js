@@ -72,6 +72,16 @@ export const schoolMailNotices = {
         subject: "Authenticator app removed.",
         body: `${byAdmin ? "A school administrator removed" : "The authenticator app was removed from"} your account on ${when()}.${byAdmin ? "" : `\n\n${ifNotYou}`}`,
     }),
+    authenticatorReset: () => ({
+        subject: "Authenticator reset by administrator.",
+        body: `A school administrator reset the authenticator app on your account on ${when()}. Link an authenticator app at your next login.`,
+    }),
+    backupCodeUsed: (left) => ({
+        subject: `Backup code used. ${left} remaining.`,
+        body: `A backup code was used for your account on ${when()}. ${left} ${left === 1 ? "code" : "codes"} remaining.
+
+${ifNotYou}`,
+    }),
     mobileChanged: (hint) => ({
         subject: "Mobile number changed.",
         body: `The mobile number on your account was changed to ${hint} on ${when()}. Login codes are texted to it.\n\n${ifNotYou}`,

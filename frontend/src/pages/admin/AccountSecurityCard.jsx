@@ -4,7 +4,8 @@ import { adminSecondaryButton } from "../../components/admin/AdminUI";
 import { formatSchoolDate } from "../../utils/dateTime";
 
 // In the account profile: a lock from 5 wrong passwords (with Unlock) and the
-// authenticator app (with Remove, for a lost or replaced phone).
+// authenticator app (with Reset, for a lost or replaced phone: they link a new
+// app at their next login).
 export default function AccountSecurityCard({ user, store }) {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState(null);
@@ -42,11 +43,11 @@ export default function AccountSecurityCard({ user, store }) {
       <div className="flex flex-wrap items-center gap-3 rounded-xl bg-stone-50 px-3 py-2.5">
         {user.authenticatorLinked ? <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-700" /> : <Smartphone className="h-5 w-5 shrink-0 text-stone-400" />}
         <p className="min-w-0 flex-1 text-sm text-stone-700">
-          {user.authenticatorLinked ? "Authenticator app linked. Remove it if they lost or changed their phone; they can link the new one from their profile." : "No authenticator app linked."}
+          {user.authenticatorLinked ? "Authenticator app linked." : "No authenticator app linked."}
         </p>
         {user.authenticatorLinked && (
-          <button type="button" disabled={Boolean(busy)} onClick={() => run("app", () => store.actions.removeAuthenticator(user.id), "Authenticator app removed.")} className={adminSecondaryButton}>
-            {busy === "app" ? "Removing..." : "Remove app"}
+          <button type="button" disabled={Boolean(busy)} onClick={() => run("app", () => store.actions.removeAuthenticator(user.id), "Authenticator reset. A new app is linked at the next login.")} className={adminSecondaryButton}>
+            {busy === "app" ? "Resetting..." : "Reset authenticator"}
           </button>
         )}
       </div>
