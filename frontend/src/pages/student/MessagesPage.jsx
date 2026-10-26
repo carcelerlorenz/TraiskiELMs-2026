@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import useCurrentTime from "../../hooks/useCurrentTime";
+import FloatingMenu from "../../components/FloatingMenu";
 import useVisibleInterval from "../../hooks/useVisibleInterval";
 import { formatDate, formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
@@ -101,6 +102,7 @@ function MessagesPage({ role = "student", onActivity }) {
   const [search, setSearch] = useState("");
   const [dndEnabled, setDndEnabled] = useState(false);
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const chatMenuButton = useRef(null);
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [selectedMembers, setSelectedMembers] = useState([]);
@@ -731,16 +733,19 @@ function MessagesPage({ role = "student", onActivity }) {
             </div>
             <div className="relative">
               <button
+                ref={chatMenuButton}
                 type="button"
                 onClick={() => setChatMenuOpen((current) => !current)}
                 aria-label="Conversation options"
+                aria-haspopup="menu"
                 aria-expanded={chatMenuOpen}
                 className="grid h-9 w-9 place-items-center rounded-lg text-stone-500 hover:bg-stone-100"
               >
                 <MoreVertical className="h-5 w-5" />
               </button>
               {chatMenuOpen && (
-                <div className="absolute right-0 top-11 z-30 w-56 overflow-hidden rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl">
+                // On <body>, so the chat card cannot cut it off.
+                <FloatingMenu anchorRef={chatMenuButton} onClose={() => setChatMenuOpen(false)} width={224} label="Conversation options">
                   <button
                     type="button"
                     onClick={() => toggleSetting("muted")}
@@ -782,7 +787,7 @@ function MessagesPage({ role = "student", onActivity }) {
                     <Trash2 className="h-4 w-4" />
                     Delete conversation
                   </button>
-                </div>
+                </FloatingMenu>
               )}
             </div>
           </div>

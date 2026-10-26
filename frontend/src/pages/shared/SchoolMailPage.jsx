@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CheckCheck, Inbox, MailOpen, MoreVertical, Search, SlidersHorizontal, X } from "lucide-react";
 import TeacherPageHeader from "../../components/TeacherPageHeader";
+import FloatingMenu from "../../components/FloatingMenu";
 import { schoolMailRequests } from "../../utils/sharedApi";
 import { formatDateTime, formatSchoolDate } from "../../utils/dateTime";
 import { messages } from "../../utils/messages";
@@ -34,7 +35,9 @@ export default function SchoolMailPage({ onRead }) {
   const [opening, setOpening] = useState(false);
   const [filters, setFilters] = useState(noFilters);
   const [showFilters, setShowFilters] = useState(false);
+  // The message whose ⋮ menu is open, and its ⋮ button.
   const [menuFor, setMenuFor] = useState(null);
+  const menuAnchor = useRef(null);
   // "Today" and "Last N days" count from when the page opened.
   const [now] = useState(() => Date.now());
 
@@ -45,22 +48,6 @@ export default function SchoolMailPage({ onRead }) {
     );
   }, []);
   useEffect(load, [load]);
-
-  // A message's small menu closes on a click elsewhere or Escape.
-  useEffect(() => {
-    if (menuFor === null) return undefined;
-    const close = (event) => {
-      if (event.type === "keydown" && event.key !== "Escape") return;
-      if (event.type === "mousedown" && event.target.closest?.("[data-mail-menu]")) return;
-      setMenuFor(null);
-    };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [menuFor]);
 
   const markLocally = (ids, read) => setMail((current) => current?.map((item) => (ids.includes(item.id) ? { ...item, read } : item)));
 
@@ -158,7 +145,7 @@ export default function SchoolMailPage({ onRead }) {
   );
 
   const list = (
-    <section className={`min-w-0 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm ${openId ? "hidden lg:block" : ""}`}>
+    <section className={`min-h-[22rem] min-w-0 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm lg:min-h-[28rem] ${openId ? "hidden lg:block" : ""}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 px-4 py-3">
         <div className="flex items-center gap-2">
           <h2 className="text-sm font-semibold text-stone-900">Inbox</h2>
@@ -232,22 +219,26 @@ export default function SchoolMailPage({ onRead }) {
                 {!item.read && <span className="sr-only">Unread</span>}
               </span>
             </button>
-            <div data-mail-menu className="relative flex items-start pr-2 pt-2">
+            <div className="flex items-start pr-2 pt-2">
               <button
                 type="button"
-                onClick={() => setMenuFor((current) => (current === item.id ? null : item.id))}
+                onClick={(event) => {
+                  menuAnchor.current = event.currentTarget;
+                  setMenuFor((current) => (current === item.id ? null : item.id));
+                }}
                 aria-label={`More for ${item.subject}`}
+                aria-haspopup="menu"
                 aria-expanded={menuFor === item.id}
                 className="grid h-8 w-8 place-items-center rounded-lg text-stone-400 hover:bg-stone-100 hover:text-stone-700"
               >
                 <MoreVertical className="h-4 w-4" />
               </button>
               {menuFor === item.id && (
-                <div role="menu" className="absolute right-2 top-10 z-20 w-40 rounded-xl border border-stone-200 bg-white p-1 shadow-lg">
-                  <button type="button" role="menuitem" onClick={() => setRead(item.id, !item.read)} className="w-full rounded-lg px-3 py-2 text-left text-sm text-stone-700 hover:bg-stone-100">
+                <FloatingMenu anchorRef={menuAnchor} onClose={() => setMenuFor(null)} width={168} label={item.subject}>
+                  <button type="button" role="menuitem" onClick={() => setRead(item.id, !item.read)} className="w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-stone-700 hover:bg-stone-100">
                     {item.read ? "Mark as unread" : "Mark as read"}
                   </button>
-                </div>
+                </FloatingMenu>
               )}
             </div>
           </li>
