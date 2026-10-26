@@ -56,6 +56,13 @@ const userSelect = `
     FROM users u
     LEFT JOIN user_profiles p ON p.user_id = u.user_id`;
 
+// Last login time, IP and device are login data: the Super Admin only.
+function withoutLoginData(user, owner) {
+    if (owner || !user) return user;
+    const { last_login_at: _at, last_login_ip: _ip, last_login_device: _device, ...rest } = user;
+    return rest;
+}
+
 const schoolDomain = "srtvhs.edu.ph";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const usernamePattern = /^[A-Za-z0-9._@-]{3,30}$/;
@@ -257,7 +264,7 @@ export async function getUsers(req, res) {
 
         res.status(200).json({
             success: true,
-            data: users
+            data: users.map((user) => withoutLoginData(user, owner))
         });
 
     } catch (error) {
@@ -353,6 +360,7 @@ export async function createUser(req, res) {
         await notifyBySchoolMail(result.insertId, schoolMailNotices.welcome({ email: String(email).trim(), username: String(username).trim() }));
 
         const [users] = await pool.query(`${userSelect} WHERE u.user_id = ?`, [result.insertId]);
+        users[0] = withoutLoginData(users[0], await isOwner(req.user.user_id));
 
         res.status(201).json({
             success: true,
@@ -699,13 +707,15 @@ export async function getUserById(req, res) {
         const [users] = await pool.query(`${userSelect} WHERE u.user_id = ?`, [id]);
 
         // The System Owner stays hidden from other admins, by id too.
-        if (users.length === 0 || (users[0].is_owner && !(await isOwner(req.user.user_id)))) {
+        const owner = await isOwner(req.user.user_id);
+        if (users.length === 0 || (users[0].is_owner && !owner)) {
             return res.status(404).json({
                 success: false,
                 message: "User not found."
             });
         }
         const [[photo]] = await pool.query("SELECT avatar FROM user_profiles WHERE user_id = ?", [id]);
+        users[0] = withoutLoginData(users[0], owner);
         users[0].photo = photo?.avatar ?? null;
 
         res.status(200).json({
@@ -904,6 +914,7 @@ export async function updateUser(req, res) {
         );
 
         const [users] = await pool.query(`${userSelect} WHERE u.user_id = ?`, [id]);
+        users[0] = withoutLoginData(users[0], await isOwner(req.user.user_id));
 
         res.status(200).json({
             success: true,

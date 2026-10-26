@@ -26,6 +26,16 @@ async function roleOf(userId) {
     return row ? loginRole(row.role, row.is_owner) : null;
 }
 
+// Audit log entries about logins and sessions. Like Login Activity, only the
+// Super Admin sees them (admin.controller.js getActivityLogs).
+export const loginLogActions = [
+    "Logged in", "Admin logged in", "Super Admin logged in",
+    "Logged in with a text code", "Logged in with an email code",
+    "Admin login failed", "Super Admin login failed",
+    "Account locked after 5 wrong passwords", "Backup code used", "Authenticator setup skipped",
+    "Session ended by administrator", "Login activity exported",
+];
+
 // One login try. userId null + typedUsername: no account has that name (the
 // name is shown only in Login Activity). role: looked up when not given.
 // result: success | failed; reason (failed): wrong_password, wrong_code,

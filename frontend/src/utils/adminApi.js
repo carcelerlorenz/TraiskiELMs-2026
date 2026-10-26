@@ -90,9 +90,12 @@ export function toUser(row) {
     isOwner: Boolean(row.is_owner),
     authenticatorLinked: Boolean(row.totp_enabled_at),
     passwordUpdatedAt: formatTimestamp(row.password_updated_at),
-    lastActive: row.last_login_at
-      ? [formatTimestamp(row.last_login_at), row.last_login_device, row.last_login_ip].filter(Boolean).join(" · ")
-      : "Not logged in yet",
+    // Only the Super Admin receives login data (null: not shown).
+    lastActive: !("last_login_at" in row)
+      ? null
+      : row.last_login_at
+        ? [formatTimestamp(row.last_login_at), row.last_login_device, row.last_login_ip].filter(Boolean).join(" · ")
+        : "Not logged in yet",
   };
 }
 

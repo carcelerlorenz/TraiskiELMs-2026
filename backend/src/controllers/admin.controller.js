@@ -4,6 +4,8 @@ import { logActivity } from "../utils/activityLog.js";
 import { notifyUsers } from "../utils/notify.js";
 import { clearBlockedWords } from "../utils/profanity.js";
 import { messages } from "../utils/messages.js";
+import { isOwner } from "../middleware/owner.middleware.js";
+import { loginLogActions } from "../utils/loginEvents.js";
 
 const contentTables = {
     assignments: { table: "assignments", key: "assignment_id", label: "Assignment" },
@@ -479,23 +481,50 @@ export async function getTeachingActivity(req, res) {
 
 
 // ACTIVITY LOGS (most recent first)
+// The Super Admin sees every entry with its IP address and device. Other
+// admins see neither IP nor device, no login or session entries, and nothing
+// done by or naming the Super Admin's account; decided here, not on the page.
 export async function getActivityLogs(req, res) {
     try {
-        const [rows] = await pool.query(
-            `SELECT
-                l.log_id,
-                l.action,
-                l.target,
-                l.category,
-                l.created_at,
-                l.ip_address,
-                l.device,
-                COALESCE(CONCAT(u.first_name, ' ', u.last_name), 'System') AS actor_name
-             FROM activity_logs l
-             LEFT JOIN users u ON u.user_id = l.actor_id
-             ORDER BY l.created_at DESC, l.log_id DESC
-             LIMIT 500`
-        );
+        const owner = await isOwner(req.user.user_id);
+        const [rows] = owner
+            ? await pool.query(
+                `SELECT
+                    l.log_id,
+                    l.action,
+                    l.target,
+                    l.category,
+                    l.created_at,
+                    l.ip_address,
+                    l.device,
+                    COALESCE(CONCAT(u.first_name, ' ', u.last_name), 'System') AS actor_name
+                 FROM activity_logs l
+                 LEFT JOIN users u ON u.user_id = l.actor_id
+                 ORDER BY l.created_at DESC, l.log_id DESC
+                 LIMIT 500`
+            )
+            : await pool.query(
+                `SELECT
+                    l.log_id,
+                    l.action,
+                    l.target,
+                    l.category,
+                    l.created_at,
+                    COALESCE(CONCAT(u.first_name, ' ', u.last_name), 'System') AS actor_name
+                 FROM activity_logs l
+                 LEFT JOIN users u ON u.user_id = l.actor_id
+                 LEFT JOIN user_profiles p ON p.user_id = l.actor_id
+                 WHERE l.action NOT IN (?)
+                   AND COALESCE(p.is_owner, 0) = 0
+                   AND NOT EXISTS (
+                       SELECT 1 FROM users o JOIN user_profiles op ON op.user_id = o.user_id
+                       WHERE op.is_owner = 1
+                         AND (l.target = o.username OR l.target LIKE CONCAT('%(', o.username, ')%') OR l.target LIKE CONCAT(o.username, ':%'))
+                   )
+                 ORDER BY l.created_at DESC, l.log_id DESC
+                 LIMIT 500`,
+                [loginLogActions]
+            );
 
         res.status(200).json({
             success: true,
