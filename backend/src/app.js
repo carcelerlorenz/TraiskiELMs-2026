@@ -3,6 +3,7 @@ import cors from "cors";
 import userRoutes from "./routes/user.routes.js";
 import subjectRoutes from "./routes/subject.routes.js";
 import authRoutes from "./routes/auth.routes.js";
+import schoolMailRoutes from "./routes/schoolMail.routes.js";
 import announcementRoutes from './routes/announcement.routes.js';
 import notificationRoutes from './routes/notification.routes.js';
 import messageRoutes from './routes/message.routes.js';
@@ -113,6 +114,7 @@ app.get("/", (req, res) => {
 app.use("/api/users", userRoutes);
 app.use("/api/subjects", subjectRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/school-mail", schoolMailRoutes);
 
 app.use('/api/announcements', announcementRoutes);
 app.use('/api/notifications', notificationRoutes);

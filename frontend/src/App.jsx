@@ -27,6 +27,7 @@ import NotificationsPage from "./pages/shared/NotificationsPage";
 import LegalInformationPage from "./pages/shared/LegalInformationPage";
 import PortalLoadingScreen from "./components/PortalLoadingScreen";
 import AdminShell from "./pages/admin/AdminShell";
+import SchoolMailPage from "./pages/shared/SchoolMailPage";
 import NotFoundPage from "./pages/shared/NotFoundPage";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "./components/UIFeedback";
 import { TeacherDataContext } from "./contexts/teacherData";
@@ -56,6 +57,7 @@ const rolePages = {
     "Profile",
     "Help & Support",
     "Notifications",
+    "School Mail",
   ]),
   teacher: new Set([
     "Dashboard",
@@ -72,6 +74,7 @@ const rolePages = {
     "Profile",
     "Help & Support",
     "Notifications",
+    "School Mail",
   ]),
   admin: new Set([
     "Dashboard",
@@ -85,6 +88,7 @@ const rolePages = {
     "Reports & Logs",
     "System Settings",
     "Notifications",
+    "School Mail",
   ]),
 };
 
@@ -210,10 +214,13 @@ function App() {
   const { findSection, teacherSubjects } = teacherStore;
   const studentStore = useStudentStore(userRole === "student" ? sessionKey : null);
   const { findSubject } = studentStore;
-  const { notifications, setNotifications, unreadMessages, peerHasNew, markPeerSeen, refreshActivity } =
+  const { notifications, setNotifications, unreadMessages, unreadSchoolMail, peerHasNew, markPeerSeen, refreshActivity } =
     usePortalActivity(sessionKey, { withMessages: userRole !== "admin" });
-  // Menu badges for students and teachers: unread chats and new Peer Learning activity.
-  const menuBadges = userRole === "admin" ? {} : { Messages: unreadMessages, "Peer Learning": peerHasNew };
+  // Menu badges: unread School Mail for everyone; unread chats and new Peer
+  // Learning activity for students and teachers.
+  const menuBadges = userRole === "admin"
+    ? { "School Mail": unreadSchoolMail }
+    : { Messages: unreadMessages, "Peer Learning": peerHasNew, "School Mail": unreadSchoolMail };
 
   if (pendingRestore) {
     if (pendingRestore.page === "Class Workspace") {
@@ -765,7 +772,7 @@ function App() {
       {loadingMessage && <PortalLoadingScreen message={loadingMessage} />}
       <Header
         onMenuClick={() => setSidebarOpen(true)}
-        menuHasNew={unreadMessages > 0 || peerHasNew}
+        menuHasNew={unreadMessages > 0 || peerHasNew || unreadSchoolMail > 0}
         onNavigate={goToPage}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((current) => !current)}
@@ -846,6 +853,8 @@ function App() {
               notifications={notifications}
               setNotifications={setNotifications}
             />
+          ) : activePage === "School Mail" ? (
+            <SchoolMailPage onRead={refreshActivity} />
           ) : userRole === "admin" ? (
             <AdminShell
               activePage={activePage}

@@ -41,67 +41,13 @@ This is an automatic message from TraiSki, the learning management system of SRT
 const attachments = () => (logo ? [{ filename: "srtvhs-logo.png", content: logo, cid: "srtvhs-logo" }] : []);
 const paragraph = (text, color = "#57534e") => `<p style="margin:0 0 12px;font-size:14px;line-height:21px;color:${color};">${text}</p>`;
 
-// An email with a 6-digit code: subject, plain text (for apps that do not
-// show HTML), the designed version and its logo. No links that log anyone in.
-function codeEmail({ subject, heading, intro, code, minutes, notMe }) {
-    const text = `${intro}
-
-${code}
-
-The code expires in ${minutes} minutes. Do not share it with anyone.
-${notMe}
-
-San Rafael Technological and Vocational High School`;
+// A School Mail message as a real email (MAIL_DRIVER=gmail or brevo, see
+// utils/schoolMail.js): subject, plain text, the designed version and its logo.
+const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+export function schoolMailEmail(subject, body) {
     const html = layout({
-        heading,
-        body: `<p style="margin:10px 0 18px;font-size:14px;line-height:21px;color:#57534e;">${intro}</p>
-<div style="text-align:center;margin:0 0 18px;">
-<span style="display:inline-block;padding:14px 22px;border:2px solid ${gold};border-radius:12px;background:#fffbeb;font-size:32px;font-weight:bold;letter-spacing:8px;color:${red};font-family:'Courier New',monospace;">${code}</span>
-</div>
-${paragraph(`The code expires in <b>${minutes} minutes</b>. Do not share it with anyone.`)}
-${paragraph(notMe, "#78716c")}`,
+        heading: escapeHtml(subject),
+        body: `<div style="margin-top:10px;">${String(body).split(/\n{2,}/).map((part) => paragraph(escapeHtml(part).replace(/\n/g, "<br>"))).join("")}</div>`,
     });
-    return { subject, text, html, attachments: attachments() };
-}
-
-export const loginCodeEmail = (code, minutes) => codeEmail({
-    subject: "Your TraiSki login code",
-    heading: "Login code",
-    intro: "Use this code to finish logging in to TraiSki.",
-    code,
-    minutes,
-    notMe: "If you did not try to log in, change your password.",
-});
-
-export const recoveryCodeEmail = (code, minutes) => codeEmail({
-    subject: "Your TraiSki password reset code",
-    heading: "Password reset code",
-    intro: "Use this code to reset your TraiSki password.",
-    code,
-    minutes,
-    notMe: "If you did not request this, ignore this email.",
-});
-
-export const personalEmailCodeEmail = (code, minutes) => codeEmail({
-    subject: "Verify your email for TraiSki",
-    heading: "Verification code",
-    intro: "Use this code to add this email to your TraiSki account.",
-    code,
-    minutes,
-    notMe: "If you did not request this, ignore this email.",
-});
-
-// Sent after a password reset through "Can't access your account?".
-export function passwordChangedEmail() {
-    const text = `Your password was changed.
-
-Other devices were logged out. If you did not do this, contact your school administrator.
-
-San Rafael Technological and Vocational High School`;
-    const html = layout({
-        heading: "Your password was changed.",
-        body: `<p style="margin:10px 0 12px;font-size:14px;line-height:21px;color:#57534e;">Other devices were logged out.</p>
-${paragraph("If you did not do this, contact your school administrator.", "#78716c")}`,
-    });
-    return { subject: "Your TraiSki password was changed", text, html, attachments: attachments() };
+    return { text: `${body}\n\nSan Rafael Technological and Vocational High School`, html, attachments: attachments() };
 }

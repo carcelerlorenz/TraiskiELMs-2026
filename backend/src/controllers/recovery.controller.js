@@ -9,6 +9,7 @@ import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsEr
 import { forgetTrustedDevices } from "./auth.controller.js";
 import { matchingStep } from "../utils/totp.js";
 import { messages } from "../utils/messages.js";
+import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 
 // "Can't access your account?": 1. who are you, 2. verify it is you, by
 // typing the account's full mobile number and then the code texted to it, or
@@ -247,6 +248,7 @@ export async function setRecoveredPassword(req, res) {
         // A locked account (too many wrong passwords) can log in right away.
         await clearLoginLock(user);
         await logActivity(req, "Password reset through account recovery", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+        await notifyBySchoolMail(user.user_id, schoolMailNotices.passwordChanged());
         res.json({ success: true, message: "Password changed." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRelativeTime } from "../utils/dateTime";
-import { discussionRequests, messageRequests, notificationRequests } from "../utils/sharedApi";
+import { discussionRequests, messageRequests, notificationRequests, schoolMailRequests } from "../utils/sharedApi";
 import useVisibleInterval from "./useVisibleInterval";
 
 const refreshMs = 30_000;
@@ -30,7 +30,7 @@ function toNotification(row) {
 // `setNotifications(updater)` works like a state setter: the pages change the
 // list locally and each change (read, unread, removed) is sent to the backend.
 export default function usePortalActivity(sessionKey, { withMessages = true } = {}) {
-  const empty = { key: sessionKey, notifications: [], unreadMessages: 0, peerNewPosts: 0 };
+  const empty = { key: sessionKey, notifications: [], unreadMessages: 0, peerNewPosts: 0, unreadSchoolMail: 0 };
   const [state, setState] = useState({ ...empty, key: null });
   const current = state.key === sessionKey ? state : empty;
   const notificationsRef = useRef(current.notifications);
@@ -45,8 +45,9 @@ export default function usePortalActivity(sessionKey, { withMessages = true } = 
       notificationRequests.list(),
       withMessages ? messageRequests.conversations() : Promise.resolve([]),
       withMessages ? discussionRequests.activity() : Promise.resolve({ newPosts: 0 }),
+      schoolMailRequests.unread(),
     ]).then(
-      ([notifications, conversations, peer]) =>
+      ([notifications, conversations, peer, schoolMail]) =>
         setState((previous) => ({
           key: sessionKey,
           notifications:
@@ -61,6 +62,10 @@ export default function usePortalActivity(sessionKey, { withMessages = true } = 
             peer.status === "fulfilled"
               ? peer.value.newPosts
               : previous.key === sessionKey ? previous.peerNewPosts : 0,
+          unreadSchoolMail:
+            schoolMail.status === "fulfilled"
+              ? schoolMail.value
+              : previous.key === sessionKey ? previous.unreadSchoolMail : 0,
         })),
     );
   }, [sessionKey, withMessages]);
@@ -104,6 +109,7 @@ export default function usePortalActivity(sessionKey, { withMessages = true } = 
     notifications: current.notifications,
     setNotifications,
     unreadMessages: current.unreadMessages,
+    unreadSchoolMail: current.unreadSchoolMail,
     // A dot on Peer Learning: unread Peer Learning notifications (replies,
     // approvals...) or new posts in the user's subjects.
     peerHasNew:

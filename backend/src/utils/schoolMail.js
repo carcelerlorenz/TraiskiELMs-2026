@@ -1,0 +1,79 @@
+import "dotenv/config";
+import pool from "../config/database.js";
+import { sendEmail } from "./email.js";
+import { schoolMailEmail } from "./emailTemplates.js";
+
+// Every message TraiSki sends to a person goes through sendSchoolMail(), to
+// their school email (users.email, username@srtvhs.edu.ph). MAIL_DRIVER in
+// .env picks where it goes:
+//   internal (default)  the School Mail page in TraiSki (table school_mail);
+//                       the school's domain has no mail server
+//   gmail | brevo       a real email through that service (utils/email.js),
+//                       for when the school email can receive mail
+const drivers = { internal: "internal", gmail: "Gmail", brevo: "Brevo" };
+const requested = (process.env.MAIL_DRIVER || "internal").trim().toLowerCase();
+export const mailDriver = drivers[requested] ? requested : "internal";
+if (!drivers[requested]) console.warn(`MAIL_DRIVER=${requested} is not known; using internal.`);
+
+// Sends { subject, body } (plain text, short paragraphs) to the user.
+export async function sendSchoolMail(userId, { subject, body }) {
+    const [[user]] = await pool.query("SELECT email FROM users WHERE user_id = ?", [userId]);
+    if (!user?.email) return;
+    if (mailDriver === "internal") {
+        await pool.query(
+            "INSERT INTO school_mail (user_id, to_address, subject, body) VALUES (?, ?, ?, ?)",
+            [userId, user.email, subject.slice(0, 200), body]
+        );
+        return;
+    }
+    const message = schoolMailEmail(subject, body);
+    await sendEmail(user.email, subject, message.text, { html: message.html, attachments: message.attachments, only: drivers[mailDriver] });
+}
+
+// For notices after an action that already happened: a mail that cannot be
+// sent is logged and never undoes or fails the action.
+export function notifyBySchoolMail(userId, mail) {
+    return sendSchoolMail(userId, mail).catch((error) => console.error("School Mail:", error.message));
+}
+
+// The account notices, in one place so the wording stays the same.
+const when = () => new Date().toLocaleString("en-US", { timeZone: "Asia/Manila", dateStyle: "medium", timeStyle: "short" });
+const ifNotYou = "If this was not you, contact your school administrator.";
+export const schoolMailNotices = {
+    welcome: ({ email, username }) => ({
+        subject: "Welcome to TraiSki",
+        body: `Your school account is ready.\n\nSchool email: ${email}\nUsername: ${username}\n\nMessages from TraiSki arrive in this inbox.`,
+    }),
+    passwordChanged: () => ({
+        subject: "Your password was changed.",
+        body: `Your TraiSki password was changed on ${when()}. Other devices were logged out.\n\n${ifNotYou}`,
+    }),
+    passwordResetByAdmin: () => ({
+        subject: "Password reset by administrator.",
+        body: `A school administrator reset your TraiSki password on ${when()}. Use the temporary password they gave you; it must be changed at login.`,
+    }),
+    accountLocked: (minutes) => ({
+        subject: `Account locked for ${minutes} minutes.`,
+        body: `5 wrong passwords were entered for your account on ${when()}. Logging in is blocked for ${minutes} minutes.\n\n${ifNotYou}`,
+    }),
+    accountUnlocked: () => ({
+        subject: "Account unlocked.",
+        body: `A school administrator unlocked your account on ${when()}.`,
+    }),
+    newLogin: (device, ip) => ({
+        subject: `New login: ${device}`,
+        body: `Your account was used to log in on ${when()}.\n\nDevice: ${device}\nIP address: ${ip ?? "Unknown"}\n\n${ifNotYou}`,
+    }),
+    authenticatorLinked: () => ({
+        subject: "Authenticator app linked.",
+        body: `An authenticator app was linked to your account on ${when()}.\n\n${ifNotYou}`,
+    }),
+    authenticatorRemoved: (byAdmin = false) => ({
+        subject: "Authenticator app removed.",
+        body: `${byAdmin ? "A school administrator removed" : "The authenticator app was removed from"} your account on ${when()}.${byAdmin ? "" : `\n\n${ifNotYou}`}`,
+    }),
+    mobileChanged: (hint) => ({
+        subject: "Mobile number changed.",
+        body: `The mobile number on your account was changed to ${hint} on ${when()}. Login codes are texted to it.\n\n${ifNotYou}`,
+    }),
+};

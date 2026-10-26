@@ -1,9 +1,10 @@
 import "dotenv/config";
 import nodemailer from "nodemailer";
 
-// Email goes through Gmail and/or Brevo, whichever is set in .env. With both,
-// Brevo is a backup used only when Gmail fails (EMAIL_PRIMARY=brevo swaps
-// them). With neither, email is off and nothing is sent.
+// Real email through Gmail or Brevo, whichever keys are set in .env. Not
+// used by default: it is the MAIL_DRIVER=gmail / brevo option of
+// sendSchoolMail() (utils/schoolMail.js), for when school emails can receive
+// mail. EMAIL_PRIMARY=brevo puts Brevo first when both are set.
 const allProviders = [
     process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD && {
         name: "Gmail",

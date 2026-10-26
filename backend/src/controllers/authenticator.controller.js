@@ -3,6 +3,7 @@ import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { matchingStep, newSecret, otpauthUrl } from "../utils/totp.js";
+import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 
 // Linking an authenticator app (Google or Microsoft Authenticator) from the
 // profile, so "Can't access your account?" can verify with its code instead
@@ -54,6 +55,7 @@ export async function confirmAuthenticator(req, res) {
             [step, req.user.user_id]
         );
         await logActivity(req, "Authenticator app linked", req.user.username, "Security");
+        await notifyBySchoolMail(req.user.user_id, schoolMailNotices.authenticatorLinked());
         res.json({ success: true, message: "Authenticator app linked." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
@@ -73,6 +75,7 @@ export async function removeAuthenticator(req, res) {
             [req.user.user_id]
         );
         await logActivity(req, "Authenticator app removed", req.user.username, "Security");
+        await notifyBySchoolMail(req.user.user_id, schoolMailNotices.authenticatorRemoved());
         res.json({ success: true, message: "Authenticator app removed." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;

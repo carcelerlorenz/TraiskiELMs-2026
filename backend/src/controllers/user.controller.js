@@ -5,9 +5,10 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
 import { logActivity } from "../utils/activityLog.js";
 import { forgetTrustedDevices } from "./auth.controller.js";
-import { normalizePhone } from "../utils/sms.js";
+import { normalizePhone, phoneHint } from "../utils/sms.js";
 import { isOwner } from "../middleware/owner.middleware.js";
 import { messages } from "../utils/messages.js";
+import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 
 // Teaches (or co-teaches) active class `c`; for the subqueries below.
 const teachesClass = `c.status = 'active' AND (c.teacher_id = u.user_id
@@ -348,6 +349,7 @@ export async function createUser(req, res) {
             );
         }
         await logActivity(req, "Account created", `${first_name} ${last_name}`, "User");
+        await notifyBySchoolMail(result.insertId, schoolMailNotices.welcome({ email: String(email).trim(), username: String(username).trim() }));
 
         const [users] = await pool.query(`${userSelect} WHERE u.user_id = ?`, [result.insertId]);
 
@@ -531,6 +533,9 @@ export async function importUsers(req, res) {
             }
         }
         await connection.commit();
+        for (const row of ready) {
+            if (row.user_id) await notifyBySchoolMail(row.user_id, schoolMailNotices.welcome({ email: row.email, username: row.username }));
+        }
 
         const students = ready.filter((row) => row.role === "student").length;
         await logActivity(
@@ -608,6 +613,7 @@ export async function unlockUser(req, res) {
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
         await clearLoginLock(user);
         await logActivity(req, "Account unlocked", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+        await notifyBySchoolMail(user.user_id, schoolMailNotices.accountUnlocked());
         res.json({ success: true, message: "Account unlocked." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
@@ -627,6 +633,7 @@ export async function removeUserAuthenticator(req, res) {
             [user.user_id]
         );
         await logActivity(req, "Authenticator app removed by admin", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+        await notifyBySchoolMail(user.user_id, schoolMailNotices.authenticatorRemoved(true));
         res.json({ success: true, message: "Authenticator app removed." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
@@ -771,6 +778,7 @@ export async function resetPassword(req, res) {
         // A person locked out by wrong passwords can log in with the new one right away.
         await clearLoginLock(users[0]);
 
+        await notifyBySchoolMail(id, schoolMailNotices.passwordResetByAdmin());
         const name = `${users[0].first_name} ${users[0].last_name}`;
         await logActivity(
             req,
@@ -873,7 +881,11 @@ export async function updateUser(req, res) {
 
         // Status-only toggles (deactivate/reactivate) do not send profile fields.
         if (req.body.profile !== false) {
+            const [[before]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [id]);
             await saveProfile(id, req.body);
+            if (req.body.contact_number && before?.contact_number && before.contact_number !== req.body.contact_number) {
+                await notifyBySchoolMail(id, schoolMailNotices.mobileChanged(phoneHint(req.body.contact_number)));
+            }
         }
 
         const name = `${first_name} ${last_name}`;

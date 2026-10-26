@@ -11,6 +11,13 @@ export const notificationRequests = {
   remove: (id) => API.delete(`/notifications/${id}`),
 };
 
+// School Mail: the signed-in person's own inbox (read-only).
+export const schoolMailRequests = {
+  list: () => API.get("/school-mail").then((response) => response.data.data),
+  unread: () => API.get("/school-mail/unread").then((response) => response.data.data.unread),
+  open: (id) => API.get(`/school-mail/${id}`).then((response) => response.data.data),
+};
+
 export const messageRequests = {
   contacts: () => API.get("/messages/contacts").then((response) => response.data.data),
   conversations: () => API.get("/messages/conversations").then((response) => response.data.data),

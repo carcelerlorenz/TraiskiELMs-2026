@@ -11,6 +11,7 @@ import { describeDevice, requestIp } from "../utils/device.js";
 import { clearSessionCookie, deviceCookieName, readCookie, setDeviceCookie, setSessionCookie } from "../utils/session.js";
 import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 import { messages } from "../utils/messages.js";
+import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
 const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
@@ -297,6 +298,7 @@ export async function verifySignInCode(req, res) {
                  ON DUPLICATE KEY UPDATE contact_number = VALUES(contact_number)`,
                 [challenge.user_id, challenge.phone]
             );
+            await notifyBySchoolMail(challenge.user_id, schoolMailNotices.mobileChanged(phoneHint(challenge.phone)));
         }
         const [[user]] = await pool.query(
             "SELECT user_id, first_name, last_name, email, username, role FROM users WHERE user_id = ?",
@@ -315,7 +317,7 @@ export async function verifySignInCode(req, res) {
 // Signs the user in on this device and answers with their account.
 async function finishSignIn(res, user, remember) {
     const [profiles] = await pool.query(
-        "SELECT must_change_password, is_owner FROM user_profiles WHERE user_id = ?",
+        "SELECT must_change_password, is_owner, last_login_device FROM user_profiles WHERE user_id = ?",
         [user.user_id]
     );
     const mustChangePassword = Boolean(profiles[0]?.must_change_password);
@@ -329,6 +331,11 @@ async function finishSignIn(res, user, remember) {
         [user.user_id, ip, device]
     );
     await logActivity(res.req, "Logged in", `${user.first_name} ${user.last_name} (${user.username})`, "Security", user.user_id);
+    // A login from another kind of device than last time (not the first login).
+    const previousDevice = profiles[0]?.last_login_device;
+    if (previousDevice && device && previousDevice !== device) {
+        await notifyBySchoolMail(user.user_id, schoolMailNotices.newLogin(device, ip));
+    }
 
     // The token goes in an httpOnly cookie (utils/session.js), never to
     // the page's scripts.
@@ -419,7 +426,10 @@ export async function login(req, res) {
             recordFailedLogin();
             const triesLeft = await req.recordLoginFailure?.(user.user_id);
             // Shown to the admin in Reports & Logs (Security).
-            if (triesLeft === 0) await logActivity(req, "Account locked after 5 wrong passwords", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+            if (triesLeft === 0) {
+                await logActivity(req, "Account locked after 5 wrong passwords", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+                await notifyBySchoolMail(user.user_id, schoolMailNotices.accountLocked(loginLockMinutes));
+            }
             return res.status(401).json({
                 success: false,
                 message: wrongPasswordMessage(triesLeft)
@@ -503,6 +513,7 @@ export async function changePassword(req, res) {
             [userId]
         );
         await forgetTrustedDevices(userId);
+        await notifyBySchoolMail(userId, schoolMailNotices.passwordChanged());
         // Keep "remember me" as it was: a cookie with an expiry was remembered.
         await startSession(res, req.user, req.body.remember === true);
 
@@ -614,6 +625,9 @@ export async function updateMe(req, res) {
             }
         }
 
+        const [[before]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [req.user.user_id]);
+        const mobileChanged = phone !== undefined && phone !== (before?.contact_number ?? null);
+
         // Only the fields sent are changed (e.g. a photo-only save keeps the contact number).
         const changes = { contact_number: phone, office_hours, bio };
         const columns = Object.keys(changes).filter((key) => changes[key] !== undefined);
@@ -654,6 +668,7 @@ export async function updateMe(req, res) {
         const [users] = await pool.query(meSelect, [req.user.user_id]);
 
 
+        if (mobileChanged) await notifyBySchoolMail(req.user.user_id, schoolMailNotices.mobileChanged(phoneHint(phone)));
         return res.status(200).json({
             success: true,
             message: "Profile saved.",
