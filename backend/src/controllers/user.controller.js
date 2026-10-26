@@ -1,5 +1,5 @@
 import pool from "../config/database.js";
-import { ownerMinLength, passwordProblem, temporaryPassword } from "../utils/passwordRules.js";
+import { minLengthFor, passwordProblem, temporaryPassword } from "../utils/passwordRules.js";
 import { clearLoginLock, loginMaxTries } from "../middleware/rateLimit.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
@@ -317,7 +317,7 @@ export async function createUser(req, res) {
 
         const problem = accountProblem(req.body) || profileProblem(req.body) || await lrnProblem(req.body);
         if (problem) return problemResponse(res, problem);
-        const passwordIssue = passwordProblem(password);
+        const passwordIssue = passwordProblem(password, { minLength: minLengthFor({ role }) });
         if (passwordIssue) {
             return res.status(400).json({ success: false, message: passwordIssue });
         }
@@ -505,7 +505,7 @@ export async function importUsers(req, res) {
             return res.status(400).json({ success: false, message: "No valid rows to import." });
         }
 
-        for (const row of ready) row.password = temporaryPassword();
+        for (const row of ready) row.password = temporaryPassword(minLengthFor(row));
         const hashes = await Promise.all(ready.map((row) => bcrypt.hash(row.password, 10)));
         const [classRows] = await connection.query("SELECT class_id, name FROM classes WHERE status = 'active'");
 
@@ -739,8 +739,8 @@ export async function resetPassword(req, res) {
             });
         }
 
-        const [[target]] = await pool.query("SELECT is_owner FROM user_profiles WHERE user_id = ?", [id]);
-        const passwordIssue = passwordProblem(new_password, { minLength: target?.is_owner ? ownerMinLength : 8 });
+        const [[target]] = await pool.query("SELECT u.role, p.is_owner FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ?", [id]);
+        const passwordIssue = passwordProblem(new_password, { minLength: minLengthFor(target) });
         if (passwordIssue) {
             return res.status(400).json({ success: false, message: passwordIssue });
         }

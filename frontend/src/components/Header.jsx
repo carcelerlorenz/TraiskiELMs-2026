@@ -7,6 +7,7 @@ import {
   ChevronDown,
   CircleHelp,
   LogOut,
+  Smartphone,
   Moon,
   Sun,
   UserRound,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import useCurrentTime from "../hooks/useCurrentTime";
 import ChangePasswordDialog from "./ChangePasswordDialog";
+import AuthenticatorSetup from "./AuthenticatorSetup";
 import { formatRelativeTime } from "../utils/dateTime";
 import { savedUserIsOwner, savedUserName } from "../utils/savedUser";
 
@@ -52,6 +54,8 @@ function Header({
   const [isScrolled, setIsScrolled] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  // Admins: linking an authenticator app is optional (never asked at login).
+  const [showAuthenticator, setShowAuthenticator] = useState(false);
   const [toast, setToast] = useState("");
   useEffect(() => {
     if (!toast) return undefined;
@@ -423,6 +427,19 @@ function Header({
                   </span>
                   Change password
                 </button>}
+                {isAdmin && <button
+                  type="button"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    setShowAuthenticator(true);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-stone-700 hover:bg-stone-100"
+                >
+                  <span className="grid h-9 w-9 place-items-center rounded-lg bg-stone-100 text-stone-500">
+                    <Smartphone className="h-4.5 w-4.5" />
+                  </span>
+                  Authenticator app
+                </button>}
                 {[
                   ...(isAdmin ? [] : [["My profile", UserRound, "Profile"]]),
                   ["Help & support", CircleHelp, "Help & Support"],
@@ -472,6 +489,18 @@ function Header({
             setToast(message);
           }}
         />,
+        document.body,
+      )}
+      {/* Below the setup's own dialogs (z-[80]), which open over it. */}
+      {showAuthenticator && createPortal(
+        <div
+          className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-stone-950/55 p-3 backdrop-blur-sm sm:p-5"
+          onClick={(event) => event.target === event.currentTarget && setShowAuthenticator(false)}
+        >
+          <div className="w-full max-w-md">
+            <AuthenticatorSetup optional onClose={() => setShowAuthenticator(false)} />
+          </div>
+        </div>,
         document.body,
       )}
       {toast && createPortal(

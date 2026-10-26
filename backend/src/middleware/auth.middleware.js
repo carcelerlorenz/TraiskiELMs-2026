@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import pool from "../config/database.js";
 import { appRequestHeader, appRequestValue, oneSessionOnly, requestToken } from "../utils/session.js";
 import { messages } from "../utils/messages.js";
+import { passwordOnly } from "../utils/adminLogin.js";
 
 // Records activity for the online/away status in Messages, at most once a minute
 // per user. Never delays or fails the request.
@@ -48,7 +49,7 @@ export async function authenticateToken(req, res, next) {
     // role must stop working right away.
     // ...and a signed-out token, or one from before a password change, too.
     const [[account]] = await pool.query(
-      `SELECT u.status, u.role, p.tokens_valid_after, p.current_session_jti,
+      `SELECT u.status, u.role, p.is_owner, p.tokens_valid_after, p.current_session_jti,
               EXISTS (SELECT 1 FROM revoked_tokens r WHERE r.jti = ?) AS revoked
        FROM users u
        LEFT JOIN user_profiles p ON p.user_id = u.user_id
@@ -57,7 +58,10 @@ export async function authenticateToken(req, res, next) {
     );
     const issuedBeforeCutoff = account?.tokens_valid_after
       && decoded.iat < Math.floor(new Date(account.tokens_valid_after).getTime() / 1000);
-    if (!account || account.status !== "active" || account.role !== decoded.role || account.revoked || issuedBeforeCutoff) {
+    // A setup-only login (link an authenticator app) from before admins and
+    // the Super Admin were exempted: ended, so they log in with the password.
+    const staleSetup = decoded.link && account && passwordOnly(account.role, account.is_owner);
+    if (!account || account.status !== "active" || account.role !== decoded.role || account.revoked || issuedBeforeCutoff || staleSetup) {
       return res.status(403).json({
         success: false,
         code: "SESSION_ENDED",

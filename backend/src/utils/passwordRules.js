@@ -7,9 +7,12 @@ import crypto from "crypto";
 // Easy words that make a password guessable; refused anywhere in a new password.
 const commonWords = ["password", "12345", "qwerty", "srtvhs", "traiski", "admin", "abc123", "iloveyou", "letmein"];
 
-// The Super Admin (System Owner) logs in without a code, so their password
-// must be longer.
+// The Super Admin (System Owner) and admins log in without a code
+// (SUPERADMIN_REQUIRE_OTP, ADMIN_REQUIRE_OTP), so their passwords must be
+// longer.
 export const ownerMinLength = 12;
+// The shortest password allowed for this account: { role, is_owner }.
+export const minLengthFor = (account) => (account?.is_owner || account?.role === "admin" ? ownerMinLength : 8);
 
 export const passwordRules = rulesFor(8);
 export function rulesFor(minLength) {
@@ -24,7 +27,7 @@ export function rulesFor(minLength) {
 }
 
 // The message to show, or "" when the password is fine.
-// minLength: ownerMinLength for the Super Admin.
+// minLength: minLengthFor(account) (12 for the Super Admin and admins).
 export function passwordProblem(password, { minLength = 8 } = {}) {
     const value = String(password ?? "");
     if (value.length > 128) return "Password: maximum 128 characters.";

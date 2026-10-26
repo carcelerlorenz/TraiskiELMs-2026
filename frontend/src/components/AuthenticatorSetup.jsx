@@ -194,7 +194,9 @@ export function BackupCodes({ codes, username = "", tone = "portal" }) {
 }
 
 // "Authenticator app" in My Profile: link, link a new app, new backup codes, remove.
-export default function AuthenticatorSetup() {
+// optional: for admins and the Super Admin, who log in with the password
+// alone; onClose: a Close button (the header menu's dialog).
+export default function AuthenticatorSetup({ optional = false, onClose = null }) {
   const [status, setStatus] = useState(null);
   const [linking, setLinking] = useState(false);
   const [newCodes, setNewCodes] = useState(null);
@@ -224,6 +226,7 @@ export default function AuthenticatorSetup() {
               ? `Linked${status.enabled_at ? ` since ${formatSchoolDate(new Date(status.enabled_at), { month: "short", day: "numeric", year: "numeric" })}` : ""}. Backup codes left: ${status.backup_codes_left}.`
               : "Not linked."}
           </p>
+          {optional && <p className="mt-1 text-xs text-stone-500">Optional. Not required at login.</p>}
         </div>
       </div>
       {notice && <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700">{notice}</p>}
@@ -232,6 +235,7 @@ export default function AuthenticatorSetup() {
           <button type="button" onClick={() => { setNotice(""); setLinking(true); }} className={adminPrimaryButton}>{status.enabled ? "Link a new app" : "Set up"}</button>
           {status.enabled && <button type="button" onClick={() => setAsking("codes")} className={adminSecondaryButton}>New backup codes</button>}
           {status.enabled && <button type="button" onClick={() => setAsking("remove")} className={adminSecondaryButton}>Remove app</button>}
+          {onClose && <button type="button" onClick={onClose} className={adminSecondaryButton}>Close</button>}
         </div>
       )}
       {linking && (

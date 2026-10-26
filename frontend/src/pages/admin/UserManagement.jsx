@@ -52,11 +52,15 @@ const emptyUser = {
   guardianContact: "",
 };
 
+// Admin accounts log in with the password alone: 12 characters.
+const adminPasswordLength = (user) => (user?.role === "Admin" ? 12 : 10);
+
 function UserManagement({ store }) {
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("All roles");
   const [statusFilter, setStatusFilter] = useState("All statuses");
-  // "Authenticator not set up": accounts that have not linked an authenticator app yet.
+  // "Authenticator not set up": students and teachers who have not linked an
+  // authenticator app yet (admins and the Super Admin do not need one).
   const [securityFilter, setSecurityFilter] = useState("All accounts");
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
@@ -77,7 +81,7 @@ function UserManagement({ store }) {
 
   const [showErrors, setShowErrors] = useState(false);
   const openEditor = (user) => {
-    const draft = toAccountDraft(user.dbId ? user : { ...user, password: temporaryPassword(), autoUsername: true });
+    const draft = toAccountDraft(user.dbId ? user : { ...user, password: temporaryPassword(12), autoUsername: true });
     setSaveError("");
     setServerError(null);
     setShowErrors(false);
@@ -95,7 +99,7 @@ function UserManagement({ store }) {
         (!term || `${user.name} ${user.email} ${user.username} ${user.lrn} ${user.className} ${user.assignment}`.toLowerCase().includes(term)) &&
         (roleFilter === "All roles" || user.role === roleFilter) &&
         (statusFilter === "All statuses" || user.status === statusFilter) &&
-        (securityFilter === "All accounts" || !user.authenticatorLinked),
+        (securityFilter === "All accounts" || (!user.authenticatorLinked && user.role !== "Admin")),
     );
   }, [query, roleFilter, securityFilter, statusFilter, store.users]);
 
@@ -126,7 +130,7 @@ function UserManagement({ store }) {
       setShowErrors(true);
       return;
     }
-    if (!editing.dbId && !meetsPasswordRules(editing.password ?? "")) {
+    if (!editing.dbId && !meetsPasswordRules(editing.password ?? "", adminPasswordLength(editing))) {
       setSaveError(`The temporary password is too weak. ${passwordRuleMessage}`);
       return;
     }
@@ -150,7 +154,7 @@ function UserManagement({ store }) {
     setViewing(null);
     setPasswordNotice("");
     setPasswordResetError("");
-    setPasswordReset({ user, password: temporaryPassword(), forceChange: true, done: false });
+    setPasswordReset({ user, password: temporaryPassword(adminPasswordLength(user)), forceChange: true, done: false });
   };
 
   const submitPasswordReset = async () => {
@@ -333,7 +337,7 @@ function UserManagement({ store }) {
                   <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Temporary password</p>
                   <p className="mt-0.5 font-mono text-base font-semibold text-stone-900">{passwordReset.password}</p>
                 </div>
-                <button type="button" onClick={() => setPasswordReset((current) => ({ ...current, password: temporaryPassword() }))} className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red">Make another</button>
+                <button type="button" onClick={() => setPasswordReset((current) => ({ ...current, password: temporaryPassword(adminPasswordLength(current.user)) }))} className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red">Make another</button>
               </div>
               <label className="flex items-start gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-600"><input type="checkbox" checked={passwordReset.forceChange} onChange={(event) => setPasswordReset((current) => ({ ...current, forceChange: event.target.checked }))} className="mt-1 h-4 w-4 accent-school-red" /><span><b className="block text-stone-800">They choose a new password at next login</b>Recommended, so only they know their password.</span></label>
               {passwordResetError && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{passwordResetError}</p>}

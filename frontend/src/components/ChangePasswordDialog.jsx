@@ -3,8 +3,8 @@ import { Eye, EyeOff } from "lucide-react";
 import API from "../utils/api";
 import { AdminModal, adminFieldClass, adminPrimaryButton, adminSecondaryButton } from "./admin/AdminUI";
 import PasswordChecklist from "./PasswordChecklist";
-import { meetsPasswordRules, ownerMinLength } from "../utils/passwordRules";
-import { savedUserIsOwner } from "../utils/savedUser";
+import { meetsPasswordRules } from "../utils/passwordRules";
+import { savedUserMinPasswordLength } from "../utils/savedUser";
 import { messages } from "../utils/messages.js";
 
 // "Change password" from the profile menu, for every role. The current
@@ -14,7 +14,7 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
   const [form, setForm] = useState({ current: "", next: "", confirm: "" });
   const [show, setShow] = useState(false);
   // The Super Admin needs a longer password.
-  const minLength = savedUserIsOwner() ? ownerMinLength : 8;
+  const minLength = savedUserMinPasswordLength();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const set = (key) => (event) => {

@@ -8,7 +8,7 @@ const levels = {
 };
 
 // Under a new-password field: a strength bar (weak, medium, strong) and the
-// password rule as a live checklist. minLength: 12 for the Super Admin.
+// password rule as a live checklist. minLength: 12 for the Super Admin and admins.
 export default function PasswordChecklist({ value, minLength = 8 }) {
   const strength = passwordStrength(value, minLength);
   const [label, width, barColor, textColor] = strength ? levels[strength.level] : ["", "w-0", "", ""];
