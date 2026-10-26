@@ -10,8 +10,6 @@ import { loginLockMinutes } from "../middleware/rateLimit.js";
 import { describeDevice, requestIp } from "../utils/device.js";
 import { clearSessionCookie, deviceCookieName, readCookie, setDeviceCookie, setSessionCookie } from "../utils/session.js";
 import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
-import { emailEnabled, EmailError, sendEmail } from "../utils/email.js";
-import { loginCodeEmail } from "../utils/emailTemplates.js";
 import { messages } from "../utils/messages.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
@@ -93,18 +91,17 @@ const resendWaitSeconds = 60;
 
 const hashCode = (challengeId, code) => crypto.createHash("sha256").update(`${challengeId}:${code}`).digest("hex");
 
-// Sends a fresh 6-digit code for this login by text ({ phone }) or email
-// ({ email }). Throws a SendLimit error when too many codes went out recently
-// (each SMS costs money).
+// Sends a fresh 6-digit code for this login by text. Throws a SendLimit
+// error when too many codes went out recently (each SMS costs money).
 class SendLimit extends Error {}
-async function sendSignInCode(challenge, { phone = null, email = null }) {
+async function sendSignInCode(challenge, phone) {
     const [[recent]] = await pool.query(
         `SELECT COALESCE(SUM(sends), 0) AS sends FROM sign_in_challenges
          WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE`,
         [challenge.user_id]
     );
     if (Number(recent.sends) >= maxSendsPerUserPer15Minutes || challenge.sends >= maxSendsPerChallenge) {
-        throw new SendLimit("Too many codes were requested. Please wait 15 minutes and try again.");
+        throw new SendLimit("Too many attempts. Try again in 15 minutes.");
     }
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
     await pool.query(
@@ -114,67 +111,43 @@ async function sendSignInCode(challenge, { phone = null, email = null }) {
          WHERE challenge_id = ?`,
         [phone, hashCode(challenge.challenge_id, code), challenge.challenge_id]
     );
-    const text = `${code} is your TraiSki login code. It expires in ${codeLifetimeMinutes} minutes. Do not share it with anyone.`;
-    if (email) {
-        const message = loginCodeEmail(code, codeLifetimeMinutes);
-        await sendEmail(email, message.subject, message.text, { html: message.html, attachments: message.attachments });
-    } else {
-        await sendSms(phone, text);
-    }
+    await sendSms(phone, `${code} is your TraiSki login code. It expires in ${codeLifetimeMinutes} minutes. Do not share it with anyone.`);
     return code;
 }
 
-// A code that could not go out: too many sends, or the SMS/email service failed.
+// A code that could not go out: too many sends, or the SMS service failed.
 function sendProblem(res, error) {
     if (error instanceof SendLimit) return res.status(429).json({ success: false, message: error.message });
-    if (error instanceof SmsError || error instanceof EmailError) {
+    if (error instanceof SmsError) {
         console.error(error.message);
-        const what = error instanceof EmailError ? "email" : "text message";
-        return res.status(502).json({ success: false, message: `Unable to send ${what}.` });
+        return res.status(502).json({ success: false, message: "Unable to send text message." });
     }
     return null;
 }
 
-// "ju•••@gmail.com"
-const emailHint = (email) => {
-    const [name, domain] = email.split("@");
-    return `${name.slice(0, 2)}•••@${domain}`;
-};
-
-// Where emailed codes go: the account's "email for login codes" (the school
-// email it logs in with may not receive mail). Null when not set.
-async function accountEmail(userId) {
-    if (!emailEnabled) return null;
-    const [[profile]] = await pool.query("SELECT code_email FROM user_profiles WHERE user_id = ?", [userId]);
-    return profile?.code_email || null;
-}
-
 // The ways this account can get a code, for "Other ways to get your code":
-// its saved mobile number and its email for login codes (hints only).
+// its saved mobile number (hint only).
 async function codeWays(userId) {
     const [[profile]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [userId]);
     const phone = normalizePhone(profile?.contact_number);
-    const email = await accountEmail(userId);
-    return { text: phone ? phoneHint(phone) : null, email: email ? emailHint(email) : null };
+    return { text: phone ? phoneHint(phone) : null };
 }
 
 // What the login page needs for the code step. In demo mode (no SMS
 // service configured) the code itself is included so it can be shown.
 // `req` decides whether a demo code may be shown (utils/sms.js demoCodeAllowed).
-function codeStepResponse(req, challenge, phone, code, email = null, ways = null) {
-    const showDemoCode = !email && demoCodeAllowed(req);
+function codeStepResponse(req, challenge, phone, code, ways = null) {
     return {
         ways,
         two_step: true,
         challenge: challenge.challenge_id,
-        method: email ? "email" : "sms",
-        needs_phone: !phone && !email,
+        method: "sms",
+        needs_phone: !phone,
         phone_hint: phone ? phoneHint(phone) : null,
-        email_hint: email ? emailHint(email) : null,
-        resend_after: phone || email ? resendWaitSeconds : 0,
+        resend_after: phone ? resendWaitSeconds : 0,
         trust_days: trustDays,
-        demo: !email && smsDemoMode,
-        ...(showDemoCode && code ? { demo_code: code } : {})
+        demo: smsDemoMode,
+        ...(demoCodeAllowed(req) && code ? { demo_code: code } : {})
     };
 }
 
@@ -186,33 +159,21 @@ async function startSignInChallenge(res, user, remember) {
         [challenge.challenge_id, user.user_id, remember ? 1 : 0]
     );
     const [[profile]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [user.user_id]);
-    let phone = normalizePhone(profile?.contact_number);
-    const ways = await codeWays(user.user_id);
+    const phone = normalizePhone(profile?.contact_number);
 
-    // A text to the saved number first; email when there is no number.
-    // "Other ways to get your code" switches (sendSignInCodeBy).
-    let email = phone ? null : await accountEmail(user.user_id);
     let code = null;
-    if (phone || email) {
+    if (phone) {
         try {
-            code = await sendSignInCode(challenge, phone ? { phone } : { email });
+            code = await sendSignInCode(challenge, phone);
         } catch (error) {
-            // The text did not go out: email it instead when the account has one.
-            email = error instanceof SmsError ? await accountEmail(user.user_id) : null;
-            try {
-                if (!email) throw error;
-                code = await sendSignInCode(challenge, { email });
-                phone = null;
-            } catch (finalError) {
-                if (sendProblem(res, finalError)) return;
-                throw finalError;
-            }
+            if (sendProblem(res, error)) return;
+            throw error;
         }
     }
     return res.status(200).json({
         success: true,
-        message: phone ? `We sent a code to ${phoneHint(phone)}.` : email ? `We emailed a code to ${emailHint(email)}.` : "Add your mobile number to finish logging in.",
-        data: codeStepResponse(res.req, challenge, phone, code, email, ways)
+        message: phone ? "Code sent." : "No mobile number saved.",
+        data: codeStepResponse(res.req, challenge, phone, code, await codeWays(user.user_id))
     });
 }
 
@@ -250,8 +211,8 @@ export async function setSignInPhone(req, res) {
             return res.status(429).json({ success: false, message: `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.` });
         }
         await pool.query("UPDATE sign_in_challenges SET new_phone = 1 WHERE challenge_id = ?", [challenge.challenge_id]);
-        const code = await sendSignInCode(challenge, { phone });
-        res.json({ success: true, message: `We sent a code to ${phoneHint(phone)}.`, data: codeStepResponse(req, challenge, phone, code, null, await codeWays(challenge.user_id)) });
+        const code = await sendSignInCode(challenge, phone);
+        res.json({ success: true, message: "Code sent.", data: codeStepResponse(req, challenge, phone, code, await codeWays(challenge.user_id)) });
     } catch (error) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -263,27 +224,22 @@ export async function setSignInPhone(req, res) {
 const waitBeforeResend = (res, challenge) =>
     res.status(429).json({ success: false, message: `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.` });
 
-// "Other ways to get your code": sends it by text or email instead. body: { challenge, method: "sms" | "email" }
+// "Other ways to get your code" > Text: sends the code to the saved number.
+// body: { challenge }
 export async function sendSignInCodeBy(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
-        // No wait here, so switching works at once; sendSignInCode still
-        // limits how many codes go out.
+        // No wait here, so it works at once; sendSignInCode still limits how
+        // many codes go out.
         const ways = await codeWays(challenge.user_id);
-        if (req.body.method === "email") {
-            const email = await accountEmail(challenge.user_id);
-            if (!email) return res.status(400).json({ success: false, message: "No email set up for login codes." });
-            const code = await sendSignInCode(challenge, { email });
-            return res.json({ success: true, message: `We emailed a code to ${emailHint(email)}.`, data: codeStepResponse(req, challenge, null, code, email, ways) });
-        }
         const [[profile]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [challenge.user_id]);
         const phone = normalizePhone(profile?.contact_number);
         if (!phone) {
-            return res.json({ success: true, message: "No mobile number saved.", data: codeStepResponse(req, challenge, null, null, null, ways) });
+            return res.json({ success: true, message: "No mobile number saved.", data: codeStepResponse(req, challenge, null, null, ways) });
         }
-        const code = await sendSignInCode(challenge, { phone });
-        res.json({ success: true, message: `We sent a code to ${phoneHint(phone)}.`, data: codeStepResponse(req, challenge, phone, code, null, ways) });
+        const code = await sendSignInCode(challenge, phone);
+        res.json({ success: true, message: "Code sent.", data: codeStepResponse(req, challenge, phone, code, ways) });
     } catch (error) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -292,21 +248,15 @@ export async function sendSignInCodeBy(req, res) {
     }
 }
 
-// Sends the code again (after a short wait), the same way. body: { challenge, method }
+// Sends the code again (after a short wait). body: { challenge }
 export async function resendSignInCode(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
         if (Number(challenge.seconds_since_send) < resendWaitSeconds) return waitBeforeResend(res, challenge);
-        if (req.body.method === "email") {
-            const email = await accountEmail(challenge.user_id);
-            if (!email) return res.status(400).json({ success: false, message: "No email set up for login codes." });
-            const code = await sendSignInCode(challenge, { email });
-            return res.json({ success: true, message: `We emailed a new code to ${emailHint(email)}.`, data: codeStepResponse(req, challenge, null, code, email, await codeWays(challenge.user_id)) });
-        }
         if (!challenge.phone) return res.status(400).json({ success: false, message: "No mobile number saved." });
-        const code = await sendSignInCode(challenge, { phone: challenge.phone });
-        res.json({ success: true, message: `We sent a new code to ${phoneHint(challenge.phone)}.`, data: codeStepResponse(req, challenge, challenge.phone, code, null, await codeWays(challenge.user_id)) });
+        const code = await sendSignInCode(challenge, challenge.phone);
+        res.json({ success: true, message: "Code sent.", data: codeStepResponse(req, challenge, challenge.phone, code, await codeWays(challenge.user_id)) });
     } catch (error) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -365,7 +315,7 @@ export async function verifySignInCode(req, res) {
 // Signs the user in on this device and answers with their account.
 async function finishSignIn(res, user, remember) {
     const [profiles] = await pool.query(
-        "SELECT must_change_password, is_owner, code_email, code_email_prompted FROM user_profiles WHERE user_id = ?",
+        "SELECT must_change_password, is_owner FROM user_profiles WHERE user_id = ?",
         [user.user_id]
     );
     const mustChangePassword = Boolean(profiles[0]?.must_change_password);
@@ -396,9 +346,7 @@ async function finishSignIn(res, user, remember) {
                 username: user.username,
                 role: user.role,
                 isOwner: Boolean(profiles[0]?.is_owner),
-                mustChangePassword,
-                // New accounts are asked once for a personal email (after the password change).
-                askPersonalEmail: Boolean(profiles[0]) && !profiles[0].code_email && !profiles[0].code_email_prompted
+                mustChangePassword
             }
         }
     });
@@ -588,8 +536,6 @@ const meSelect = `
         IF(u.role = 'student', p.lrn, NULL) AS lrn,
         p.assignment,
         p.contact_number,
-        p.code_email,
-        p.code_email_prompted,
         p.office_hours,
         p.bio,
         p.avatar,
@@ -638,7 +584,7 @@ export async function getMe(req, res) {
 // administrator in User Management; only an admin changes their own here.
 export async function updateMe(req, res) {
     try {
-        const { contact_number, code_email, office_hours, bio, avatar } = req.body;
+        const { contact_number, office_hours, bio, avatar } = req.body;
         if (avatar !== undefined && req.user.role !== "admin") {
             return res.status(403).json({
                 success: false,
@@ -668,19 +614,8 @@ export async function updateMe(req, res) {
             }
         }
 
-        // The personal email is added or changed through its code
-        // (personalEmail.controller.js); here it can only stay the same.
-        let codeEmail;
-        if (code_email !== undefined) {
-            codeEmail = String(code_email ?? "").trim().toLowerCase();
-            const [[current]] = await pool.query("SELECT code_email FROM user_profiles WHERE user_id = ?", [req.user.user_id]);
-            if (codeEmail !== (current?.code_email ?? "")) {
-                return res.status(400).json({ success: false, message: "Verification required." });
-            }
-        }
-
         // Only the fields sent are changed (e.g. a photo-only save keeps the contact number).
-        const changes = { contact_number: phone, code_email: codeEmail, office_hours, bio };
+        const changes = { contact_number: phone, office_hours, bio };
         const columns = Object.keys(changes).filter((key) => changes[key] !== undefined);
 
         if (columns.length === 0 && avatar === undefined) {

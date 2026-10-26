@@ -9,15 +9,12 @@ import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsEr
 import { forgetTrustedDevices } from "./auth.controller.js";
 import { matchingStep } from "../utils/totp.js";
 import { messages } from "../utils/messages.js";
-import { emailEnabled, EmailError, sendEmail } from "../utils/email.js";
-import { passwordChangedEmail, recoveryCodeEmail } from "../utils/emailTemplates.js";
 
 // "Can't access your account?": 1. who are you, 2. verify it is you, by
-// typing the account's full personal email or mobile number and then the code
-// sent to it, or with a code from the authenticator app linked in the
-// profile, 3. a new password. Accounts with none of these ask the admin.
-// The email is the verified personal email (user_profiles.code_email); the
-// school email is not used, it may not be a real inbox.
+// typing the account's full mobile number and then the code texted to it, or
+// with a code from the authenticator app linked in the profile, 3. a new
+// password. Accounts with neither ask the admin for a password reset. (No
+// email: a locked-out person cannot open School Mail.)
 
 const codeLifetimeMinutes = 10;
 const challengeLifetimeMinutes = 15;
@@ -32,20 +29,8 @@ const fail = (res, status, message, code) => res.status(status).json({ success: 
 
 class SendLimit extends Error {}
 
-// "juan.delacruz@gmail.com" -> "j•••••z@gmail.com"
-export function maskEmail(email) {
-    const [name, domain] = String(email).split("@");
-    return `${name[0]}•••••${name.length > 1 ? name.at(-1) : ""}@${domain}`;
-}
-
-async function personalEmail(userId) {
-    if (!emailEnabled) return null;
-    const [[profile]] = await pool.query("SELECT code_email FROM user_profiles WHERE user_id = ?", [userId]);
-    return profile?.code_email || null;
-}
-
-// Sends a new code by text (to the challenge's number) or to `email`.
-async function sendCode(challenge, email = null) {
+// Sends a new code by text to the challenge's number.
+async function sendCode(challenge) {
     const [[recent]] = await pool.query(
         `SELECT COALESCE(SUM(sends), 0) AS sends FROM password_reset_challenges
          WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE`,
@@ -62,35 +47,28 @@ async function sendCode(challenge, email = null) {
          WHERE challenge_id = ?`,
         [hashCode(challenge.challenge_id, code), challenge.challenge_id]
     );
-    if (email) {
-        const message = recoveryCodeEmail(code, codeLifetimeMinutes);
-        await sendEmail(email, message.subject, message.text, { html: message.html, attachments: message.attachments });
-    } else {
-        await sendSms(challenge.phone, `{otp} is your TraiSki code to reset your password. It expires in ${codeLifetimeMinutes} minutes. If you did not request this, ignore this message.`, code);
-    }
+    await sendSms(challenge.phone, `{otp} is your TraiSki code to reset your password. It expires in ${codeLifetimeMinutes} minutes. If you did not request this, ignore this message.`, code);
     return code;
 }
 
-// What the page shows after a code is sent. method: "sms" | "email".
-const codeResponse = (req, challenge, code, email = null) => ({
+// What the page shows after a code is sent.
+const codeResponse = (req, challenge, code) => ({
     challenge: challenge.challenge_id,
-    method: email ? "email" : "sms",
-    sent_to: email ? maskEmail(email) : phoneHint(challenge.phone),
+    sent_to: phoneHint(challenge.phone),
     expires_minutes: codeLifetimeMinutes,
     resend_after: resendWaitSeconds,
-    demo: !email && smsDemoMode,
-    ...(!email && demoCodeAllowed(req) && code ? { demo_code: code } : {})
+    demo: smsDemoMode,
+    ...(demoCodeAllowed(req) && code ? { demo_code: code } : {})
 });
 
-// A send that failed: too many, or the text/email service did not answer.
+// A send that failed: too many, or the SMS service did not answer.
 function sendFailure(res, error) {
     if (error instanceof SendLimit) return fail(res, 429, error.message);
     if (error instanceof SmsError) { console.error(error.message); return fail(res, 502, "Unable to send text message."); }
-    if (error instanceof EmailError) { console.error(error.message); return fail(res, 502, "Unable to send email."); }
     return null;
 }
 
-// A wrong number or email typed to confirm counts as a wrong attempt.
+// A wrong number typed to confirm counts as a wrong attempt.
 async function mismatch(res, challenge, message, code) {
     await pool.query("UPDATE password_reset_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);
     const left = maxCodeAttempts - challenge.attempts - 1;
@@ -114,14 +92,14 @@ async function findChallenge(challengeId) {
 const expired = (res) => fail(res, 410, messages.sessionExpired, "CHALLENGE_EXPIRED");
 
 // 1. POST /auth/recover/start  body: { identifier }
-// Answers { challenge, methods: { email: "j•••••z@gmail.com" | null, sms: "09•• ••• ••67" | null, app: bool } };
+// Answers { challenge, methods: { sms: "09•• ••• ••67" | null, app: bool } };
 // nothing is sent until a way to verify is chosen.
 export async function startRecovery(req, res) {
     try {
         const identifier = String(req.body.identifier ?? "").trim().toLowerCase();
         if (!identifier) return fail(res, 400, "Email/username is required.");
         const [[user]] = await pool.query(
-            `SELECT u.user_id, u.status, p.contact_number, p.code_email, p.totp_secret FROM users u
+            `SELECT u.user_id, u.status, p.contact_number, p.totp_secret FROM users u
              LEFT JOIN user_profiles p ON p.user_id = u.user_id
              WHERE LOWER(u.username) = ? OR LOWER(u.email) = ? LIMIT 1`,
             [identifier, identifier]
@@ -129,9 +107,8 @@ export async function startRecovery(req, res) {
         if (!user) return fail(res, 404, "Account not found.", "NOT_FOUND");
         if (user.status !== "active") return fail(res, 403, "Account inactive.");
         const phone = normalizePhone(user.contact_number);
-        const email = emailEnabled ? user.code_email : null;
-        if (!phone && !email && !user.totp_secret) {
-            return fail(res, 400, "No email, mobile number or authenticator app on this account.", "NO_PHONE");
+        if (!phone && !user.totp_secret) {
+            return fail(res, 400, "No mobile number or authenticator app on this account.", "NO_PHONE");
         }
 
         await pool.query("DELETE FROM password_reset_challenges WHERE created_at < NOW() - INTERVAL 1 DAY");
@@ -144,7 +121,7 @@ export async function startRecovery(req, res) {
             success: true,
             data: {
                 challenge: challengeId,
-                methods: { email: email ? maskEmail(email) : null, sms: phone ? phoneHint(phone) : null, app: Boolean(user.totp_secret) },
+                methods: { sms: phone ? phoneHint(phone) : null, app: Boolean(user.totp_secret) },
                 expires_minutes: codeLifetimeMinutes
             }
         });
@@ -181,33 +158,8 @@ export async function textRecoveryCode(req, res) {
     }
 }
 
-// POST /auth/recover/email  body: { challenge, email }
-// Like the text: the person types their whole personal email first.
-export async function emailRecoveryCode(req, res) {
-    try {
-        const challenge = await findChallenge(req.body.challenge);
-        if (!challenge || challenge.verified_at) return expired(res);
-        const email = await personalEmail(challenge.user_id);
-        if (!email) return fail(res, 400, "No email on this account.");
-        if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many attempts. Try again in 15 minutes.");
-        if (String(req.body.email ?? "").trim().toLowerCase() !== email.toLowerCase()) {
-            return mismatch(res, challenge, "Email does not match.", "EMAIL_MISMATCH");
-        }
-        if (challenge.last_sent_at && Number(challenge.seconds_since_send) < resendWaitSeconds) {
-            return fail(res, 429, `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.`);
-        }
-        const code = await sendCode(challenge, email);
-        res.json({ success: true, message: "Code sent.", data: codeResponse(req, challenge, code, email) });
-    } catch (error) {
-        if (sendFailure(res, error)) return;
-        if (dbErrorResponse(res, error)) return;
-        console.error("Email recovery code error:", error);
-        fail(res, 500, messages.connection);
-    }
-}
-
-// POST /auth/recover/resend  body: { challenge, method: "sms" | "email" }
-// Only after a first code went out (the number or email was confirmed).
+// POST /auth/recover/resend  body: { challenge }
+// Only after a first code went out (the number was confirmed).
 export async function resendRecoveryCode(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
@@ -215,10 +167,8 @@ export async function resendRecoveryCode(req, res) {
         if (Number(challenge.seconds_since_send) < resendWaitSeconds) {
             return fail(res, 429, `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.`);
         }
-        const email = req.body.method === "email" ? await personalEmail(challenge.user_id) : null;
-        if (req.body.method === "email" && !email) return fail(res, 400, "No email on this account.");
-        const code = await sendCode(challenge, email);
-        res.json({ success: true, message: "Code sent.", data: codeResponse(req, challenge, code, email) });
+        const code = await sendCode(challenge);
+        res.json({ success: true, message: "Code sent.", data: codeResponse(req, challenge, code) });
     } catch (error) {
         if (sendFailure(res, error)) return;
         if (dbErrorResponse(res, error)) return;
@@ -297,13 +247,6 @@ export async function setRecoveredPassword(req, res) {
         // A locked account (too many wrong passwords) can log in right away.
         await clearLoginLock(user);
         await logActivity(req, "Password reset through account recovery", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
-        // A notice to the personal email; the reset itself is done even if it does not go out.
-        const email = await personalEmail(user.user_id);
-        if (email) {
-            const notice = passwordChangedEmail();
-            await sendEmail(email, notice.subject, notice.text, { html: notice.html, attachments: notice.attachments })
-                .catch((error) => console.error("Password changed email:", error.message));
-        }
         res.json({ success: true, message: "Password changed." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;

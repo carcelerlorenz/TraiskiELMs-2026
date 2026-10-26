@@ -16,7 +16,6 @@ function toProfile(row) {
     username: row.username,
     advisoryClass: row.class_name || "",
     phone: row.contact_number ?? "",
-    codeEmail: row.code_email ?? "",
     officeHours: row.office_hours ?? "",
     bio: row.bio ?? "",
     avatar: row.avatar ?? "",

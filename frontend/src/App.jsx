@@ -39,7 +39,6 @@ import useVisibleInterval from "./hooks/useVisibleInterval";
 import { UnsavedChangesContext } from "./contexts/unsavedChanges";
 import { portalPath, slug, stateFromPath } from "./utils/portalHistory";
 import { messages } from "./utils/messages.js";
-import { PersonalEmailDialog } from "./components/PersonalEmail";
 
 const legalPageNames = new Set([
   "Privacy Notice",
@@ -165,8 +164,6 @@ function App() {
     savedView?.page === "Class Workspace" ? "Classes" : savedView?.page ?? "Dashboard",
   );
   const [publicLegalPage, setPublicLegalPage] = useState(null);
-  // New accounts are asked once for a personal email after their first login.
-  const [askPersonalEmail, setAskPersonalEmail] = useState(() => Boolean(savedSignIn?.askPersonalEmail));
   const [pendingPasswordAccount, setPendingPasswordAccount] = useState(
     savedSignIn?.mustChangePassword ? savedSignIn : null,
   );
@@ -570,11 +567,6 @@ function App() {
     );
     setUserRole(role);
     setPendingPasswordAccount(null);
-    try {
-      setAskPersonalEmail(Boolean(JSON.parse(localStorage.getItem("user") ?? "{}").askPersonalEmail));
-    } catch {
-      setAskPersonalEmail(false);
-    }
     setPublicLegalPage(null);
     // A copied link opened before logging in: go there now.
     const target = stateFromPath(window.location.pathname, role, [...(rolePages[role] ?? []), ...legalPageNames]);
@@ -771,16 +763,6 @@ function App() {
     <StudentDataContext.Provider value={userRole === "student" ? studentStore : null}>
     <div className="min-h-screen overflow-x-hidden bg-stone-100 text-stone-800">
       {loadingMessage && <PortalLoadingScreen message={loadingMessage} />}
-      {askPersonalEmail && !loadingMessage && (
-        <PersonalEmailDialog
-          firstLogin
-          onDone={() => {
-            setAskPersonalEmail(false);
-            const user = JSON.parse(localStorage.getItem("user") ?? "{}");
-            localStorage.setItem("user", JSON.stringify({ ...user, askPersonalEmail: false }));
-          }}
-        />
-      )}
       <Header
         onMenuClick={() => setSidebarOpen(true)}
         menuHasNew={unreadMessages > 0 || peerHasNew}

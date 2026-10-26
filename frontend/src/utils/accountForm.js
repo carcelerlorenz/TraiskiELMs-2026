@@ -31,7 +31,7 @@ export const tidyName = (value) =>
 const phoneError = (digits, label) => (!digits ? `${label} is required.` : !meetsPhoneRule(digits) ? "Invalid mobile number." : "");
 
 // The form's fields from top to bottom: the first one with a problem gets the focus.
-export const accountFieldOrder = ["firstName", "lastName", "lrn", "advisory", "username", "emailName", "contactNumber", "codeEmail", "guardianName", "guardianContact", "address"];
+export const accountFieldOrder = ["firstName", "lastName", "lrn", "advisory", "username", "emailName", "contactNumber", "guardianName", "guardianContact", "address"];
 
 // Every problem with the form, by field ({} when it can be saved).
 export function accountErrors(user) {
@@ -47,7 +47,6 @@ export function accountErrors(user) {
   // Contact details are required: every account's mobile number, and for a
   // student also the guardian and home address.
   errors.contactNumber = phoneError(user.contactNumber, "Mobile number");
-  if (user.codeEmail?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.codeEmail.trim())) errors.codeEmail = "Invalid email address.";
   if (user.role === "Student") {
     errors.guardianContact = phoneError(user.guardianContact, "Guardian's mobile number");
     const guardian = user.guardianName.trim();
@@ -70,7 +69,6 @@ export function toAccountDraft(user) {
     oldEmail: user.dbId && domain && domain.toLowerCase() !== schoolDomain ? user.email : "",
     lrn: (user.lrn ?? "").replace(/\D/g, "").slice(0, 12),
     contactNumber: localMobile(user.contactNumber),
-    codeEmail: user.codeEmail ?? "",
     guardianName: user.guardianName ?? "",
     guardianContact: localMobile(user.guardianContact),
     address: user.address ?? "",

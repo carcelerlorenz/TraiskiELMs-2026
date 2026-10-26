@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Mail, MessageSquareText, Phone, Smartphone, X } from "lucide-react";
+import { ArrowLeft, MessageSquareText, Phone, Smartphone, X } from "lucide-react";
 import API from "../utils/api";
 import { localMobile } from "../utils/phone";
 import { messages } from "../utils/messages.js";
@@ -12,9 +12,9 @@ const primaryButton =
 const otherWayButton =
   "flex w-full items-center gap-3 rounded-xl border border-[#e7e5e4] px-3 py-2.5 text-left transition hover:border-school-red hover:bg-[#fef2f2] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-[#e7e5e4] disabled:hover:bg-transparent";
 
-// Second login step: a 6-digit code, texted first (emailed when there is no
-// number). "Other ways to get your code" switches between text and email;
-// without a mobile number they enter one. `onSignedIn(user)` finishes logging in.
+// Second login step: a 6-digit code texted to the saved number; without a
+// mobile number they enter one. "Other ways to get your code" lists Text
+// and Call. `onSignedIn(user)` finishes logging in.
 export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }) {
   const [step, setStep] = useState(initialStep);
   const [showOtherWays, setShowOtherWays] = useState(false);
@@ -35,7 +35,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   }, []);
   useEffect(() => {
     if (!step.needs_phone) codeRef.current?.focus();
-  }, [step.needs_phone, step.phone_hint, step.email_hint]);
+  }, [step.needs_phone, step.phone_hint]);
 
   const secondsLeft = Math.max(0, Math.ceil((waitUntil - now) / 1000));
 
@@ -87,18 +87,16 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
     if (answer?.data?.user) await onSignedIn(answer.data.user);
   };
 
-  const sendBy = async (method) => {
-    const answer = await call("/auth/login/send", { method });
+  const sendByText = async () => {
+    const answer = await call("/auth/login/send");
     if (answer) newCodeSent(answer);
   };
 
   const resend = async () => {
-    const answer = await call("/auth/login/resend", { method: step.method });
+    const answer = await call("/auth/login/resend");
     if (answer) newCodeSent(answer, true);
   };
 
-  // Text or email, whichever is not in use now. Calling is not offered:
-  // the SMS services only send texts.
   const closeOtherWays = () => {
     setShowOtherWays(false);
     setError("");
@@ -106,10 +104,9 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   const ways = step.ways ?? {};
   // [key, icon, label, detail, onPick, or the message shown when it cannot be used]
   const methods = [
-    ["sms", MessageSquareText, "Text", ways.text ?? "Mobile number", () => sendBy("sms")],
+    ["sms", MessageSquareText, "Text", ways.text ?? "Mobile number", sendByText],
     // Semaphore and PhilSMS only send texts; calls need a voice service.
     ["call", Phone, "Call", ways.text ?? "Mobile number", "Calls not available."],
-    ["email", Mail, "Email", ways.email ?? "Email for login codes", ways.email ? () => sendBy("email") : "No email for login codes."],
   ];
   const otherWays = (
     <div className="text-center">
@@ -140,7 +137,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
             <div className="mt-3 space-y-2">
               {methods.map(([key, Icon, label, detail, onPick]) => {
                 // The method in use sends a new code the normal way, after the wait.
-                const current = key === (step.method === "email" ? "email" : "sms") && !step.needs_phone;
+                const current = key === "sms" && !step.needs_phone;
                 const waiting = current && secondsLeft > 0;
                 const pick = waiting
                   ? () => setError(`Try again in ${secondsLeft} seconds.`)
@@ -163,7 +160,6 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
       )}
     </div>
   );
-  const byEmail = step.method === "email";
 
   return (
     <div className="mt-6 space-y-5">
@@ -210,13 +206,12 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
         <form onSubmit={verify} className="space-y-5">
           <div className="flex items-start gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red">
-              {byEmail ? <Mail className="h-5 w-5" /> : <MessageSquareText className="h-5 w-5" />}
+              <MessageSquareText className="h-5 w-5" />
             </span>
             <div>
               <p className="text-lg font-black text-[#292524]">Enter your login code</p>
               <p className="mt-1 text-sm text-[#57534e]">
-                {byEmail ? "We emailed" : "We texted"} a 6-digit code to <b>{byEmail ? step.email_hint : step.phone_hint}</b>. It expires in 5 minutes.
-                {byEmail && " Check your Spam folder if you don't see it."}
+                Code sent to <b>{step.phone_hint}</b>. Expires in 5 minutes.
               </p>
             </div>
           </div>

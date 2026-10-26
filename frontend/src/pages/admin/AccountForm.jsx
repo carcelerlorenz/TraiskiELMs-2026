@@ -255,12 +255,6 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
             <Field id="account-contactNumber" label="Mobile number" error={errors.contactNumber} note={checking && touched.contactNumber ? "Checking..." : ""}>
               <PhoneInput id="account-contactNumber" value={draft.contactNumber} onChange={(contactNumber) => set({ contactNumber })} onBlur={() => touch("contactNumber")} invalid={Boolean(errors.contactNumber)} />
             </Field>
-            {/* Not asked when adding an account; set it here later if this person wants codes by email. */}
-            {!isNew && (
-              <Field id="account-codeEmail" label="Email for login codes" hint="(optional)" error={errors.codeEmail}>
-                <input {...inputProps("codeEmail")} type="email" maxLength={100} value={draft.codeEmail} onChange={(event) => set({ codeEmail: event.target.value })} onBlur={() => touch("codeEmail")} placeholder="e.g. juan.delacruz@gmail.com" />
-              </Field>
-            )}
             {draft.role === "Student" && (
               <>
                 <Field id="account-guardianName" label="Guardian's name" error={errors.guardianName} note={limitNote(draft.guardianName, 100)}>

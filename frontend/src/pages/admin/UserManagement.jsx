@@ -23,7 +23,7 @@ import {
 import usePaged from "../../hooks/usePaged";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
-import { temporaryPassword } from "../../utils/accountHelpers";
+import { schoolDomain, temporaryPassword } from "../../utils/accountHelpers";
 import SignInDetails from "../../components/admin/SignInDetails";
 import ImportAccounts from "./ImportAccounts";
 import IdPhotoCard from "./IdPhotoCard";
@@ -107,7 +107,7 @@ function UserManagement({ store }) {
       setErrorNotice("");
       setPasswordNotice(`${user.name}'s account was saved.`);
       setEditing(null);
-      if (!user.dbId) setSignInDetails({ name: user.name, username: user.username, password: user.password });
+      if (!user.dbId) setSignInDetails({ name: user.name, username: user.username, email: `${user.emailName.trim()}@${schoolDomain}`, password: user.password });
     } catch (error) {
       const field = error.cause?.response?.data?.field;
       if (field) setServerError({ field, message: error.message });
@@ -302,7 +302,7 @@ function UserManagement({ store }) {
           <IdPhotoCard key={viewing.dbId} user={viewing} /><AccountSecurityCard user={store.users.find((item) => item.id === viewing.id) ?? viewing} store={store} /><div className="mt-5 flex items-center gap-4 rounded-2xl bg-stone-50 p-4"><span className="grid h-16 w-16 place-items-center rounded-full bg-school-red text-lg font-semibold text-white">{viewing.name.split(" ").map((part) => part[0]).slice(0, 2).join("")}</span><div><p className="text-lg font-semibold text-stone-900">{viewing.name}</p><p className="text-sm text-stone-500">{viewing.email}</p><div className="mt-2 flex gap-2"><AdminStatusBadge value={viewing.role} /><AdminStatusBadge value={viewing.status} /></div></div></div>
           <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">{[...(viewing.role === "Student" ? [["LRN", viewing.lrn || "Not set"]] : []), ["Username", viewing.username || "Not set"], ...(viewing.role === "Teacher"
             ? [["Classes", viewing.className], ["Subjects", viewing.assignment]]
-            : [["Section", viewing.className], ["Subjects", viewing.assignment]]),["Last login", viewing.lastActive], ["Password last reset", viewing.passwordUpdatedAt || "Never"], ["Password status", viewing.mustChangePassword ? "Change required on next login" : "Current"], ["Contact number", viewing.contactNumber ? formatMobile(viewing.contactNumber) : "Not provided"], ["Email for login codes", viewing.codeEmail || "Not set"], ...(viewing.role === "Student" ? [["Guardian", viewing.guardianName || "Not provided"], ["Guardian contact", viewing.guardianContact ? formatMobile(viewing.guardianContact) : "Not provided"], ["Home address", viewing.address || "Not provided"]] : [])].map(([label, value]) => <div key={label} className={`rounded-xl border border-stone-200 p-4 ${label === "Home address" ? "sm:col-span-2" : ""}`}><dt className="text-xs font-semibold uppercase tracking-wide text-stone-400">{label}</dt><dd className="mt-1 text-sm font-semibold text-stone-800">{value}</dd></div>)}</dl>
+            : [["Section", viewing.className], ["Subjects", viewing.assignment]]),["Last login", viewing.lastActive], ["Password last reset", viewing.passwordUpdatedAt || "Never"], ["Password status", viewing.mustChangePassword ? "Change required on next login" : "Current"], ["Contact number", viewing.contactNumber ? formatMobile(viewing.contactNumber) : "Not provided"], ...(viewing.role === "Student" ? [["Guardian", viewing.guardianName || "Not provided"], ["Guardian contact", viewing.guardianContact ? formatMobile(viewing.guardianContact) : "Not provided"], ["Home address", viewing.address || "Not provided"]] : [])].map(([label, value]) => <div key={label} className={`rounded-xl border border-stone-200 p-4 ${label === "Home address" ? "sm:col-span-2" : ""}`}><dt className="text-xs font-semibold uppercase tracking-wide text-stone-400">{label}</dt><dd className="mt-1 text-sm font-semibold text-stone-800">{value}</dd></div>)}</dl>
         </AdminModal>
       )}
 
@@ -316,7 +316,7 @@ function UserManagement({ store }) {
             : <><button type="button" onClick={() => setPasswordReset(null)} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submitPasswordReset} disabled={resetting} className={adminPrimaryButton}>{resetting ? "Resetting..." : "Reset password"}</button></>}
         >
           {passwordReset.done ? (
-            <SignInDetails name={passwordReset.user.name} username={passwordReset.user.username || passwordReset.user.email} password={passwordReset.password} mustChange={passwordReset.forceChange} />
+            <SignInDetails username={passwordReset.user.username || passwordReset.user.email} email={passwordReset.user.email} password={passwordReset.password} mustChange={passwordReset.forceChange} />
           ) : (
             <div className="space-y-4">
               <p className="text-sm leading-6 text-stone-600">
@@ -338,7 +338,7 @@ function UserManagement({ store }) {
 
       {signInDetails && (
         <AdminModal eyebrow="Account created" title={`${signInDetails.name}'s login`} onClose={() => setSignInDetails(null)} footer={<button type="button" onClick={() => setSignInDetails(null)} className={adminPrimaryButton}>Done</button>}>
-          <SignInDetails name={signInDetails.name} username={signInDetails.username} password={signInDetails.password} />
+          <SignInDetails username={signInDetails.username} email={signInDetails.email} password={signInDetails.password} />
         </AdminModal>
       )}
 

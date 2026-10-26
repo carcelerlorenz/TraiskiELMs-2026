@@ -14,7 +14,6 @@ import useCurrentTime from "../../hooks/useCurrentTime";
 import { getAcademicContext } from "../../utils/dateTime";
 import SubjectProgress from "./SubjectProgress";
 import AuthenticatorSetup from "../../components/AuthenticatorSetup";
-import { PersonalEmailCard } from "../../components/PersonalEmail";
 
 function getStudentDetails(identity, enrolledSubjects) {
   return [
@@ -137,7 +136,6 @@ function StudentProfile({ onNavigate }) {
               </div>
             </div>
           </article>
-          <PersonalEmailCard />
           <AuthenticatorSetup />
           <article className="rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-wider text-school-red">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Mail, MessageSquareText, Smartphone } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, MessageSquareText, Smartphone } from "lucide-react";
 import API from "../utils/api";
 import PasswordChecklist from "./PasswordChecklist";
 import { meetsPasswordRules, passwordRuleMessage } from "../utils/passwordRules";
@@ -16,8 +16,9 @@ const codeFieldClass = `${fieldClass} text-center font-mono text-2xl tracking-[0
 const errorText = (error, fallback) => error.response?.data?.message || fallback;
 
 // "Can't access your account?": 1. who are you, 2. verify it is you: type
-// your full personal email or mobile number and then the code sent to it, or
-// the code from your authenticator app, 3. a new password.
+// your full mobile number and then the code texted to it, or the code from
+// your authenticator app, 3. a new password. No email: a locked-out person
+// cannot open School Mail. The admin's password reset is the backup.
 // `onDone(identifier)` returns to log in; so does `onCancel` (Back to log in).
 export default function AccountRecovery({ initialIdentifier = "", onCancel, onDone }) {
   const [step, setStep] = useState("who");
@@ -25,7 +26,6 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
   const [recovery, setRecovery] = useState(null);
   const [method, setMethod] = useState("sms");
   const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
   const [sent, setSent] = useState(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -68,10 +68,9 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     const data = await run(() => API.post("/auth/recover/start", { identifier: identifier.trim() }).then((r) => r.data.data), messages.connection);
     if (!data) return;
     setRecovery(data);
-    setMethod(data.methods.email ? "email" : data.methods.sms ? "sms" : "app");
+    setMethod(data.methods.sms ? "sms" : "app");
     setSent(null);
     setPhone("");
-    setEmail("");
     setCode("");
     setStep("verify");
   };
@@ -93,17 +92,8 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
   };
 
-  const emailCode = async (event) => {
-    event.preventDefault();
-    if (!email.trim()) return setError("Email is required.");
-    const data = await run(() => API.post("/auth/recover/email", { challenge: recovery.challenge, email: email.trim() }).then((r) => r.data.data), messages.connection);
-    if (!data) return;
-    setSent(data);
-    setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
-  };
-
   const resend = async () => {
-    const data = await run(() => API.post("/auth/recover/resend", { challenge: recovery.challenge, method }).then((r) => r.data.data), messages.connection);
+    const data = await run(() => API.post("/auth/recover/resend", { challenge: recovery.challenge }).then((r) => r.data.data), messages.connection);
     if (!data) return;
     setSent(data);
     setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
@@ -161,11 +151,10 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     </ol>
   );
 
-  const methods = recovery?.methods ?? { email: null, sms: null, app: false };
+  const methods = recovery?.methods ?? { sms: null, app: false };
   const notSetUp = "Not set up. Add one in My Profile.";
   // [key, icon, label, hint, available]
   const methodOptions = [
-    ["email", Mail, "Email me a code", methods.email ?? notSetUp, Boolean(methods.email)],
     ["sms", MessageSquareText, "Text my mobile phone", methods.sms ? `Number ending in ${methods.sms.slice(-2)}` : "No mobile number", Boolean(methods.sms)],
     ["app", Smartphone, "Enter a code from my authenticator app", methods.app ? "Google or Microsoft Authenticator" : notSetUp, methods.app],
   ];
@@ -219,19 +208,6 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
               })}
             </div>
           </fieldset>
-
-          {method === "email" && !sent && (
-            <form onSubmit={emailCode} noValidate className="space-y-4">
-              <label htmlFor="recover-email" className="block text-sm font-black text-[#292524]">
-                Email address
-                <input maxLength={100} id="recover-email" type="email" value={email} onChange={(event) => { setEmail(event.target.value.replace(/\s/g, "")); setError(""); }} autoComplete="email" placeholder={methods.email} className={fieldClass} />
-              </label>
-              {errorBox}
-              <div className="flex items-center gap-4">
-                <button type="submit" disabled={busy || !email.trim()} className={primaryButton}>{busy ? "Sending..." : "Send code"}</button>
-              </div>
-            </form>
-          )}
 
           {method === "sms" && !sent && (
             <form onSubmit={textCode} className="space-y-4">

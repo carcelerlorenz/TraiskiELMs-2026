@@ -24,7 +24,7 @@ function CopyRow({ label, value }) {
 
 // The sign-in details to hand to a person after their account is made or
 // their password is reset. The password is shown only here, once.
-export default function SignInDetails({ username, password, mustChange = true }) {
+export default function SignInDetails({ username, email, password, mustChange = true }) {
   return (
     <div className="space-y-3">
       <p className="text-sm leading-6 text-stone-600">
@@ -32,6 +32,7 @@ export default function SignInDetails({ username, password, mustChange = true })
         {mustChange ? " Password must be changed at first login." : ""}
       </p>
       <CopyRow label="Username" value={username} />
+      {email && <CopyRow label="School email" value={email} />}
       <CopyRow label="Temporary password" value={password} />
       <p className="text-xs leading-5 text-stone-500">This password will not be shown again.</p>
     </div>

@@ -39,7 +39,6 @@ const userSelect = `
          FROM classes c JOIN subjects s ON s.subject_id = c.subject_id
          WHERE ${teachesClass}) AS taught_subjects,
         p.contact_number,
-        p.code_email,
         p.address,
         p.guardian_name,
         p.guardian_contact,
@@ -172,17 +171,6 @@ async function lrnProblem(body, userId = null) {
     return taken ? fieldProblem("lrn", "LRN already exists.") : "";
 }
 
-// The email for login codes belongs to one account only. Returns a message or "".
-export async function codeEmailProblem(codeEmail, userId = null) {
-    if (!codeEmail) return "";
-    const [[taken]] = await pool.query(
-        `SELECT u.first_name, u.last_name FROM user_profiles p JOIN users u ON u.user_id = p.user_id
-         WHERE p.code_email = ? AND p.user_id <> ?`,
-        [codeEmail, userId ?? 0]
-    );
-    return taken ? fieldProblem("codeEmail", "Email for login codes already exists.") : "";
-}
-
 // An admin cannot lock themselves out, and the school always keeps at least
 // one active administrator. Returns a message or "".
 async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
@@ -220,13 +208,6 @@ function profileProblem(body) {
         if (!phone) return fieldProblem(field, "Invalid mobile number.");
         body[key] = phone;
     }
-    // Optional: a real inbox for login codes (the school email may not receive mail).
-    // Absent from the Add form; kept as it is when not sent.
-    if (body.code_email !== undefined) {
-        const codeEmail = String(body.code_email ?? "").trim().toLowerCase();
-        if (codeEmail && (!emailPattern.test(codeEmail) || codeEmail.length > 100)) return fieldProblem("codeEmail", "Invalid email address.");
-        body.code_email = codeEmail;
-    }
     const guardian = String(body.guardian_name ?? "").trim().replace(/\s+/g, " ");
     if (guardian.length > 100) return fieldProblem("guardianName", "Maximum 100 characters.");
     if (String(body.address ?? "").trim().length > 200) return fieldProblem("address", "Maximum 200 characters.");
@@ -242,14 +223,13 @@ function profileProblem(body) {
 async function saveProfile(userId, body) {
     await pool.query(
         `INSERT INTO user_profiles
-            (user_id, class_name, lrn, assignment, contact_number, code_email, address, guardian_name, guardian_contact)
-         VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?)
+            (user_id, class_name, lrn, assignment, contact_number, address, guardian_name, guardian_contact)
+         VALUES (?, ?, ?, NULL, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
             class_name = VALUES(class_name),
             lrn = VALUES(lrn),
             assignment = NULL,
             contact_number = VALUES(contact_number),
-            code_email = VALUES(code_email),
             address = VALUES(address),
             guardian_name = VALUES(guardian_name),
             guardian_contact = VALUES(guardian_contact)`,
@@ -258,7 +238,6 @@ async function saveProfile(userId, body) {
             body.role === "teacher" ? String(body.class_name ?? "").trim().slice(0, 100) || null : null,
             body.role === "student" ? cleanLrn(body.lrn) || null : null,
             body.contact_number || null,
-            body.code_email || null,
             body.address || null,
             body.guardian_name || null,
             body.guardian_contact || null
@@ -334,7 +313,7 @@ export async function createUser(req, res) {
             });
         }
 
-        const problem = accountProblem(req.body) || profileProblem(req.body) || await lrnProblem(req.body) || await codeEmailProblem(req.body.code_email);
+        const problem = accountProblem(req.body) || profileProblem(req.body) || await lrnProblem(req.body);
         if (problem) return problemResponse(res, problem);
         const passwordIssue = passwordProblem(password);
         if (passwordIssue) {
@@ -877,8 +856,7 @@ export async function updateUser(req, res) {
         const problem = accountProblem(req.body, fullEdit)
             || (fullEdit ? profileProblem(req.body) : "")
             || await adminLockoutProblem(req, id, role, status)
-            || (fullEdit ? await lrnProblem(req.body, id) : "")
-            || (fullEdit ? await codeEmailProblem(req.body.code_email, id) : "");
+            || (fullEdit ? await lrnProblem(req.body, id) : "");
         if (problem) return problemResponse(res, problem);
 
         // A status-only change sends no contact number, so only the username and email are checked.
