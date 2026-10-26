@@ -6,9 +6,10 @@ import { temporaryPassword } from "../utils/passwordRules.js";
 dotenv.config();
 
 // Creates the System Owner (super admin): the one administrator who can
-// create and change administrator accounts. Signs in on the normal login
-// page as "owner" with the temporary password printed below, and must choose
-// a new password at first login. Runs once; an existing owner is left alone.
+// create and change administrator accounts. Logs in only through the hidden
+// "System owner login" pop-up (never the normal login page) as "owner" with
+// the temporary password printed below, and must choose a new password at
+// first login. Runs once; an existing owner is left alone.
 //
 // Run with: npm run seed:owner (after npm run migrate)
 // Lost the owner's password? npm run seed:owner -- --reset prints a new
@@ -60,7 +61,7 @@ async function seedOwner() {
              VALUES (?, 1, 1, NOW())`,
             [result.insertId]
         );
-        console.log("System Owner created. Log in on the normal login page with:");
+        console.log("System Owner created. Log in through the System owner login pop-up with:");
         console.log("  Username: owner");
         console.log(`  Temporary password: ${password}`);
         console.log("You will choose your own password at first login. Keep these private.");

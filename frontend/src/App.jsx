@@ -505,15 +505,15 @@ function App() {
   };
 
   // Signs in through the backend; every account lives in the database.
-  // ownerOnly: the hidden "System owner login" form (the server accepts only
-  // the Super Admin there and answers others like a wrong password).
+  // ownerOnly: the hidden "System owner login" pop-up. The server accepts the
+  // Super Admin only there, and only the Super Admin there; anything else
+  // gets the wrong-password answer.
   const handleAuthenticate = async (identifier, password, remember = false, { ownerOnly = false } = {}) => {
     try {
-      const response = await API.post("/auth/login", {
+      const response = await API.post(ownerOnly ? "/auth/owner-login" : "/auth/login", {
         username: identifier.trim(),
         password: password,
         remember,
-        ...(ownerOnly ? { owner_only: true } : {}),
       });
 
       // A right password leads to the second step: a code texted to the

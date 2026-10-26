@@ -549,7 +549,15 @@ function wrongPasswordMessage(triesLeft, lockMinutes = loginLockMinutes) {
     return wrongLoginMessage;
 }
 
-export async function login(req, res) {
+// POST /auth/login: every account except the Super Admin.
+// POST /auth/owner-login: only the Super Admin (the hidden "System owner
+// login" pop-up). On the wrong one, even the right password gets the
+// wrong-password answer and counts toward the same lock, so neither page
+// reveals that the account or the other login exists.
+export const login = (req, res) => loginWith(req, res, { ownerForm: false });
+export const ownerLogin = (req, res) => loginWith(req, res, { ownerForm: true });
+
+async function loginWith(req, res, { ownerForm }) {
     try {
         // Accept username, email, or a generic identifier field from the frontend
         const { username, email, identifier, password } = req.body;
@@ -602,18 +610,18 @@ export async function login(req, res) {
         const passwordMatch = await bcrypt.compare(rawPassword, user.password).catch(() => false);
 
         const superAdmin = await isSuperAdmin(user.user_id);
-        // The hidden "System owner login" form (owner_only) is only a shortcut:
-        // any other account gets exactly the wrong-password answer, and it
-        // counts as a wrong try. The normal form accepts the Super Admin too.
-        const notOwnerOnOwnerForm = req.body.owner_only === true && !superAdmin;
-        if (!passwordMatch || notOwnerOnOwnerForm) {
+        const wrongForm = ownerForm !== superAdmin;
+        if (!passwordMatch || wrongForm) {
             recordFailedLogin();
             const triesLeft = await req.recordLoginFailure?.(user.user_id);
-            const lockMinutes = superAdmin ? superAdminLockMinutes : loginLockMinutes;
+            // The longer lock only from the pop-up: on the normal form the
+            // Super Admin is locked and answered like any other account.
+            const ownerLock = superAdmin && ownerForm;
+            const lockMinutes = ownerLock ? superAdminLockMinutes : loginLockMinutes;
             // Shown to the admin in Reports & Logs (Security), with IP and device.
             if (user.role === "admin") await logActivity(req, superAdmin ? "Super Admin login failed" : "Admin login failed", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
             if (triesLeft === 0) {
-                if (superAdmin) await req.extendLoginLock?.(user.user_id, superAdminLockMinutes);
+                if (ownerLock) await req.extendLoginLock?.(user.user_id, superAdminLockMinutes);
                 await logActivity(req, "Account locked after 5 wrong passwords", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
                 await notifyBySchoolMail(user.user_id, schoolMailNotices.accountLocked(lockMinutes));
             }

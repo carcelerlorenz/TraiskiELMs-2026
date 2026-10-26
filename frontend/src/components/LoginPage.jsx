@@ -37,8 +37,8 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   // "System owner login" pop-up (OwnerLoginModal.jsx). On a computer: the 3
   // wall lights in the photo, in order, twice (LoginLights.jsx). Where the
   // lights are not on screen (phones, small windows): the flame in the logo,
-  // 5 clicks within 3 seconds. Only a shortcut: the server decides
-  // everything, and the normal form accepts the Super Admin too.
+  // 5 clicks within 3 seconds. The Super Admin's only login: the server
+  // refuses the Super Admin on the normal form.
   const [ownerOpen, setOwnerOpen] = useState(false);
   const photoRef = useRef(null);
   const [lightsUsable, setLightsUsable] = useState(false);

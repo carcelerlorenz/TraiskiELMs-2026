@@ -122,6 +122,26 @@ the page, but only in a browser on the same computer and never with
 computers too (for a class demo), or `SIGN_IN_CODES=off` to sign in with the
 password only. See `backend/.env.example` for the SMS settings.
 
+## Super Admin (System Owner)
+
+- The Super Admin logs in only through the hidden "System owner login"
+  pop-up on the login page; the normal form answers "Incorrect username or
+  password." for that account. On a computer: click the 3 wall lights in the
+  photo in order (left pillar, upper right, lower right), twice, within 6
+  seconds. On a phone or small window: click the flame in the logo 5 times
+  within 3 seconds.
+- "Can't access your account?" never works for the Super Admin. A lost
+  password is reset on the server, by someone with the database login:
+
+  ```
+  cd backend
+  npm run seed:owner -- --reset
+  ```
+
+  It prints a new temporary password once, ends every session of the account
+  and clears its lock. Log in through the pop-up and choose a new password.
+- Keep these steps out of anything students and teachers can read.
+
 ## Putting TraiSki on a real server
 
 - Turn on SMS (`SEMAPHORE_API_KEY` and `SEMAPHORE_SENDER_NAME`) and set

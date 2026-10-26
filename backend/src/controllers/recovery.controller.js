@@ -110,7 +110,7 @@ export async function startRecovery(req, res) {
         const identifier = String(req.body.identifier ?? "").trim().toLowerCase();
         if (!identifier) return fail(res, 400, "Email/username is required.");
         const [[user]] = await pool.query(
-            `SELECT u.user_id, u.status, p.contact_number, p.totp_secret FROM users u
+            `SELECT u.user_id, u.status, p.contact_number, p.totp_secret, p.is_owner FROM users u
              LEFT JOIN user_profiles p ON p.user_id = u.user_id
              WHERE LOWER(u.username) = ? OR LOWER(u.email) = ? LIMIT 1`,
             [identifier, identifier]
@@ -118,7 +118,9 @@ export async function startRecovery(req, res) {
         const channel = await getOtpChannel();
         const phone = smsAllowed(channel) || channel === "off" ? normalizePhone(user?.contact_number) : null;
         const app = Boolean(user?.totp_secret);
-        if (!user || user.status !== "active" || (!phone && !app)) {
+        // The Super Admin recovers on the server (npm run seed:owner -- --reset),
+        // never here: the same answer as an unknown account.
+        if (!user || user.status !== "active" || user.is_owner || (!phone && !app)) {
             return res.status(200).json({ success: true, data: { challenge: null, methods: { sms: null, app: false }, channel } });
         }
 

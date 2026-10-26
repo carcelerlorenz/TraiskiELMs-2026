@@ -93,6 +93,7 @@ app.use(limitTextFields);
 
 // Per-action limits (they need the parsed body or apply to one route only).
 app.post("/api/auth/login", loginLimit);
+app.post("/api/auth/owner-login", loginLimit);
 app.post("/api/auth/recover/start", recoveryLimit);
 app.post("/api/auth/recover/text", recoveryLimit);
 app.post("/api/auth/recover/verify", recoveryLimit);

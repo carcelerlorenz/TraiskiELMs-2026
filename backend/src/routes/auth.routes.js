@@ -4,6 +4,7 @@ import {
     getMe,
     login,
     logout,
+    ownerLogin,
     resendSignInCode,
     sendSignInCodeBy,
     setSignInPhone,
@@ -19,6 +20,7 @@ import { authenticateToken } from "../middleware/auth.middleware.js";
 const router = express.Router();
 
 router.post("/login", login);
+router.post("/owner-login", ownerLogin);
 // "Can't access your account?": a texted code, then a new password.
 router.post("/recover/start", startRecovery);
 router.post("/recover/text", textRecoveryCode);

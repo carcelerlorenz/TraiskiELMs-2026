@@ -5,9 +5,10 @@ import SignInCodeStep from "./SignInCodeStep";
 import { messages } from "../utils/messages.js";
 
 // "System owner login": a pop-up over the login page, opened by clicking the
-// flame in the logo 5 times within 3 seconds (LoginPage.jsx). Only a shortcut:
-// it uses the same login as the normal form with owner_only, and the server
-// decides everything (it answers any other account like a wrong password).
+// 3 lights in the photo (desktop) or the flame in the logo (LoginPage.jsx).
+// The only way the Super Admin logs in: it uses its own login
+// (/auth/owner-login), and the server answers any other account, and the
+// Super Admin on the normal form, like a wrong password.
 // The code step, when required, stays inside the pop-up.
 // onAuthenticate / onCodeVerified / onLogin: the same as the normal form's.
 export default function OwnerLoginModal({ onClose, onAuthenticate, onCodeVerified, onLogin }) {
