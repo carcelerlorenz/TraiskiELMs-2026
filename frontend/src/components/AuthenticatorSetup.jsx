@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { Copy, Download, ShieldCheck, Smartphone } from "lucide-react";
 import API from "../utils/api";
@@ -13,14 +13,49 @@ const errorText = (error, fallback) => error.response?.data?.message || fallback
 // then save the 8 one-time backup codes. Used at login (LinkAuthenticatorPage)
 // and in My Profile (below).
 
-// Steps 1-3: the QR code, the setup key and the first code.
-// onLinked(backupCodes) after the server accepts the code.
-export function LinkSteps({ onLinked, submitLabel = "Link app", extraButtons = null }) {
-  const [key, setKey] = useState(null);
+// Colors: "portal" follows the light/dark theme (My Profile); "login" stays
+// light like the login page (the theme's dark text colors must not apply on
+// its white card).
+const tones = {
+  portal: {
+    heading: "text-stone-900",
+    text: "text-stone-700",
+    muted: "text-stone-500",
+    panel: "bg-stone-50",
+    field: adminFieldClass,
+    primary: adminPrimaryButton,
+    secondary: adminSecondaryButton,
+    link: "text-school-red",
+    codes: "border-stone-200 bg-stone-50 text-stone-800",
+  },
+  login: {
+    heading: "text-[#292524]",
+    text: "text-[#44403c]",
+    muted: "text-[#57534e]",
+    panel: "bg-[#f5f5f4]",
+    field: "mt-2 w-full rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-3 py-2.5 text-[#292524] outline-none placeholder:text-[#78716c] focus:border-school-red focus:ring-2 focus:ring-school-red/10",
+    primary: "rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-[#ffffff] hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-60",
+    secondary: "rounded-xl border border-[#a8a29e] bg-[#ffffff] px-4 py-2.5 text-sm font-semibold text-[#292524] hover:bg-[#f5f5f4]",
+    link: "text-[#861f2d]",
+    codes: "border-[#d6d3d1] bg-[#f5f5f4] text-[#292524]",
+  },
+};
+
+// Phones and tablets: the app is on this device, so the QR code cannot be scanned.
+const onTouchDevice = () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+
+// Steps 1-3: the QR code (or the setup key behind "Can't scan?"), then the
+// first code. onLinked(backupCodes) after the server accepts the code.
+export function LinkSteps({ onLinked, submitLabel = "Link app", extraButtons = null, tone = "portal" }) {
+  const look = tones[tone];
+  const [setup, setSetup] = useState(null);
   const [qr, setQr] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -29,7 +64,7 @@ export function LinkSteps({ onLinked, submitLabel = "Link app", extraButtons = n
         const data = response.data.data;
         const image = await QRCode.toDataURL(data.url, { width: 220, margin: 1, color: { dark: "#292524", light: "#ffffff" } });
         if (!active) return;
-        setKey(data.secret);
+        setSetup(data);
         setQr(image);
       })
       .catch((problem) => active && setError(errorText(problem, "Setup failed.")));
@@ -38,67 +73,95 @@ export function LinkSteps({ onLinked, submitLabel = "Link app", extraButtons = n
     };
   }, []);
 
-  const confirm = async (event) => {
-    event.preventDefault();
-    if (code.length !== 6) return setError("Code is required.");
+  const confirm = async (value) => {
+    if (busyRef.current) return;
+    if (value.length !== 6) return setError("Code is required.");
+    busyRef.current = true;
     setBusy(true);
     setError("");
     try {
-      const response = await API.post("/auth/authenticator/confirm", { code });
+      const response = await API.post("/auth/authenticator/confirm", { code: value });
       onLinked(response.data.data?.backup_codes ?? []);
     } catch (problem) {
       setError(errorText(problem, "Failed to link the app."));
+      setCode("");
+    } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
+  // Typing or pasting: digits only; 6 digits submit at once.
+  const changeCode = (raw) => {
+    const value = raw.replace(/\D/g, "").slice(0, 6);
+    setCode(value);
+    setError("");
+    if (value.length === 6 && setup) confirm(value);
+  };
+
   return (
-    <form onSubmit={confirm} className="space-y-5 text-sm text-stone-700">
+    <form onSubmit={(event) => { event.preventDefault(); confirm(code); }} className={`space-y-5 text-sm ${look.text}`}>
       <ol className="space-y-5">
         <li>
-          <b className="text-stone-900">1. Install an authenticator app</b> (free): Google Authenticator, Microsoft Authenticator or Authy.
+          <b className={look.heading}>1. Install an authenticator app</b> (free): Google Authenticator, Microsoft Authenticator or Authy.
         </li>
         <li>
-          <b className="text-stone-900">2. Scan this QR code</b> in the app (tap + or &quot;Add account&quot;).
-          <div className="mt-3 flex flex-col items-center gap-3 rounded-xl bg-stone-50 p-4 sm:flex-row">
+          <b className={look.heading}>2. Scan this QR code</b> in the app (tap + or &quot;Add account&quot;).
+          <div className={`mt-3 flex flex-col items-center gap-3 rounded-xl p-4 sm:flex-row ${look.panel}`}>
             <div className="grid h-[220px] w-[220px] shrink-0 place-items-center rounded-lg bg-[#ffffff]">
-              {qr ? <img src={qr} alt="QR code for your authenticator app" className="h-[220px] w-[220px]" /> : <span className="text-xs text-stone-400">Loading...</span>}
+              {qr ? <img src={qr} alt="QR code for your authenticator app" className="h-[220px] w-[220px]" /> : <span className="text-xs text-[#78716c]">Loading...</span>}
             </div>
-            {key && (
-              <p className="text-xs leading-5 text-stone-500">
-                Setup key (if you cannot scan):
-                <span className="mt-1 block break-all font-mono text-sm font-bold tracking-wider text-stone-800">{key.match(/.{1,4}/g).join(" ")}</span>
-              </p>
+            {setup && (
+              <div className="flex min-w-0 flex-col items-center gap-2 sm:items-start">
+                {/* On a phone the app is on the same screen: open it with the account ready to add. */}
+                {onTouchDevice() && (
+                  <a href={setup.url} className={look.primary}>Open in authenticator app</a>
+                )}
+                {showKey ? (
+                  <div className={`text-xs leading-5 ${look.muted}`}>
+                    Account: <b className={look.heading}>TraiSki: {setup.account}</b>
+                    <span className={`mt-1 block break-all font-mono text-sm font-bold tracking-wider ${look.heading}`}>{setup.secret.match(/.{1,4}/g).join(" ")}</span>
+                    <button type="button" onClick={async () => setCopied(await copyText(setup.secret))} className={`mt-2 ${look.secondary}`}>
+                      <span className="flex items-center gap-2"><Copy className="h-4 w-4" />{copied ? "Copied" : "Copy key"}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => setShowKey(true)} className={`text-xs font-semibold underline-offset-2 hover:underline ${look.link}`}>
+                    Can&apos;t scan?
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </li>
         <li>
           <label htmlFor="link-code" className="block">
-            <b className="text-stone-900">3. Enter the 6-digit code</b> shown in the app.
+            <b className={look.heading}>3. Enter the 6-digit code</b> shown in the app.
             <input
               id="link-code"
               maxLength={6}
               value={code}
-              onChange={(event) => { setCode(event.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }}
+              onChange={(event) => changeCode(event.target.value)}
               inputMode="numeric"
               autoComplete="one-time-code"
-              placeholder="••••••"
-              className={`${adminFieldClass} text-center font-mono text-xl tracking-[0.5em]`}
+              placeholder="6-digit code"
+              className={`${look.field} text-center font-mono text-xl tracking-[0.3em]`}
             />
           </label>
         </li>
       </ol>
-      {error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
+      {error && <p role="alert" className="rounded-xl bg-[#fef2f2] px-3 py-2.5 text-sm font-semibold text-[#b91c1c]">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         {extraButtons}
-        <button type="submit" disabled={busy || !key} className={adminPrimaryButton}>{busy ? "Checking..." : submitLabel}</button>
+        <button type="submit" disabled={busy || !setup} className={look.primary}>{busy ? "Checking..." : submitLabel}</button>
       </div>
     </form>
   );
 }
 
 // The backup codes, shown once, with Copy and Download.
-export function BackupCodes({ codes, username = "" }) {
+export function BackupCodes({ codes, username = "", tone = "portal" }) {
+  const look = tones[tone];
   const [copied, setCopied] = useState(false);
   const text = codes.join("\n");
   const download = () => {
@@ -112,15 +175,15 @@ export function BackupCodes({ codes, username = "" }) {
   };
   return (
     <div className="space-y-3">
-      <p className="text-sm text-stone-600">Save these backup codes. Each works once if you lose your phone. They will not be shown again.</p>
-      <ul className="grid grid-cols-2 gap-2 rounded-xl border border-stone-200 bg-stone-50 p-3 font-mono text-sm font-bold tracking-wider text-stone-800" aria-label="Backup codes">
+      <p className={`text-sm ${look.text}`}>Save these backup codes. Each works once if you lose your phone. They will not be shown again.</p>
+      <ul className={`grid grid-cols-2 gap-2 rounded-xl border p-3 font-mono text-sm font-bold tracking-wider ${look.codes}`} aria-label="Backup codes">
         {codes.map((code) => <li key={code}>{code}</li>)}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={async () => setCopied(await copyText(text))} className={adminSecondaryButton}>
+        <button type="button" onClick={async () => setCopied(await copyText(text))} className={look.secondary}>
           <span className="flex items-center gap-2"><Copy className="h-4 w-4" />{copied ? "Copied" : "Copy"}</span>
         </button>
-        <button type="button" onClick={download} className={adminSecondaryButton}>
+        <button type="button" onClick={download} className={look.secondary}>
           <span className="flex items-center gap-2"><Download className="h-4 w-4" />Download</span>
         </button>
       </div>

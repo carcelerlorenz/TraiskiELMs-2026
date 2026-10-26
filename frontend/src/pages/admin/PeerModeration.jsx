@@ -81,7 +81,7 @@ function BlockedWords({ store, onNotice, onError }) {
     setFormError("");
     const added = await save(
       () => store.actions.addBlockedWord(entry, chosenLanguage),
-      `“${entry}” is now hidden as **** in Peer Learning.`,
+      `“${entry}” blocked.`,
     );
     if (added) {
       setWord("");
@@ -99,7 +99,7 @@ function BlockedWords({ store, onNotice, onError }) {
         <div>
           <h2 className="font-semibold text-stone-900">Blocked words <span className="text-sm font-normal text-stone-500">({store.blockedWords.length})</span></h2>
           <p className="mt-1 max-w-2xl text-sm text-stone-500">
-            Hidden as **** in Peer Learning posts, comments and tags, also when spelled with symbols or repeated letters (f*ck, sh1t, gagooo). Add words in any language. End a word with * to also block words that start with it (tangina* blocks tanginamo).
+            Posts, comments, messages and notes with these words are not accepted ("Message contains inappropriate language."), also when spelled with symbols or repeated letters (f*ck, sh1t, gagooo). Older text shows them as ****. A built-in list is always checked too. Add words in any language. End a word with * to also block words that start with it (tangina* blocks tanginamo). Blocked attempts are in Reports & Logs.
           </p>
         </div>
         <button type="button" onClick={() => setShowList((current) => !current)} className="rounded-xl border border-stone-200 px-3 py-2 text-sm font-semibold text-stone-600 hover:bg-stone-50">
@@ -160,7 +160,7 @@ function BlockedWords({ store, onNotice, onError }) {
       <ConfirmDialog
         open={Boolean(unblocking)}
         title={`Unblock “${unblocking?.word ?? ""}”?`}
-        message="The word will no longer be hidden."
+        message="The word will no longer be blocked."
         confirmLabel="Unblock word"
         processingLabel="Unblocking..."
         variant="warning"

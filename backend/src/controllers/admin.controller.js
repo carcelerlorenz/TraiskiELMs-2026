@@ -514,7 +514,7 @@ export async function getActivityLogs(req, res) {
 }
 
 
-// BLOCKED WORDS: hidden as "****" in Peer Learning (see utils/profanity.js).
+// BLOCKED WORDS: refused in new text, "****" in older text (see utils/profanity.js).
 export async function getBlockedWords(req, res) {
     try {
         const [rows] = await pool.query(

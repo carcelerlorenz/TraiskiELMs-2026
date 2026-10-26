@@ -8,6 +8,11 @@
 // signed-in user's browser change anything (cross-site request forgery).
 
 export const sessionCookieName = "traiski_token";
+// SINGLE_SESSION in .env (default true): one active login per account; a new
+// login ends the older one ("Session ended. Logged in on another device.").
+// false: only students are limited to one.
+export const singleSession = String(process.env.SINGLE_SESSION ?? "true").trim().toLowerCase() !== "false";
+export const oneSessionOnly = (role) => singleSession || role === "student";
 export const appRequestHeader = "x-requested-with";
 export const appRequestValue = "TraiSki";
 

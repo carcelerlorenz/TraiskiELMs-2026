@@ -8,7 +8,7 @@ import jwt from "jsonwebtoken";
 import { recordFailedLogin } from "../utils/usageMonitor.js";
 import { loginLockMinutes } from "../middleware/rateLimit.js";
 import { describeDevice, requestIp } from "../utils/device.js";
-import { clearSessionCookie, deviceCookieName, readCookie, setDeviceCookie, setSessionCookie } from "../utils/session.js";
+import { clearSessionCookie, deviceCookieName, oneSessionOnly, readCookie, setDeviceCookie, setSessionCookie } from "../utils/session.js";
 import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 import { messages } from "../utils/messages.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
@@ -37,12 +37,12 @@ export function issueToken(user, { link = false, remember = false } = {}) {
     );
 }
 
-// Signs the user in on this device. A student may be logged in on one device
-// at a time: the newest login becomes the only valid one, which signs out
-// any older device (auth.middleware.js).
+// Signs the user in on this device. With SINGLE_SESSION (utils/session.js)
+// an account is logged in on one device at a time: the newest login becomes
+// the only valid one, which signs out any older device (auth.middleware.js).
 async function startSession(res, user, remember, { link = false } = {}) {
     const token = issueToken(user, { link, remember });
-    if (user.role === "student") {
+    if (oneSessionOnly(user.role)) {
         await pool.query(
             `INSERT INTO user_profiles (user_id, current_session_jti) VALUES (?, ?)
              ON DUPLICATE KEY UPDATE current_session_jti = VALUES(current_session_jti)`,

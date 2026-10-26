@@ -1,6 +1,6 @@
 import jwt from "jsonwebtoken";
 import pool from "../config/database.js";
-import { appRequestHeader, appRequestValue, requestToken } from "../utils/session.js";
+import { appRequestHeader, appRequestValue, oneSessionOnly, requestToken } from "../utils/session.js";
 import { messages } from "../utils/messages.js";
 
 // Records activity for the online/away status in Messages, at most once a minute
@@ -64,13 +64,13 @@ export async function authenticateToken(req, res, next) {
         message: messages.sessionExpired,
       });
     }
-    // A student logged in on another device since: this older login ends.
-    if (account.role === "student" && account.current_session_jti && account.current_session_jti !== decoded.jti) {
+    // Logged in on another device since (SINGLE_SESSION): this older login ends.
+    if (oneSessionOnly(account.role) && account.current_session_jti && account.current_session_jti !== decoded.jti) {
       return res.status(403).json({
         success: false,
         code: "SESSION_ENDED",
         reason: "OTHER_DEVICE",
-        message: "Logged in on another device.",
+        message: "Session ended. Logged in on another device.",
       });
     }
   } catch (error) {

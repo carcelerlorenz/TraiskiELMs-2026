@@ -35,12 +35,15 @@ export async function getAuthenticator(req, res) {
 export async function startAuthenticatorSetup(req, res) {
     try {
         const secret = newSecret();
+        // Every entry is "TraiSki: username", the Super Admin's too.
+        const [[account]] = await pool.query("SELECT username FROM users WHERE user_id = ?", [req.user.user_id]);
+        const username = account?.username || req.user.username;
         await pool.query(
             `INSERT INTO user_profiles (user_id, totp_pending_secret) VALUES (?, ?)
              ON DUPLICATE KEY UPDATE totp_pending_secret = VALUES(totp_pending_secret)`,
             [req.user.user_id, secret]
         );
-        res.json({ success: true, data: { secret, url: otpauthUrl(secret, req.user.username) } });
+        res.json({ success: true, data: { secret, account: username, url: otpauthUrl(secret, username) } });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Start authenticator setup error:", error);

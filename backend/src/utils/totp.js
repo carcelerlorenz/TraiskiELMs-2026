@@ -49,6 +49,8 @@ export function matchingStep(secret, code, now = Date.now()) {
     return null;
 }
 
-// What the QR code holds: the app shows "TraiSki (juan.delacruz)".
+// What the QR code holds: the app lists it as "TraiSki: juan.delacruz"
+// (issuer TraiSki, account = the username; the ":" stays unencoded so every
+// app splits the label the same way).
 export const otpauthUrl = (secret, accountName) =>
-    `otpauth://totp/${encodeURIComponent(`TraiSki:${accountName}`)}?secret=${secret}&issuer=TraiSki&algorithm=SHA1&digits=6&period=${stepSeconds}`;
+    `otpauth://totp/TraiSki:${encodeURIComponent(accountName)}?secret=${secret}&issuer=TraiSki&algorithm=SHA1&digits=6&period=${stepSeconds}`;

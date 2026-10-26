@@ -1,7 +1,7 @@
 import pool from '../config/database.js';
 import { dbErrorResponse } from '../utils/dbErrors.js';
 import { logActivity } from '../utils/activityLog.js';
-import { maskBlockedWords, maskRows } from '../utils/profanity.js';
+import { maskRows, rejectInappropriate } from '../utils/profanity.js';
 import { notifyUsers } from '../utils/notify.js';
 import { messages } from '../utils/messages.js';
 
@@ -205,9 +205,9 @@ export const createDiscussion = async (req, res) => {
   const type = discussionTypes.includes(req.body.type) ? req.body.type : 'Question';
 
   try {
-    const title = await maskBlockedWords(String(req.body.title ?? '').trim());
-    const content = await maskBlockedWords(String(req.body.content ?? '').trim());
-    const tags = await maskBlockedWords(String(req.body.tags ?? '').trim().slice(0, 255));
+    const title = { text: String(req.body.title ?? '').trim() };
+    const content = { text: String(req.body.content ?? '').trim() };
+    const tags = { text: String(req.body.tags ?? '').trim().slice(0, 255) };
 
     if (!title.text || !content.text) {
       return res.status(400).json({ success: false, message: 'Topic and details are required.' });
@@ -215,6 +215,7 @@ export const createDiscussion = async (req, res) => {
     if (title.text.length > 200) {
       return res.status(400).json({ success: false, message: 'Topic: maximum 200 characters.' });
     }
+    if (await rejectInappropriate(req, res, 'Peer Learning post', title.text, content.text, tags.text)) return;
 
     const [[subject]] = await pool.query(
       "SELECT subject_id, subject_name FROM subjects WHERE subject_id = ? AND status = 'active'",
@@ -229,8 +230,6 @@ export const createDiscussion = async (req, res) => {
       [subject.subject_id, req.user.user_id, title.text, content.text, type, tags.text || null, needsApproval ? 'pending' : 'active']
     );
 
-    const filtered = title.filtered || content.filtered || tags.filtered;
-    if (filtered) await logActivity(req, 'Blocked words hidden in a peer post', title.text, 'Moderation');
 
     if (needsApproval) {
       await notifyUsers(await adminIds(), {
@@ -245,8 +244,7 @@ export const createDiscussion = async (req, res) => {
       success: true,
       message: needsApproval ? 'Submitted for approval.' : 'Posted.',
       discussionId: result.insertId,
-      pending: needsApproval,
-      filtered
+      pending: needsApproval
     });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
@@ -257,8 +255,9 @@ export const createDiscussion = async (req, res) => {
 
 export const createReply = async (req, res) => {
   try {
-    const content = await maskBlockedWords(String(req.body.content ?? '').trim());
+    const content = { text: String(req.body.content ?? '').trim() };
     if (!content.text) return res.status(400).json({ success: false, message: 'Response is required.' });
+    if (await rejectInappropriate(req, res, 'Peer Learning comment', content.text)) return;
 
     const [[discussion]] = await pool.query(
       "SELECT discussion_id, created_by, title FROM discussions WHERE discussion_id = ? AND status = 'active'",
@@ -271,7 +270,6 @@ export const createReply = async (req, res) => {
       [discussion.discussion_id, req.user.user_id, content.text]
     );
 
-    if (content.filtered) await logActivity(req, 'Blocked words hidden in a peer comment', discussion.title, 'Moderation');
     if (discussion.created_by !== req.user.user_id) {
       const [title] = await maskRows([{ title: discussion.title }], ['title']);
       await notifyPeer(
@@ -281,7 +279,7 @@ export const createReply = async (req, res) => {
       );
     }
 
-    res.status(201).json({ success: true, message: 'Response posted.', replyId: result.insertId, filtered: content.filtered });
+    res.status(201).json({ success: true, message: 'Response posted.', replyId: result.insertId });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Create reply error:', error);

@@ -3,7 +3,6 @@ import { ShieldCheck } from "lucide-react";
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
 import { BackupCodes, LinkSteps } from "./AuthenticatorSetup";
-import { adminPrimaryButton, adminSecondaryButton } from "./admin/AdminUI";
 
 // After the password (and the first password change), an account without an
 // authenticator app links one before the portal opens (OTP_CHANNEL=
@@ -32,20 +31,22 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
         </section>
 
         <section className="flex items-center justify-center px-5 py-10 sm:px-10 lg:px-16">
-          <div className="w-full max-w-xl rounded-2xl border border-stone-200 bg-white p-6 shadow-lg sm:p-8">
-            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">{codes ? "Step 2 of 2" : "Step 1 of 2"}</p>
-            <h1 className="mt-1 text-2xl font-bold text-stone-900">{codes ? "Backup codes" : "Link an authenticator app"}</h1>
-            <p className="mt-1 text-sm text-stone-500">{account?.account}</p>
+          {/* Fixed light colors like the login page: the dark theme must not change them. */}
+          <div className="w-full max-w-xl rounded-2xl border border-[#e7e5e4] bg-[#ffffff] p-6 shadow-lg sm:p-8">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#861f2d]">{codes ? "Step 2 of 2" : "Step 1 of 2"}</p>
+            <h1 className="mt-1 text-2xl font-bold text-[#292524]">{codes ? "Backup codes" : "Link an authenticator app"}</h1>
+            <p className="mt-1 text-sm text-[#57534e]">{account?.account}</p>
             <div className="mt-5">
               {codes ? (
                 <div className="space-y-5">
-                  <BackupCodes codes={codes} username={account?.account} />
-                  <button type="button" onClick={onDone} className={`${adminPrimaryButton} w-full`}>I saved my backup codes</button>
+                  <BackupCodes codes={codes} username={account?.account} tone="login" />
+                  <button type="button" onClick={onDone} className="w-full rounded-xl bg-school-red px-4 py-3 text-sm font-semibold text-[#ffffff] hover:bg-school-red-dark">I saved my backup codes</button>
                 </div>
               ) : (
                 <LinkSteps
+                  tone="login"
                   submitLabel="Link app"
-                  extraButtons={<button type="button" onClick={onLogout} className={adminSecondaryButton}>Log out</button>}
+                  extraButtons={<button type="button" onClick={onLogout} className="rounded-xl border border-[#a8a29e] bg-[#ffffff] px-4 py-2.5 text-sm font-semibold text-[#292524] hover:bg-[#f5f5f4]">Log out</button>}
                   onLinked={setCodes}
                 />
               )}

@@ -8,7 +8,7 @@ import { gradingPeriods, syncLessonRows } from "../utils/lessons.js";
 import { removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
 import { saveCoverImage } from "../utils/images.js";
 import { syncActivityPoints } from "../utils/rubric.js";
-import { maskBlockedWords } from "../utils/profanity.js";
+import { rejectInappropriate } from "../utils/profanity.js";
 
 // Returns the class if it is active and taught (or co-taught) by this teacher, otherwise null.
 async function findOwnClass(teacherId, classId) {
@@ -1114,9 +1114,10 @@ export async function messageStudents(req, res) {
         const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
         if (!assignment) return notFound(res, "Assignment not found.");
 
-        // Blocked words are hidden here too, as in every chat message.
-        const body = (await maskBlockedWords(String(req.body.body ?? "").trim())).text;
-        if (!body) return badRequest(res, "Write a message first.");
+        // The same check as every chat message.
+        const body = String(req.body.body ?? "").trim();
+        if (!body) return badRequest(res, "Message is required.");
+        if (await rejectInappropriate(req, res, "Message to students", body)) return;
         if (body.length > 5000) return badRequest(res, "Messages must be 5000 characters or fewer.");
         const ids = [...new Set((Array.isArray(req.body.student_ids) ? req.body.student_ids : []).map(Number))];
         if (!ids.length || ids.length > 200 || !ids.every(Number.isInteger)) return badRequest(res, "Choose the students to message.");

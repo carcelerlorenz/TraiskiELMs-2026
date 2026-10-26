@@ -193,7 +193,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
       {/* Unknown account, or no way to verify: the same message, no fields. */}
       {step === "verify" && recovery && !methodOptions.length && (
         <p role="status" className="rounded-xl border border-[#e7e5e4] bg-[#fafaf9] px-4 py-3 text-sm font-semibold text-[#44403c]">
-          No recovery method available. Contact your school administrator to reset your password.
+          Recovery unavailable. Contact your school administrator.
         </p>
       )}
 

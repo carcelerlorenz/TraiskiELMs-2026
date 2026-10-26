@@ -2,7 +2,8 @@
 // Run with: npm test (no database needed).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildMatcher, maskWith } from "../src/utils/profanity.js";
+import { buildMatcher, buildNearMisses, containsBlocked, maskWith } from "../src/utils/profanity.js";
+import { builtInBlockedWords } from "../src/utils/blockedWordList.js";
 import { rubricTotal, scaleRubric } from "../src/utils/rubric.js";
 import { gradingPeriods, lessonKind } from "../src/utils/lessons.js";
 
@@ -35,6 +36,38 @@ test("long Filipino words are caught with other vowels; short ones stay exact", 
     assert.equal(maskWith(filipino, "putanginamo").filtered, true);
     assert.equal(maskWith(filipino, "Tinginan mo ang sagot.").filtered, false);
     assert.equal(maskWith(filipino, "Balatan ang saging.").filtered, false);
+});
+
+// The built-in list (utils/blockedWordList.js): new text with one of these is refused.
+const builtInRows = Object.entries(builtInBlockedWords).flatMap(([language, words]) => words.map((word) => ({ word, language })));
+const builtIn = buildMatcher(builtInRows);
+const nearMisses = buildNearMisses(builtInRows);
+const blocked = (text) => containsBlocked(builtIn, nearMisses, text);
+
+test("the reported examples are blocked", () => {
+    assert.equal(blocked("n1gg3r"), true); // a slur with numbers for letters
+    assert.equal(blocked("tangnea mo"), true);
+    assert.equal(blocked("putangena ka"), true);
+    assert.equal(blocked("p.u.t.a"), true);
+    assert.equal(blocked("putaaaa"), true);
+    assert.equal(blocked("tang ina mo"), true);
+    assert.equal(blocked("tarantadoo"), true); // one letter off
+});
+
+test("normal sentences are not blocked", () => {
+    for (const text of [
+        "Masarap ang putahe ngayon.",
+        "Salamat sa pakikipagtulungan ninyo.",
+        "Tanda ko pa ang sagot.",
+        "Tanghali na, kain na tayo.",
+        "Ang tangkad niya!",
+        "Tanggap ko ang puna.",
+        "The bigger picture of the class assessment.",
+        "A maggot is a fly larva.",
+        "Kind regards, Juan",
+    ]) {
+        assert.equal(blocked(text), false, text);
+    }
 });
 
 test("an empty blocked-words list filters nothing", () => {

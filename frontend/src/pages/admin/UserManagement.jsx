@@ -56,6 +56,8 @@ function UserManagement({ store }) {
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("All roles");
   const [statusFilter, setStatusFilter] = useState("All statuses");
+  // "Authenticator not set up": accounts that have not linked an authenticator app yet.
+  const [securityFilter, setSecurityFilter] = useState("All accounts");
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
   const [passwordReset, setPasswordReset] = useState(null);
@@ -92,11 +94,12 @@ function UserManagement({ store }) {
       (user) =>
         (!term || `${user.name} ${user.email} ${user.username} ${user.lrn} ${user.className} ${user.assignment}`.toLowerCase().includes(term)) &&
         (roleFilter === "All roles" || user.role === roleFilter) &&
-        (statusFilter === "All statuses" || user.status === statusFilter),
+        (statusFilter === "All statuses" || user.status === statusFilter) &&
+        (securityFilter === "All accounts" || !user.authenticatorLinked),
     );
-  }, [query, roleFilter, statusFilter, store.users]);
+  }, [query, roleFilter, securityFilter, statusFilter, store.users]);
 
-  const pager = usePaged(visibleUsers, 10, `${query}|${roleFilter}|${statusFilter}`);
+  const pager = usePaged(visibleUsers, 10, `${query}|${roleFilter}|${statusFilter}|${securityFilter}`);
 
   const submitUser = async (user) => {
     setSaving(true);
@@ -250,6 +253,9 @@ function UserManagement({ store }) {
           </select>
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
             <option>All statuses</option><option>Active</option><option>Inactive</option>
+          </select>
+          <select value={securityFilter} onChange={(event) => setSecurityFilter(event.target.value)} aria-label="Authenticator" className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
+            <option>All accounts</option><option>Authenticator not set up</option>
           </select>
         </AdminToolbar>
 
