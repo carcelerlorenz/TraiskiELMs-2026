@@ -60,8 +60,9 @@ API.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.data?.code === 'SESSION_ENDED' && localStorage.getItem('user')) {
+      // Another device, or "Session ended by administrator." (Login Activity).
       setSignOutNotice(
-        error.response.data.reason === 'OTHER_DEVICE'
+        ['OTHER_DEVICE', 'ADMINISTRATOR'].includes(error.response.data.reason)
           ? error.response.data.message
           : messages.sessionExpired,
       );

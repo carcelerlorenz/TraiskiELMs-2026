@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import pool from "../config/database.js";
 import { requestToken } from "../utils/session.js";
+import { recordLockedLogin } from "../utils/loginEvents.js";
 
 // Request limits. The general limits below are kept in memory for speed (a
 // restart resets them; they only protect the server from floods). Login
@@ -152,7 +153,10 @@ export async function loginLimit(req, res, next) {
         const { rows } = await lockedRow(keys, 0);
         for (const [index, rule] of loginRules.entries()) {
             const row = rows.find((item) => item.bucket === keys[index]);
-            if (row && row.failures >= rule.max) return sendLocked(res, row, rule.message);
+            if (row && row.failures >= rule.max) {
+                await recordLockedLogin(req, req.body?.identifier || req.body?.username || req.body?.email);
+                return sendLocked(res, row, rule.message);
+            }
         }
     } catch (error) {
         // Never lock everyone out because the check failed; log it.

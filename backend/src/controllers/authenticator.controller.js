@@ -10,6 +10,7 @@ import { messages } from "../utils/messages.js";
 import { setupGrace, useSetupGrace } from "../utils/authenticatorGrace.js";
 import { getOtpChannel } from "../utils/otpChannel.js";
 import { otpMethodsFor } from "../utils/otpMethods.js";
+import { recordLogin } from "../utils/loginEvents.js";
 
 // Linking an authenticator app (Google Authenticator, Microsoft Authenticator
 // or Authy): at login (OTP_CHANNEL=authenticator), in "Can't access your
@@ -124,7 +125,11 @@ export async function confirmAuthenticator(req, res) {
         await logActivity(req, relinked ? "Authenticator app linked again" : "Authenticator app linked", req.user.username, "Security");
         await notifyBySchoolMail(req.user.user_id, schoolMailNotices.authenticatorLinked());
         // Linked during login: the full session replaces the setup-only one.
-        if (req.user.link) await finishAuthenticatorLink(res, req.user);
+        if (req.user.link) {
+            // The login that started with the password ends here (Login Activity).
+            await recordLogin(req, { userId: req.user.user_id, result: "success", method: "authenticator" });
+            await finishAuthenticatorLink(res, req.user);
+        }
         res.json({ success: true, message: "Authenticator app linked.", data: { backup_codes: backupCodes } });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
@@ -184,6 +189,8 @@ export async function skipAuthenticatorSetup(req, res) {
         if (!left) return res.status(403).json({ success: false, code: "SETUP_REQUIRED", message: "Authenticator setup required.", data: await setupGrace(req.user.user_id) });
         await logActivity(req, "Authenticator setup skipped", req.user.username, "Security");
         await notifyBySchoolMail(req.user.user_id, schoolMailNotices.authenticatorSetupPending(left));
+        // "Set up later": the login is complete with the password (Login Activity).
+        await recordLogin(req, { userId: req.user.user_id, result: "success", method: "password" });
         await finishAuthenticatorLink(res, req.user);
         res.json({ success: true, message: "Setup skipped.", data: left });
     } catch (error) {

@@ -19,6 +19,7 @@ import { looksLikeBackupCode, useBackupCode } from "../utils/backupCodes.js";
 import { matchingStep } from "../utils/totp.js";
 import { setupGrace } from "../utils/authenticatorGrace.js";
 import { passwordOnly } from "../utils/adminLogin.js";
+import { endSessionRecord, loginRole, openSession, recordLogin } from "../utils/loginEvents.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
 const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
@@ -44,15 +45,19 @@ export function issueToken(user, { link = false, remember = false } = {}) {
 // Signs the user in on this device. With SINGLE_SESSION (utils/session.js)
 // an account is logged in on one device at a time: the newest login becomes
 // the only valid one, which signs out any older device (auth.middleware.js).
+// Each session is recorded for Login Activity's "Active sessions".
 async function startSession(res, user, remember, { link = false } = {}) {
     const token = issueToken(user, { link, remember });
-    if (oneSessionOnly(user.role)) {
+    const { jti, exp } = jwt.decode(token);
+    const single = oneSessionOnly(user.role);
+    if (single) {
         await pool.query(
             `INSERT INTO user_profiles (user_id, current_session_jti) VALUES (?, ?)
              ON DUPLICATE KEY UPDATE current_session_jti = VALUES(current_session_jti)`,
-            [user.user_id, jwt.decode(token).jti]
+            [user.user_id, jti]
         );
     }
+    await openSession(res.req, { jti, userId: user.user_id, expiresAt: new Date(exp * 1000), endOthers: single });
     setSessionCookie(res, token, remember);
 }
 
@@ -363,8 +368,12 @@ export async function verifySignInCode(req, res) {
         if (req.body.method === "app") return await verifyAppSignIn(req, res);
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
+        const codeMethod = challenge.phone ? "sms" : "email";
         const problem = await wrongCode(challenge, req.body.code);
-        if (problem) return res.status(problem.status).json(problem.body);
+        if (problem) {
+            if (problem.status !== 410) await recordLogin(req, { userId: challenge.user_id, result: "failed", reason: "wrong_code", method: codeMethod });
+            return res.status(problem.status).json(problem.body);
+        }
 
         // The code is used up; a number entered during this login is now
         // known to be the user's and is saved to their profile.
@@ -383,7 +392,7 @@ export async function verifySignInCode(req, res) {
         );
         // Only when the person ticked "Remember this device" (not on a shared computer).
         if (req.body.remember_device === true) await trustThisDevice(res, user.user_id);
-        return await finishSignIn(res, user, Boolean(challenge.remember));
+        return await finishSignIn(res, user, Boolean(challenge.remember), { method: codeMethod });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Verify login code error:", error);
@@ -402,6 +411,7 @@ async function verifyAppSignIn(req, res) {
     const [[profile]] = await pool.query("SELECT totp_secret, totp_last_step FROM user_profiles WHERE user_id = ?", [challenge.user_id]);
     if (!profile?.totp_secret) return notAvailable(res);
     const code = String(req.body.code ?? "").trim();
+    const appMethod = looksLikeBackupCode(code) ? "backup" : "authenticator";
     let accepted = false;
     if (looksLikeBackupCode(code)) {
         const left = await useBackupCode(challenge.user_id, code);
@@ -419,6 +429,7 @@ async function verifyAppSignIn(req, res) {
         }
     }
     if (!accepted) {
+        await recordLogin(req, { userId: challenge.user_id, result: "failed", reason: "wrong_code", method: appMethod });
         await pool.query("UPDATE sign_in_challenges SET attempts = attempts + 1 WHERE challenge_id = ?", [challenge.challenge_id]);
         const left = maxCodeAttempts - challenge.attempts - 1;
         return res.status(left > 0 ? 401 : 429).json({
@@ -429,7 +440,7 @@ async function verifyAppSignIn(req, res) {
     await pool.query("DELETE FROM sign_in_challenges WHERE challenge_id = ?", [challenge.challenge_id]);
     const [[user]] = await pool.query("SELECT user_id, first_name, last_name, email, username, role FROM users WHERE user_id = ?", [challenge.user_id]);
     if (req.body.remember_device === true) await trustThisDevice(res, user.user_id);
-    return await finishSignIn(res, user, Boolean(challenge.remember));
+    return await finishSignIn(res, user, Boolean(challenge.remember), { method: appMethod });
 }
 
 // "Use another method" on the "Link an authenticator app" screen (a
@@ -462,8 +473,13 @@ export async function verifyLinkAlternativeCode(req, res) {
         if (!req.user.link) return notAvailable(res);
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || challenge.user_id !== req.user.user_id) return challengeExpired(res);
+        const codeMethod = challenge.phone ? "sms" : "email";
         const problem = await wrongCode(challenge, req.body.code);
-        if (problem) return res.status(problem.status).json(problem.body);
+        if (problem) {
+            if (problem.status !== 410) await recordLogin(req, { userId: challenge.user_id, result: "failed", reason: "wrong_code", method: codeMethod });
+            return res.status(problem.status).json(problem.body);
+        }
+        await recordLogin(req, { userId: challenge.user_id, result: "success", method: codeMethod });
         await pool.query("DELETE FROM sign_in_challenges WHERE challenge_id = ?", [challenge.challenge_id]);
         await logActivity(req, challenge.phone ? "Logged in with a text code" : "Logged in with an email code", req.user.username, "Security");
         await finishAuthenticatorLink(res, req.user);
@@ -477,8 +493,10 @@ export async function verifyLinkAlternativeCode(req, res) {
 
 // Signs the user in on this device and answers with their account.
 // link: the account must link an authenticator app before anything else
-// (alternatives: the text/email hints offered instead).
-async function finishSignIn(res, user, remember, { link = false, alternatives = null } = {}) {
+// (alternatives: the text/email hints offered instead). method: how the login
+// was proven, for Login Activity (recorded when the portal opens; a
+// setup-only start is recorded when the setup ends).
+async function finishSignIn(res, user, remember, { link = false, alternatives = null, method = "password" } = {}) {
     const [profiles] = await pool.query(
         "SELECT must_change_password, is_owner, last_login_device FROM user_profiles WHERE user_id = ?",
         [user.user_id]
@@ -505,6 +523,7 @@ async function finishSignIn(res, user, remember, { link = false, alternatives = 
         newDevice = Number(seen.logins) === 0;
     }
     await logActivity(res.req, superAdmin ? "Super Admin logged in" : admin ? "Admin logged in" : "Logged in", `${user.first_name} ${user.last_name} (${user.username})`, "Security", user.user_id);
+    if (!link) await recordLogin(res.req, { userId: user.user_id, role: loginRole(user.role, superAdmin), result: "success", method });
     // A login from another kind of device than last time (not the first
     // login); for an admin, a new device; for the Super Admin, every login.
     const previousDevice = profiles[0]?.last_login_device;
@@ -595,6 +614,8 @@ async function loginWith(req, res, { ownerForm }) {
         if (users.length === 0) {
             await bcrypt.compare(rawPassword, unknownUserHash).catch(() => false);
             recordFailedLogin();
+            // "Unknown account" with the typed name: Login Activity only.
+            await recordLogin(req, { typedUsername: rawLogin, result: "failed", reason: "wrong_password", method: "password" });
             const triesLeft = await req.recordLoginFailure?.(null);
             return res.status(401).json({
                 success: false,
@@ -603,7 +624,10 @@ async function loginWith(req, res, { ownerForm }) {
         }
 
         const user = users[0];
-        if (await req.loginLocked?.(user.user_id)) return;
+        if (await req.loginLocked?.(user.user_id)) {
+            await recordLogin(req, { userId: user.user_id, result: "failed", reason: "locked", method: "password" });
+            return;
+        }
 
         // Every stored password is a bcrypt hash, and it must match exactly
         // (spaces count as characters).
@@ -613,6 +637,7 @@ async function loginWith(req, res, { ownerForm }) {
         const wrongForm = ownerForm !== superAdmin;
         if (!passwordMatch || wrongForm) {
             recordFailedLogin();
+            await recordLogin(req, { userId: user.user_id, role: loginRole(user.role, superAdmin), result: "failed", reason: "wrong_password", method: "password" });
             const triesLeft = await req.recordLoginFailure?.(user.user_id);
             // The longer lock only from the pop-up: on the normal form the
             // Super Admin is locked and answered like any other account.
@@ -633,6 +658,7 @@ async function loginWith(req, res, { ownerForm }) {
 
         // Only someone with the right password learns the account is inactive.
         if (user.status !== "active") {
+            await recordLogin(req, { userId: user.user_id, role: loginRole(user.role, superAdmin), result: "failed", reason: "inactive", method: "password" });
             return res.status(403).json({
                 success: false,
                 message: "Account inactive."
@@ -906,6 +932,7 @@ export async function logout(req, res) {
                 "INSERT IGNORE INTO revoked_tokens (jti, expires_at) VALUES (?, ?)",
                 [req.user.jti, new Date(req.user.exp * 1000)]
             );
+            await endSessionRecord(req.user.jti, "logout");
         }
         // Cancelled tokens only matter until they would have expired anyway.
         await pool.query("DELETE FROM revoked_tokens WHERE expires_at < NOW()");

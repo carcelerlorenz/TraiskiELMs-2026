@@ -50,12 +50,22 @@ export async function authenticateToken(req, res, next) {
     // ...and a signed-out token, or one from before a password change, too.
     const [[account]] = await pool.query(
       `SELECT u.status, u.role, p.is_owner, p.tokens_valid_after, p.current_session_jti,
-              EXISTS (SELECT 1 FROM revoked_tokens r WHERE r.jti = ?) AS revoked
+              EXISTS (SELECT 1 FROM revoked_tokens r WHERE r.jti = ?) AS revoked,
+              (SELECT s.ended_reason FROM user_sessions s WHERE s.jti = ?) AS ended_reason
        FROM users u
        LEFT JOIN user_profiles p ON p.user_id = u.user_id
        WHERE u.user_id = ?`,
-      [decoded.jti ?? "", decoded.user_id]
+      [decoded.jti ?? "", decoded.jti ?? "", decoded.user_id]
     );
+    // Logged out from Login Activity (Super Admin).
+    if (account?.ended_reason === "administrator") {
+      return res.status(403).json({
+        success: false,
+        code: "SESSION_ENDED",
+        reason: "ADMINISTRATOR",
+        message: "Session ended by administrator.",
+      });
+    }
     const issuedBeforeCutoff = account?.tokens_valid_after
       && decoded.iat < Math.floor(new Date(account.tokens_valid_after).getTime() / 1000);
     // A setup-only login (link an authenticator app) from before admins and

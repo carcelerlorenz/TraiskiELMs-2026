@@ -17,6 +17,7 @@ import { usageSnapshot } from "../utils/usageMonitor.js";
 import { requireOwner } from "../middleware/owner.middleware.js";
 import { getSystemSettings, updateOtpChannel } from "../controllers/system.controller.js";
 import { reviewDiscussion } from "../controllers/discussion.controller.js";
+import { endActiveSession, exportLoginActivity, getActiveSessions, getLoginActivity } from "../controllers/loginActivity.controller.js";
 
 const router = express.Router();
 
@@ -27,6 +28,11 @@ router.get("/usage", (req, res) => res.json({ success: true, data: usageSnapshot
 // System Owner only: SMS and billing, security settings.
 router.get("/system", requireOwner, getSystemSettings);
 router.put("/system/otp-channel", requireOwner, updateOtpChannel);
+// Login Activity (Reports & Logs): System Owner only.
+router.get("/login-activity", requireOwner, getLoginActivity);
+router.get("/login-activity/export", requireOwner, exportLoginActivity);
+router.get("/login-activity/sessions", requireOwner, getActiveSessions);
+router.post("/login-activity/sessions/:id/end", requireOwner, endActiveSession);
 
 router.get("/content", getContent);
 router.patch("/content/:source/:id/status", updateContentStatus);
