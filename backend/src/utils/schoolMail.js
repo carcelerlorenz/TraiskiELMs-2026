@@ -61,7 +61,7 @@ export const schoolMailNotices = {
         body: `A school administrator unlocked your account on ${when()}.`,
     }),
     newLogin: (device, ip) => ({
-        subject: `New login: ${device}`,
+        subject: `New login: ${device}, ${when()}.`,
         body: `Your account was used to log in on ${when()}.\n\nDevice: ${device}\nIP address: ${ip ?? "Unknown"}\n\n${ifNotYou}`,
     }),
     authenticatorLinked: () => ({

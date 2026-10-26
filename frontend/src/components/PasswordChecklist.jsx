@@ -1,5 +1,5 @@
 import { Check, X } from "lucide-react";
-import { passwordRules, passwordStrength } from "../utils/passwordRules";
+import { passwordStrength, rulesFor } from "../utils/passwordRules";
 
 const levels = {
   weak: ["Weak password.", "w-1/3", "bg-[#dc2626]", "text-[#b91c1c]"],
@@ -8,9 +8,9 @@ const levels = {
 };
 
 // Under a new-password field: a strength bar (weak, medium, strong) and the
-// password rule as a live checklist.
-export default function PasswordChecklist({ value }) {
-  const strength = passwordStrength(value);
+// password rule as a live checklist. minLength: 12 for the Super Admin.
+export default function PasswordChecklist({ value, minLength = 8 }) {
+  const strength = passwordStrength(value, minLength);
   const [label, width, barColor, textColor] = strength ? levels[strength.level] : ["", "w-0", "", ""];
   return (
     <div className="space-y-2.5" aria-label="Password requirements">
@@ -27,7 +27,7 @@ export default function PasswordChecklist({ value }) {
         )}
       </p>
       <ul className="space-y-1.5">
-        {passwordRules.map(([ruleLabel, test]) => {
+        {rulesFor(minLength).map(([ruleLabel, test]) => {
           const passed = test(value);
           return (
             <li key={ruleLabel} className={`flex items-center gap-2 text-sm ${passed ? "font-semibold text-[#15803d]" : "text-[#78716c]"}`}>

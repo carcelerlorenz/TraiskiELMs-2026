@@ -3,7 +3,8 @@ import { Eye, EyeOff } from "lucide-react";
 import API from "../utils/api";
 import { AdminModal, adminFieldClass, adminPrimaryButton, adminSecondaryButton } from "./admin/AdminUI";
 import PasswordChecklist from "./PasswordChecklist";
-import { meetsPasswordRules, passwordRuleMessage } from "../utils/passwordRules";
+import { meetsPasswordRules, ownerMinLength } from "../utils/passwordRules";
+import { savedUserIsOwner } from "../utils/savedUser";
 import { messages } from "../utils/messages.js";
 
 // "Change password" from the profile menu, for every role. The current
@@ -12,6 +13,8 @@ import { messages } from "../utils/messages.js";
 export default function ChangePasswordDialog({ onClose, onChanged }) {
   const [form, setForm] = useState({ current: "", next: "", confirm: "" });
   const [show, setShow] = useState(false);
+  // The Super Admin needs a longer password.
+  const minLength = savedUserIsOwner() ? ownerMinLength : 8;
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const set = (key) => (event) => {
@@ -21,7 +24,7 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
 
   const save = async () => {
     if (!form.current) return setError("Current password is required.");
-    if (!meetsPasswordRules(form.next)) return setError(`The new password is too weak. ${passwordRuleMessage}`);
+    if (!meetsPasswordRules(form.next, minLength)) return setError("Password does not meet the requirements.");
     if (form.next === form.current) return setError("Choose a new password that is different from the current one.");
     if (form.next !== form.confirm) return setError("Passwords do not match.");
     setSaving(true);
@@ -73,7 +76,7 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
       <div className="space-y-4">
         {field("password-current", "Current password", "current", "current-password")}
         {field("password-new", "New password", "next", "new-password")}
-        <PasswordChecklist value={form.next} />
+        <PasswordChecklist value={form.next} minLength={minLength} />
         {field("password-confirm", "Confirm new password", "confirm", "new-password")}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-stone-500">Don&apos;t reuse a password from another site.</p>

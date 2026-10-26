@@ -1,5 +1,5 @@
 import pool from "../config/database.js";
-import { passwordProblem, temporaryPassword } from "../utils/passwordRules.js";
+import { ownerMinLength, passwordProblem, temporaryPassword } from "../utils/passwordRules.js";
 import { clearLoginLock, loginMaxTries } from "../middleware/rateLimit.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
@@ -736,7 +736,8 @@ export async function resetPassword(req, res) {
             });
         }
 
-        const passwordIssue = passwordProblem(new_password);
+        const [[target]] = await pool.query("SELECT is_owner FROM user_profiles WHERE user_id = ?", [id]);
+        const passwordIssue = passwordProblem(new_password, { minLength: target?.is_owner ? ownerMinLength : 8 });
         if (passwordIssue) {
             return res.status(400).json({ success: false, message: passwordIssue });
         }

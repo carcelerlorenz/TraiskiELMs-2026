@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
-import { passwordRules } from "../utils/passwordRules";
+import { ownerMinLength, rulesFor } from "../utils/passwordRules";
+import { savedUserIsOwner } from "../utils/savedUser";
 import PasswordChecklist from "./PasswordChecklist";
 
 
@@ -59,9 +60,10 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
+  const minLength = savedUserIsOwner() ? ownerMinLength : 8;
   const ruleResults = useMemo(
-    () => passwordRules.map(([label, test]) => [label, test(form.password)]),
-    [form.password],
+    () => rulesFor(minLength).map(([label, test]) => [label, test(form.password)]),
+    [form.password, minLength],
   );
   const meetsRequirements = ruleResults.every(([, passed]) => passed);
   const passwordsMatch =
@@ -186,7 +188,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                   />
 
                   <div className="rounded-xl bg-[#f5f0e9] p-4">
-                    <PasswordChecklist value={form.password} />
+                    <PasswordChecklist value={form.password} minLength={minLength} />
                   </div>
 
                   <PasswordField

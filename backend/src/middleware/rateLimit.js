@@ -106,9 +106,11 @@ export const writeLimit = (req, res, next) => (isWrite(req) && !isLogin(req) ? w
 // "Can't access your account?" or an admin password reset unlocks it.
 export const loginMaxTries = 5;
 export const loginLockMinutes = 5;
+// The longest lock (the Super Admin's), for the wait shown while locked.
+const longestLockMinutes = 15;
 const waitText = (resetAt) => {
     // Capped: the database clock can run a few seconds ahead of this server's.
-    const minutes = Math.min(loginLockMinutes, Math.max(1, Math.ceil((new Date(resetAt).getTime() - Date.now()) / minute)));
+    const minutes = Math.min(longestLockMinutes, Math.max(1, Math.ceil((new Date(resetAt).getTime() - Date.now()) / minute)));
     return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
 };
 const lockedMessage = (wait) => `Too many attempts. Try again in ${wait}.`;
@@ -193,6 +195,15 @@ export async function loginLimit(req, res, next) {
         } catch (error) {
             console.error("Login limit save error:", error.message);
             return null;
+        }
+    };
+    // A longer lock for this account (the Super Admin: 15 minutes).
+    req.extendLoginLock = async (userId, minutes) => {
+        const buckets = [...keys.filter((key) => !key.startsWith("login-ip:")), userKey(userId)];
+        try {
+            await pool.query(`UPDATE login_failures SET reset_at = NOW() + INTERVAL ${Number(minutes)} MINUTE WHERE bucket IN (?)`, [buckets]);
+        } catch (error) {
+            console.error("Login lock save error:", error.message);
         }
     };
     next();

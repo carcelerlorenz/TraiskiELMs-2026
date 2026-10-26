@@ -1,7 +1,7 @@
 import bcrypt from "bcrypt";
 import crypto from "crypto";
 import pool from "../config/database.js";
-import { passwordProblem } from "../utils/passwordRules.js";
+import { ownerMinLength, passwordProblem } from "../utils/passwordRules.js";
 import { clearLoginLock } from "../middleware/rateLimit.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
@@ -231,7 +231,8 @@ export async function setRecoveredPassword(req, res) {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || !challenge.verified_recently) return expired(res);
         const password = String(req.body.password ?? "");
-        const problem = passwordProblem(password);
+        const [[owner]] = await pool.query("SELECT is_owner FROM user_profiles WHERE user_id = ?", [challenge.user_id]);
+        const problem = passwordProblem(password, { minLength: owner?.is_owner ? ownerMinLength : 8 });
         if (problem) return fail(res, 400, problem);
 
         const [[user]] = await pool.query("SELECT user_id, username, email, first_name, last_name FROM users WHERE user_id = ?", [challenge.user_id]);

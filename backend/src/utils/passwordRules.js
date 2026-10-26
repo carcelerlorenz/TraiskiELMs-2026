@@ -7,21 +7,29 @@ import crypto from "crypto";
 // Easy words that make a password guessable; refused anywhere in a new password.
 const commonWords = ["password", "12345", "qwerty", "srtvhs", "traiski", "admin", "abc123", "iloveyou", "letmein"];
 
-export const passwordRules = [
-    ["at least 8 characters", (value) => value.length >= 8],
+// The Super Admin (System Owner) logs in without a code, so their password
+// must be longer.
+export const ownerMinLength = 12;
+
+export const passwordRules = rulesFor(8);
+export function rulesFor(minLength) {
+    return [
+    [`at least ${minLength} characters`, (value) => value.length >= minLength],
     ["a capital letter", (value) => /[A-Z]/.test(value)],
     ["a small letter", (value) => /[a-z]/.test(value)],
     ["a number", (value) => /\d/.test(value)],
     ["a special character (like ! @ # ?)", (value) => /[^A-Za-z0-9\s]/.test(value)],
     ["no easy word (like password, 12345, admin or the school's name)", (value) => !commonWords.some((word) => value.toLowerCase().includes(word))],
-];
+    ];
+}
 
 // The message to show, or "" when the password is fine.
-export function passwordProblem(password) {
+// minLength: ownerMinLength for the Super Admin.
+export function passwordProblem(password, { minLength = 8 } = {}) {
     const value = String(password ?? "");
     if (value.length > 128) return "Password: maximum 128 characters.";
     if (value !== value.trim()) return "Password cannot start or end with a space.";
-    const missing = passwordRules.filter(([, test]) => !test(value)).map(([label]) => label);
+    const missing = rulesFor(minLength).filter(([, test]) => !test(value)).map(([label]) => label);
     if (!missing.length) return "";
     const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}`;
     return `Password requires ${list}.`;

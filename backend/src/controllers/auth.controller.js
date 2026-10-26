@@ -1,5 +1,5 @@
 import pool from "../config/database.js";
-import { passwordProblem } from "../utils/passwordRules.js";
+import { ownerMinLength, passwordProblem } from "../utils/passwordRules.js";
 import { logActivity } from "../utils/activityLog.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
@@ -48,6 +48,17 @@ async function startSession(res, user, remember) {
 // SIGN_IN_CODES in .env: "sms" (the default) texts a code after the password;
 // "off" signs in with the password alone.
 const signInCodesOn = (process.env.SIGN_IN_CODES ?? "sms").toLowerCase() !== "off";
+// The Super Admin (System Owner) logs in with the password only, unless
+// SUPERADMIN_REQUIRE_OTP=true in .env. Decided here on the server after the
+// password is checked; nothing the page sends can change it. To make up for
+// it: a 12-character password, a 15-minute lock after 5 wrong passwords, a
+// School Mail notice and an audit log entry on every login.
+const superAdminRequiresCode = String(process.env.SUPERADMIN_REQUIRE_OTP ?? "false").trim().toLowerCase() === "true";
+const superAdminLockMinutes = 15;
+async function isSuperAdmin(userId) {
+    const [[profile]] = await pool.query("SELECT is_owner FROM user_profiles WHERE user_id = ?", [userId]);
+    return Boolean(profile?.is_owner);
+}
 // SIGN_IN_TRUST_DAYS in .env: after a correct code, a person may tick
 // "Remember this device" to skip the code on that device for this many days
 // (0, the default, asks on every login). Fewer codes means fewer paid SMS.
@@ -330,10 +341,12 @@ async function finishSignIn(res, user, remember) {
          ON DUPLICATE KEY UPDATE last_login_at = NOW(), last_login_ip = VALUES(last_login_ip), last_login_device = VALUES(last_login_device)`,
         [user.user_id, ip, device]
     );
-    await logActivity(res.req, "Logged in", `${user.first_name} ${user.last_name} (${user.username})`, "Security", user.user_id);
-    // A login from another kind of device than last time (not the first login).
+    const superAdmin = Boolean(profiles[0]?.is_owner);
+    await logActivity(res.req, superAdmin ? "Super Admin logged in" : "Logged in", `${user.first_name} ${user.last_name} (${user.username})`, "Security", user.user_id);
+    // A login from another kind of device than last time (not the first
+    // login); for the Super Admin, every login.
     const previousDevice = profiles[0]?.last_login_device;
-    if (previousDevice && device && previousDevice !== device) {
+    if (superAdmin || (previousDevice && device && previousDevice !== device)) {
         await notifyBySchoolMail(user.user_id, schoolMailNotices.newLogin(device, ip));
     }
 
@@ -363,9 +376,9 @@ async function finishSignIn(res, user, remember) {
 // not reveal which emails and usernames have accounts. Both lock after
 // loginMaxTries tries (middleware/rateLimit.js).
 const wrongLoginMessage = "Incorrect email/username or password.";
-function wrongPasswordMessage(triesLeft) {
+function wrongPasswordMessage(triesLeft, lockMinutes = loginLockMinutes) {
     if (triesLeft !== null && triesLeft !== undefined && triesLeft <= 0) {
-        return `Too many attempts. Try again in ${loginLockMinutes} minutes.`;
+        return `Too many attempts. Try again in ${lockMinutes} minutes.`;
     }
     return wrongLoginMessage;
 }
@@ -422,17 +435,21 @@ export async function login(req, res) {
         // (spaces count as characters).
         const passwordMatch = await bcrypt.compare(rawPassword, user.password).catch(() => false);
 
+        const superAdmin = await isSuperAdmin(user.user_id);
         if (!passwordMatch) {
             recordFailedLogin();
             const triesLeft = await req.recordLoginFailure?.(user.user_id);
-            // Shown to the admin in Reports & Logs (Security).
+            const lockMinutes = superAdmin ? superAdminLockMinutes : loginLockMinutes;
+            // Shown to the admin in Reports & Logs (Security), with IP and device.
+            if (superAdmin) await logActivity(req, "Super Admin login failed", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
             if (triesLeft === 0) {
+                if (superAdmin) await req.extendLoginLock?.(user.user_id, superAdminLockMinutes);
                 await logActivity(req, "Account locked after 5 wrong passwords", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
-                await notifyBySchoolMail(user.user_id, schoolMailNotices.accountLocked(loginLockMinutes));
+                await notifyBySchoolMail(user.user_id, schoolMailNotices.accountLocked(lockMinutes));
             }
             return res.status(401).json({
                 success: false,
-                message: wrongPasswordMessage(triesLeft)
+                message: wrongPasswordMessage(triesLeft, lockMinutes)
             });
         }
 
@@ -444,10 +461,16 @@ export async function login(req, res) {
             });
         }
 
+        // A Super Admin password from before the 12-character rule: it works
+        // this time, then must be changed before the portal opens.
+        if (superAdmin && passwordProblem(rawPassword, { minLength: ownerMinLength })) {
+            await pool.query("UPDATE user_profiles SET must_change_password = 1 WHERE user_id = ?", [user.user_id]);
+        }
+
         // Right password: the second step is a code texted to the user's
         // mobile number (finished in verifySignInCode), unless login codes
-        // are turned off in .env (SIGN_IN_CODES=off).
-        if (!signInCodesOn || await isTrustedDevice(req, user.user_id)) {
+        // are turned off in .env (SIGN_IN_CODES=off). The Super Admin skips it.
+        if (!signInCodesOn || (superAdmin && !superAdminRequiresCode) || await isTrustedDevice(req, user.user_id)) {
             return await finishSignIn(res, user, req.body.remember === true);
         }
         return await startSignInChallenge(res, user, req.body.remember === true);
@@ -471,7 +494,7 @@ export async function changePassword(req, res) {
         const userId = req.user.user_id;
         const { current_password, new_password } = req.body;
 
-        const problem = passwordProblem(new_password);
+        const problem = passwordProblem(new_password, { minLength: await isSuperAdmin(userId) ? ownerMinLength : 8 });
         if (problem) {
             return res.status(400).json({ success: false, message: problem });
         }
