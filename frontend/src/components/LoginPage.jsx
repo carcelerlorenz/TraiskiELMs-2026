@@ -12,6 +12,7 @@ import { clearSignOutNotice, readSignOutNotice } from "../utils/api";
 import SignInCodeStep from "./SignInCodeStep";
 import AccountRecovery from "./AccountRecovery";
 import OwnerLoginModal from "./OwnerLoginModal";
+import LoginLights from "./LoginLights";
 import { messages } from "../utils/messages.js";
 
 function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
@@ -33,10 +34,14 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   const [submitting, setSubmitting] = useState(false);
   // Blocks a second submit before the button turns disabled (double click).
   const submittingRef = useRef(false);
-  // "System owner login" pop-up (OwnerLoginModal.jsx), opened by clicking the
-  // flame in the logo 5 times within 3 seconds. Only a shortcut: the server
-  // decides everything, and the normal form accepts the Super Admin too.
+  // "System owner login" pop-up (OwnerLoginModal.jsx). On a computer: the 3
+  // wall lights in the photo, in order, twice (LoginLights.jsx). Where the
+  // lights are not on screen (phones, small windows): the flame in the logo,
+  // 5 clicks within 3 seconds. Only a shortcut: the server decides
+  // everything, and the normal form accepts the Super Admin too.
   const [ownerOpen, setOwnerOpen] = useState(false);
+  const photoRef = useRef(null);
+  const [lightsUsable, setLightsUsable] = useState(false);
   const flameClicks = useRef([]);
   const clickFlame = () => {
     const now = Date.now();
@@ -48,8 +53,9 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
       setOwnerOpen(true);
     }
   };
-  // An invisible spot over the flame in the middle of the logo (no hint, not focusable).
-  const flameSpot = <span aria-hidden="true" onClick={clickFlame} className="absolute left-[35%] top-[25%] h-[40%] w-[30%]" />;
+  // An invisible spot over the flame in the middle of the logo (no hint, not
+  // focusable); none where the lights are used, so there is one secret.
+  const flameSpot = !lightsUsable && <span aria-hidden="true" onClick={clickFlame} className="absolute left-[35%] top-[25%] h-[40%] w-[30%]" />;
 
   // The code and recovery steps get their own history entry, so the browser's
   // Back button returns to the password form like "Back to log in" does.
@@ -124,6 +130,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
       <div className="login-screen login-layout grid grid-cols-1 min-h-screen w-full overflow-hidden bg-[#fffdf9] lg:grid-cols-[1.15fr_0.85fr]">
         <section className="relative min-h-64 overflow-hidden sm:min-h-80 lg:min-h-full">
           <img
+            ref={photoRef}
             src={loginBackground}
             alt="San Rafael Technological and Vocational High School campus"
             className="absolute inset-0 h-full w-full object-cover"
@@ -170,6 +177,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               </div>
             </div>
           </div>
+          <LoginLights photo={photoRef} onOpen={() => setOwnerOpen(true)} onUsableChange={setLightsUsable} />
         </section>
 
         <section className="flex items-center justify-center bg-[#fffdf9] px-5 py-10 sm:px-10 lg:px-16 xl:px-24">
