@@ -16,6 +16,7 @@ import { requireRole } from "../middleware/role.middleware.js";
 import { usageSnapshot } from "../utils/usageMonitor.js";
 import { requireOwner } from "../middleware/owner.middleware.js";
 import { getSystemSettings } from "../controllers/system.controller.js";
+import { reviewDiscussion } from "../controllers/discussion.controller.js";
 
 const router = express.Router();
 
@@ -30,6 +31,7 @@ router.get("/content", getContent);
 router.patch("/content/:source/:id/status", updateContentStatus);
 router.get("/discussions", getDiscussionsForModeration);
 router.patch("/discussions/:id/status", moderateDiscussion);
+router.patch("/discussions/:id/review", reviewDiscussion);
 router.patch("/discussion-replies/:id/status", moderateReply);
 router.get("/blocked-words", getBlockedWords);
 router.post("/blocked-words", addBlockedWord);

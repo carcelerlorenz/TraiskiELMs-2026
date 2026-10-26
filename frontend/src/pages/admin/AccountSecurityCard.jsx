@@ -25,7 +25,7 @@ export default function AccountSecurityCard({ user, store }) {
 
   return (
     <section className="mt-5 space-y-3 rounded-2xl border border-stone-200 p-4">
-      <h3 className="font-semibold text-stone-900">Sign-in security</h3>
+      <h3 className="font-semibold text-stone-900">Login security</h3>
       <div className={`flex flex-wrap items-center gap-3 rounded-xl px-3 py-2.5 ${locked ? "bg-amber-50" : "bg-stone-50"}`}>
         <Lock className={`h-5 w-5 shrink-0 ${locked ? "text-amber-700" : "text-stone-400"}`} />
         <p className="min-w-0 flex-1 text-sm text-stone-700">

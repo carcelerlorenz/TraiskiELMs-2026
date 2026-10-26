@@ -1,5 +1,7 @@
 import {
   Archive,
+  Check,
+  Clock,
   Eye,
   EyeOff,
   Flag,
@@ -203,7 +205,12 @@ function PeerModeration({ store }) {
   const [query, setQuery] = useState("");
   const [subject, setSubject] = useState("All subjects");
   const [status, setStatus] = useState("All statuses");
-  const [reportedOnly, setReportedOnly] = useState(false);
+  // "all", "waiting" (posts to approve) or "reported"
+  const [queue, setQueue] = useState("all");
+  const reportedOnly = queue === "reported";
+  const [declining, setDeclining] = useState(null);
+  const [declineReason, setDeclineReason] = useState("");
+  const [reviewing, setReviewing] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [pendingAction, setPendingAction] = useState(null);
   const [notice, setNotice] = useState("");
@@ -213,6 +220,8 @@ function PeerModeration({ store }) {
     "All subjects",
     ...new Set(store.peerPosts.map((post) => post.subject)),
   ];
+  const isWaiting = (post) => post.status === "Waiting for approval";
+  const waitingCount = store.peerPosts.filter(isWaiting).length;
   const reportCount = store.peerPosts.reduce(
     (sum, post) => sum + getOpenReports(post).length,
     0,
@@ -228,10 +237,28 @@ function PeerModeration({ store }) {
             .includes(term)) &&
         (subject === "All subjects" || post.subject === subject) &&
         (status === "All statuses" || post.status === status) &&
-        (!reportedOnly || getOpenReports(post).length > 0),
+        (!reportedOnly || getOpenReports(post).length > 0) &&
+        (queue !== "waiting" || post.status === "Waiting for approval"),
     );
-  }, [query, reportedOnly, status, store.peerPosts, subject]);
-  const pager = usePaged(visible, 8, `${query}|${reportedOnly}|${status}|${subject}`);
+  }, [query, queue, reportedOnly, status, store.peerPosts, subject]);
+  const pager = usePaged(visible, 8, `${query}|${queue}|${status}|${subject}`);
+
+  const review = async (post, decision, note = "") => {
+    setReviewing(true);
+    try {
+      await store.actions.reviewPost(post.id, decision, note);
+      setErrorNotice("");
+      setNotice(decision === "approve" ? `“${post.title}” is approved.` : `“${post.title}” is declined.`);
+      setDeclining(null);
+      setDeclineReason("");
+      setSelectedId(null);
+    } catch (error) {
+      setNotice("");
+      setErrorNotice(error.message);
+    } finally {
+      setReviewing(false);
+    }
+  };
 
   const requestPostAction = (post, nextStatus) => {
     const labels = {
@@ -289,24 +316,29 @@ function PeerModeration({ store }) {
       <AdminPageHeader
         eyebrow="Community safety"
         title="Peer Learning Moderation"
-        description="Review reported posts and comments, inspect report reasons, use reversible moderation actions, and record every administrator decision."
+        description="Approve new student posts, review reported posts and comments, and record every administrator decision."
       />
       {notice && <FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner>}
       {errorNotice && <FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner>}
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <AdminStatCard
           label="Discussions"
           value={store.peerPosts.length}
           icon={MessageCircle}
-          onClick={() => setReportedOnly(false)}
+          onClick={() => setQueue("all")}
+        />
+        <AdminStatCard
+          label="Waiting for approval"
+          value={waitingCount}
+          icon={Clock}
+          onClick={() => setQueue("waiting")}
         />
         <AdminStatCard
           label="Open reports"
           value={reportCount}
           icon={Flag}
-          note="Open reported queue"
-          onClick={() => setReportedOnly(true)}
+          onClick={() => setQueue("reported")}
         />
         <AdminStatCard
           label="Hidden / archived"
@@ -324,14 +356,26 @@ function PeerModeration({ store }) {
           <div className="flex max-w-full flex-wrap gap-1 rounded-xl bg-stone-100 p-1">
             <button
               type="button"
-              onClick={() => setReportedOnly(false)}
-              className={`rounded-lg px-3 py-2 text-sm font-semibold ${!reportedOnly ? "bg-school-red text-white" : "text-stone-600"}`}
+              onClick={() => setQueue("all")}
+              className={`rounded-lg px-3 py-2 text-sm font-semibold ${queue === "all" ? "bg-school-red text-white" : "text-stone-600"}`}
             >
               All discussions
             </button>
             <button
               type="button"
-              onClick={() => setReportedOnly(true)}
+              onClick={() => setQueue("waiting")}
+              className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${queue === "waiting" ? "bg-school-red text-white" : "text-stone-600"}`}
+            >
+              <Clock className="h-4 w-4" /> Waiting for approval
+              {waitingCount > 0 && (
+                <span className={`rounded-full px-2 py-0.5 text-xs ${queue === "waiting" ? "bg-white/20" : "bg-school-red text-white"}`}>
+                  {waitingCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setQueue("reported")}
               className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${reportedOnly ? "bg-school-red text-white" : "text-stone-600"}`}
             >
               <Flag className="h-4 w-4" /> Reported queue
@@ -343,7 +387,7 @@ function PeerModeration({ store }) {
             </button>
           </div>
           <p className="text-xs text-stone-500">
-            Includes reports on posts and individual comments.
+            {queue === "waiting" ? "Student posts are seen by others only after approval." : "Reports include posts and comments."}
           </p>
         </div>
 
@@ -367,10 +411,12 @@ function PeerModeration({ store }) {
             className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700"
           >
             <option>All statuses</option>
+            <option>Waiting for approval</option>
             <option>Visible</option>
             <option>Reported</option>
             <option>Hidden</option>
             <option>Archived</option>
+            <option>Declined</option>
           </select>
         </AdminToolbar>
 
@@ -403,6 +449,9 @@ function PeerModeration({ store }) {
                     <p className="mt-3 text-xs text-stone-400">
                       {post.author} • {post.created} • {plural(post.comments.length, "comment")}
                     </p>
+                    {post.status === "Declined" && post.reviewNote && (
+                      <p className="mt-2 text-xs text-stone-500">Reason: {post.reviewNote}</p>
+                    )}
                     {openReports.length > 0 && (
                       <div className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3">
                         <p className="text-xs font-semibold uppercase tracking-wide text-school-red">
@@ -419,8 +468,19 @@ function PeerModeration({ store }) {
                   </div>
                   <div className="flex shrink-0 flex-wrap gap-2">
                     <button type="button" onClick={() => setSelectedId(post.id)} className="flex items-center gap-1.5 rounded-lg border border-stone-200 px-3 py-2 text-xs font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red">
-                      <Eye className="h-4 w-4" /> Review
+                      <Eye className="h-4 w-4" /> {isWaiting(post) ? "Read" : "Review"}
                     </button>
+                    {isWaiting(post) ? (
+                      <>
+                        <button type="button" disabled={reviewing} onClick={() => review(post, "approve")} className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 disabled:opacity-60">
+                          <Check className="h-4 w-4" /> Approve
+                        </button>
+                        <button type="button" disabled={reviewing} onClick={() => setDeclining(post)} className="flex items-center gap-1.5 rounded-lg bg-stone-100 px-3 py-2 text-xs font-semibold text-stone-700 disabled:opacity-60">
+                          <X className="h-4 w-4" /> Decline
+                        </button>
+                      </>
+                    ) : (
+                    <>
                     {openReports.length > 0 && (
                       <button type="button" onClick={() => requestResolveReports(post)} className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
                         Resolve reports
@@ -441,6 +501,8 @@ function PeerModeration({ store }) {
                         Restore
                       </button>
                     )}
+                    </>
+                    )}
                   </div>
                 </div>
               </article>
@@ -450,9 +512,9 @@ function PeerModeration({ store }) {
         <AdminPagination pager={pager} noun="discussions" />
         {!visible.length && (
           <AdminEmptyState
-            icon={reportedOnly ? Flag : MessageCircle}
-            title={reportedOnly ? "Reported queue is clear" : store.peerPosts.length ? "No discussions match these filters" : "No discussions yet"}
-            text={reportedOnly ? "There are no unresolved post or comment reports." : store.peerPosts.length ? "Clear the search or adjust the subject and status filters." : "Peer Learning discussions will appear here when students begin posting."}
+            icon={reportedOnly ? Flag : queue === "waiting" ? Clock : MessageCircle}
+            title={reportedOnly ? "No open reports" : queue === "waiting" ? "No posts to approve" : store.peerPosts.length ? "No discussions match these filters" : "No discussions yet"}
+            text={reportedOnly ? "There are no unresolved post or comment reports." : queue === "waiting" ? "New student posts will appear here." : store.peerPosts.length ? "Clear the search or adjust the subject and status filters." : "Peer Learning discussions will appear here when students begin posting."}
           />
         )}
       </section>
@@ -470,6 +532,16 @@ function PeerModeration({ store }) {
           title={selected.title}
           onClose={() => setSelectedId(null)}
           footer={
+            isWaiting(selected) ? (
+              <>
+                <button type="button" disabled={reviewing} onClick={() => setDeclining(selected)} className="rounded-xl bg-stone-100 px-4 py-2.5 text-sm font-semibold text-stone-700">
+                  Decline
+                </button>
+                <button type="button" disabled={reviewing} onClick={() => review(selected, "approve")} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">
+                  Approve post
+                </button>
+              </>
+            ) : (
             <>
               {getOpenReports(selected).length > 0 && (
                 <button type="button" onClick={() => requestResolveReports(selected)} className="rounded-xl bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-emerald-700">
@@ -483,6 +555,7 @@ function PeerModeration({ store }) {
                 Archive post
               </button>
             </>
+            )
           }
         >
           <div className="flex flex-wrap gap-2">
@@ -573,6 +646,40 @@ function PeerModeration({ store }) {
               )}
             </div>
           </div>
+        </AdminModal>
+      )}
+      {declining && (
+        <AdminModal
+          eyebrow="Decline post"
+          title={declining.title}
+          onClose={() => setDeclining(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setDeclining(null)} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-stone-600 hover:bg-stone-100">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={reviewing || !declineReason.trim()}
+                onClick={() => review(declining, "decline", declineReason.trim())}
+                className="rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {reviewing ? "Declining..." : "Decline post"}
+              </button>
+            </>
+          }
+        >
+          <label htmlFor="decline-reason" className="block text-sm font-semibold text-stone-700">
+            Reason (sent to {declining.author})
+            <input
+              id="decline-reason"
+              maxLength={255}
+              value={declineReason}
+              onChange={(event) => setDeclineReason(event.target.value)}
+              placeholder="e.g. Not related to the subject"
+              className={adminFieldClass}
+            />
+          </label>
         </AdminModal>
       )}
       <ConfirmDialog open={Boolean(pendingAction)} title={pendingAction ? `${pendingAction.verb} this ${pendingAction.kind === "comment" ? "comment" : "discussion"}?` : ""} message={pendingAction?.message} confirmLabel={pendingAction?.verb} processingLabel="Updating..." variant={pendingAction?.variant} onCancel={() => setPendingAction(null)} onConfirm={applyModeration} />

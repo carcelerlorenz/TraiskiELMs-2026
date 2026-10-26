@@ -99,9 +99,10 @@ export const writeLimit = (req, res, next) => (isWrite(req) && !isLogin(req) ? w
 // correctly from one school network, while guessing passwords is stopped:
 // 5 wrong passwords lock the account for 5 minutes (the group's choice: 3
 // was too strict for students), and 300 wrong tries from one IP address lock
-// that network. A name that matches no account only counts for the network. The
-// account is counted by what was typed and, once found, by the account
-// itself, so switching between username and email gives no extra tries.
+// that network. What was typed is counted even when it matches no account, so
+// a lock does not reveal which names have accounts. Once found, the account
+// itself is counted too, so switching between username and email gives no
+// extra tries.
 // "Can't access your account?" or an admin password reset unlocks it.
 export const loginMaxTries = 5;
 export const loginLockMinutes = 5;
@@ -110,8 +111,7 @@ const waitText = (resetAt) => {
     const minutes = Math.min(loginLockMinutes, Math.max(1, Math.ceil((new Date(resetAt).getTime() - Date.now()) / minute)));
     return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
 };
-const lockedMessage = (wait) =>
-    `This account is locked for ${wait} after ${loginMaxTries} wrong passwords. Forgot it? Use "Can't access your account?" or ask your school's TraiSki administrator to reset it.`;
+const lockedMessage = (wait) => `Too many failed attempts. Please try again in ${wait}.`;
 const accountKey = (name) => `login-account:account:${String(name ?? "").trim().toLowerCase().slice(0, 200)}`.slice(0, 255);
 const userKey = (userId) => `login-user:${userId}`;
 const loginRules = [
@@ -126,7 +126,7 @@ const loginRules = [
         name: "login-ip",
         max: 300,
         key: (req) => `login-ip:ip:${req.ip}`.slice(0, 255),
-        message: (wait) => `Too many wrong passwords from this network. Please wait ${wait} and try again.`,
+        message: lockedMessage,
     },
 ];
 
@@ -173,10 +173,9 @@ export async function loginLimit(req, res, next) {
     // The login handler calls this before answering "wrong password", so the
     // count is saved before the next attempt can arrive. Returns how many
     // tries are left on this account before it locks.
-    // userId null = no such account: only the network counts, so a mistyped
-    // username never locks anything.
+    // userId null = no such account: the typed name and the network count.
     req.recordLoginFailure = async (userId) => {
-        const buckets = userId ? [...keys, userKey(userId)] : keys.filter((key) => key.startsWith("login-ip:"));
+        const buckets = userId ? [...keys, userKey(userId)] : keys;
         try {
             await pool.query(
                 `INSERT INTO login_failures (bucket, failures, reset_at) VALUES ?

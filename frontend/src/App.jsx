@@ -506,30 +506,32 @@ function App() {
       if (!user) {
         return {
           ok: false,
-          field: "account",
-          message: "Unexpected response from the server. Please try again.",
+          field: "none",
+          message: "Something went wrong. Please try again later.",
         };
       }
 
       return { ok: true, account: completeSignIn(user, identifier, remember) };
     } catch (error) {
-      // The backend answered (wrong password, inactive account, too many tries).
+      // The backend answered (wrong login, inactive account, too many tries).
+      // A wrong login marks both fields: it never says which one was wrong.
       if (error.response) {
+        const status = error.response.status;
         return {
           ok: false,
-          field: error.response.status === 401 ? "password" : "account",
+          field: status === 401 || status === 429 ? "both" : "none",
           message:
-            error.response.data?.message ||
-            "Login failed. Please try again.",
+            status >= 500 || !error.response.data?.message
+              ? "Something went wrong. Please try again later."
+              : error.response.data.message,
         };
       }
 
       // No answer at all: the server or the internet connection is down.
       return {
         ok: false,
-        field: "connection",
-        message:
-          "Cannot connect to TraiSki right now. Check your internet connection and try again in a moment.",
+        field: "none",
+        message: "Something went wrong. Please try again later.",
       };
     }
   };

@@ -134,6 +134,8 @@ export default function useAdminStore() {
         ),
       moderatePost: (postId, status) =>
         run(() => adminRequests.moderatePost(postId, status), ["peerPosts"], "Could not update the discussion."),
+      reviewPost: (postId, decision, note) =>
+        run(() => adminRequests.reviewPost(postId, decision, note), ["peerPosts"], "Could not review the post."),
       moderateComment: (postId, commentId, status) =>
         run(() => adminRequests.moderateComment(commentId, status), ["peerPosts"], "Could not update the comment."),
       addBlockedWord: (word, language) =>

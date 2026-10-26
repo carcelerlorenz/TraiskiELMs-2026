@@ -62,8 +62,8 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
   const start = async (event) => {
     event.preventDefault();
-    if (!identifier.trim()) return setError("Enter your school email or username.");
-    const data = await run(() => API.post("/auth/recover/start", { identifier: identifier.trim() }).then((r) => r.data.data), "Cannot connect to TraiSki right now. Please try again.");
+    if (!identifier.trim()) return setError("Please enter your email/username.");
+    const data = await run(() => API.post("/auth/recover/start", { identifier: identifier.trim() }).then((r) => r.data.data), "Something went wrong. Please try again later.");
     if (!data) return;
     setRecovery(data);
     setMethod(data.methods.sms ? "sms" : "app");
@@ -82,15 +82,15 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
   const textCode = async (event) => {
     event.preventDefault();
-    if (!/^9\d{9}$/.test(phone)) return setError("Enter 10 digits starting with 9, like 917 123 4567.");
-    const data = await run(() => API.post("/auth/recover/text", { challenge: recovery.challenge, phone: `+63${phone}` }).then((r) => r.data.data), "Could not send a code.");
+    if (!/^9\d{9}$/.test(phone)) return setError("Invalid mobile number.");
+    const data = await run(() => API.post("/auth/recover/text", { challenge: recovery.challenge, phone: `+63${phone}` }).then((r) => r.data.data), "Something went wrong. Please try again later.");
     if (!data) return;
     setSent(data);
     setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
   };
 
   const resend = async () => {
-    const data = await run(() => API.post("/auth/recover/resend", { challenge: recovery.challenge }).then((r) => r.data.data), "Could not send a new code.");
+    const data = await run(() => API.post("/auth/recover/resend", { challenge: recovery.challenge }).then((r) => r.data.data), "Something went wrong. Please try again later.");
     if (!data) return;
     setSent(data);
     setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
@@ -99,16 +99,16 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
 
   const verify = async (event) => {
     event.preventDefault();
-    if (code.length !== 6) return setError("Enter the 6-digit code.");
-    const ok = await run(() => API.post("/auth/recover/verify", { challenge: recovery.challenge, code, method }), "Could not check the code.");
+    if (code.length !== 6) return setError("Please enter the 6-digit code.");
+    const ok = await run(() => API.post("/auth/recover/verify", { challenge: recovery.challenge, code, method }), "Something went wrong. Please try again later.");
     if (ok) setStep("password");
   };
 
   const save = async (event) => {
     event.preventDefault();
     if (!meetsPasswordRules(password)) return setError(`Your new password is too weak. ${passwordRuleMessage}`);
-    if (password !== confirm) return setError("The two passwords do not match.");
-    const ok = await run(() => API.post("/auth/recover/password", { challenge: recovery.challenge, password }), "Could not change the password.");
+    if (password !== confirm) return setError("Passwords do not match.");
+    const ok = await run(() => API.post("/auth/recover/password", { challenge: recovery.challenge, password }), "Something went wrong. Please try again later.");
     if (ok) setStep("done");
   };
 
@@ -290,6 +290,9 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
             <ArrowLeft className="h-4 w-4" /> Back to log in
           </button>
         </div>
+      )}
+      {step !== "done" && (
+        <p className="text-sm text-[#6b625f]">Still can&apos;t log in? Please contact your school administrator.</p>
       )}
     </div>
   );

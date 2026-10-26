@@ -194,7 +194,7 @@ function Sidebar({
                 </button>
 
                 {hasCourseFlyout && (
-                  <div className="pointer-events-none invisible absolute left-full top-0 z-50 hidden w-96 translate-x-2 rounded-2xl border border-stone-200 bg-white p-3 opacity-0 shadow-2xl transition duration-200 group-hover/subjects:pointer-events-auto group-hover/subjects:visible group-hover/subjects:translate-x-0 group-hover/subjects:opacity-100 group-focus-within/subjects:pointer-events-auto group-focus-within/subjects:visible group-focus-within/subjects:translate-x-0 group-focus-within/subjects:opacity-100 min-[1801px]:block">
+                  <div className="pointer-events-none invisible absolute left-full top-0 z-50 hidden w-96 translate-x-2 rounded-2xl border border-stone-200 bg-white p-3 opacity-0 shadow-2xl transition duration-200 group-hover/subjects:pointer-events-auto group-hover/subjects:visible group-hover/subjects:translate-x-0 group-hover/subjects:opacity-100 group-focus-within/subjects:pointer-events-auto group-focus-within/subjects:visible group-focus-within/subjects:translate-x-0 group-focus-within/subjects:opacity-100 lg:block">
                     <div className="border-b border-stone-100 px-2 pb-3 pt-1">
                       <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
                         Enrolled
@@ -240,7 +240,7 @@ function Sidebar({
                 )}
 
                 {hasCourseFlyout && subjectsOpen && (
-                  <div className="mt-1 space-y-1 rounded-xl border border-stone-200 bg-[#fffaf2] p-2 shadow-sm min-[1801px]:hidden">
+                  <div className="mt-1 space-y-1 rounded-xl border border-stone-200 bg-[#fffaf2] p-2 shadow-sm lg:hidden">
                     <div className="px-2 pb-1 pt-0.5">
                       <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
                         Enrolled subjects

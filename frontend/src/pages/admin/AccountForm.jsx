@@ -110,7 +110,7 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
         </section>
 
         <section className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">3. Sign-in details</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">3. Login details</p>
           <p className="mt-1 text-xs text-stone-500">{isNew ? "Filled in from the name. Change them only if needed." : "What this person types to log in."}</p>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Username" error={errors.username}>
@@ -127,7 +127,7 @@ export default function AccountForm({ draft, setDraft, takenUsernames, showError
               <div className="text-sm font-semibold text-stone-700 sm:col-span-2">
                 Temporary password
                 <p className="mt-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2.5 font-mono text-stone-800">{draft.password}</p>
-                <span className="mt-1 block text-xs font-normal text-stone-500">Made by TraiSki. You can copy it after saving; they choose their own password at first sign-in.</span>
+                <span className="mt-1 block text-xs font-normal text-stone-500">Made by TraiSki. You can copy it after saving; they choose their own password at first login.</span>
               </div>
             ) : (
               <Field label="Account status">

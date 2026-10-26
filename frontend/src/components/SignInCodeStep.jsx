@@ -8,16 +8,15 @@ const fieldClass =
 const primaryButton =
   "w-full rounded-xl bg-school-red px-5 py-4 text-base font-black text-white shadow-lg shadow-school-red/20 transition hover:-translate-y-0.5 hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70";
 
-const choiceButton =
-  "flex w-full items-center gap-3 rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3.5 text-left transition hover:border-school-red hover:bg-[#fef2f2] disabled:cursor-not-allowed disabled:opacity-70";
+const otherWayButton =
+  "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition hover:bg-[#fef2f2] disabled:cursor-not-allowed disabled:opacity-70";
 
-// Second login step: a 6-digit code by text or email. When email codes are
-// set up the person chooses first (step.choose); without a mobile number they
-// enter one. `onSignedIn(user)` finishes logging in.
+// Second login step: a 6-digit code, texted first (emailed when there is no
+// number). "Other ways to get your code" switches between text and email;
+// without a mobile number they enter one. `onSignedIn(user)` finishes logging in.
 export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }) {
   const [step, setStep] = useState(initialStep);
-  // The text/email choice, kept so "Use another way" can go back to it.
-  const [choice] = useState(initialStep.choose ? initialStep : null);
+  const [showOtherWays, setShowOtherWays] = useState(false);
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   // Saves texts: no code on this device for the next 30 days. Untick on a shared computer.
@@ -34,8 +33,8 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (!step.needs_phone && !step.choose) codeRef.current?.focus();
-  }, [step.needs_phone, step.choose, step.phone_hint, step.email_hint]);
+    if (!step.needs_phone) codeRef.current?.focus();
+  }, [step.needs_phone, step.phone_hint, step.email_hint]);
 
   const secondsLeft = Math.max(0, Math.ceil((waitUntil - now) / 1000));
 
@@ -51,7 +50,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
         onBack(data.message);
         return null;
       }
-      setError(data?.message || "Cannot connect to TraiSki right now. Please try again.");
+      setError(data?.message || "Something went wrong. Please try again later.");
       return null;
     } finally {
       setBusy(false);
@@ -62,6 +61,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   const newCodeSent = (answer, resent = false) => {
     setStep(answer.data);
     setInfo(resent ? answer.message : "");
+    setShowOtherWays(false);
     setCode("");
     setWaitUntil(Date.now() + (answer.data.resend_after ?? 60) * 1000);
   };
@@ -69,7 +69,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   const sendToPhone = async (event) => {
     event.preventDefault();
     if (!/^9\d{9}$/.test(phone)) {
-      setError("Enter 10 digits starting with 9, like 917 123 4567.");
+      setError("Invalid mobile number.");
       return;
     }
     const answer = await call("/auth/login/phone", { phone: `+63${phone}` });
@@ -79,7 +79,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   const verify = async (event) => {
     event.preventDefault();
     if (!/^\d{6}$/.test(code)) {
-      setError("Enter the 6-digit code.");
+      setError("Please enter the 6-digit code.");
       return;
     }
     const answer = await call("/auth/login/verify", { code, remember_device: Boolean(step.trust_days) && rememberDevice });
@@ -96,16 +96,48 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
     if (answer) newCodeSent(answer, true);
   };
 
-  const chooseAgain = () => {
-    setStep(choice);
-    setError("");
-    setInfo("");
-    setCode("");
-  };
-  const otherWay = choice && (
-    <button type="button" onClick={chooseAgain} className="w-full text-center text-sm font-bold text-school-red hover:underline">
-      Use another way
-    </button>
+  // Text or email, whichever is not in use now. Calling is not offered:
+  // the SMS services only send texts.
+  const ways = step.ways ?? {};
+  const otherWays = (
+    <div className="text-center">
+      <button
+        type="button"
+        onClick={() => setShowOtherWays((current) => !current)}
+        aria-expanded={showOtherWays}
+        className="text-sm font-bold text-school-red hover:underline"
+      >
+        Other ways to get your code
+      </button>
+      {showOtherWays && (
+        <div className="mt-2 space-y-1 rounded-xl border border-[#d6d3d1] bg-[#ffffff] p-2 text-left shadow-lg">
+          {step.method === "email" && (
+            <button type="button" disabled={busy} onClick={() => sendBy("sms")} className={otherWayButton}>
+              <Smartphone className="h-4 w-4 shrink-0 text-school-red" />
+              <span className="text-[#292524]">
+                <b>Text me</b> <span className="text-[#57534e]">{ways.text ?? "Add your mobile number"}</span>
+              </span>
+            </button>
+          )}
+          {step.method !== "email" && (
+            ways.email ? (
+              <button type="button" disabled={busy} onClick={() => sendBy("email")} className={otherWayButton}>
+                <Mail className="h-4 w-4 shrink-0 text-school-red" />
+                <span className="text-[#292524]">
+                  <b>Email me</b> <span className="text-[#57534e]">{ways.email}</span>
+                </span>
+              </button>
+            ) : (
+              <p className="flex items-start gap-3 px-3 py-2.5 text-sm text-[#57534e]">
+                <Mail className="mt-0.5 h-4 w-4 shrink-0" />
+                No email set up for login codes.
+              </p>
+            )
+          )}
+          {busy && <p className="px-3 py-1 text-sm font-semibold text-[#57534e]">Sending...</p>}
+        </div>
+      )}
+    </div>
   );
   const byEmail = step.method === "email";
 
@@ -115,30 +147,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
         <ArrowLeft className="h-4 w-4" /> Back to log in
       </button>
 
-      {step.choose ? (
-        <div className="space-y-4">
-          <div>
-            <p className="text-lg font-black text-[#292524]">Where should we send your login code?</p>
-            <p className="mt-1 text-sm text-[#57534e]">For your account&apos;s safety, TraiSki sends a 6-digit code when you log in on a new device.</p>
-          </div>
-          <button type="button" disabled={busy} onClick={() => sendBy("email")} className={choiceButton}>
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red"><Mail className="h-5 w-5" /></span>
-            <span>
-              <b className="block text-[#292524]">Email me</b>
-              <span className="text-sm text-[#57534e]">{step.email_hint}</span>
-            </span>
-          </button>
-          <button type="button" disabled={busy} onClick={() => sendBy("sms")} className={choiceButton}>
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red"><Smartphone className="h-5 w-5" /></span>
-            <span>
-              <b className="block text-[#292524]">Text me</b>
-              <span className="text-sm text-[#57534e]">{step.phone_hint ?? "Add your mobile number"}</span>
-            </span>
-          </button>
-          {busy && <p className="text-center text-sm font-semibold text-[#57534e]">Sending...</p>}
-          {error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{error}</p>}
-        </div>
-      ) : step.needs_phone ? (
+      {step.needs_phone ? (
         <form onSubmit={sendToPhone} className="space-y-5">
           <div className="flex items-start gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red">
@@ -171,7 +180,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
           <button type="submit" disabled={busy || !/^9\d{9}$/.test(phone)} className={primaryButton}>
             {busy ? "Sending..." : "Send code"}
           </button>
-          {otherWay}
+          {otherWays}
         </form>
       ) : (
         <form onSubmit={verify} className="space-y-5">
@@ -232,7 +241,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
               {secondsLeft > 0 ? `Send a new code in ${secondsLeft}s` : "Send a new code"}
             </button>
           </p>
-          {otherWay}
+          {otherWays}
         </form>
       )}
     </div>

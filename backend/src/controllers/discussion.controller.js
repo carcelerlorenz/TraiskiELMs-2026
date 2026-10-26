@@ -5,8 +5,9 @@ import { maskBlockedWords, maskRows } from '../utils/profanity.js';
 import { notifyUsers } from '../utils/notify.js';
 
 // Peer Learning: a school-wide community where students and teachers discuss
-// subjects. Teachers moderate; authors can delete their own posts and comments.
-// Blocked words are hidden as "****" when posted and when shown.
+// subjects. A student's post waits for an admin's approval ('pending') before
+// others see it. Teachers moderate; authors can delete their own posts and
+// comments. Blocked words are hidden as "****" when posted and when shown.
 
 const discussionTypes = ['Question', 'Study Tip', 'Resource', 'Idea'];
 // Different students reporting the same post or comment hide it until reviewed.
@@ -84,7 +85,7 @@ export const getPeerActivity = async (req, res) => {
     }
     const [[row]] = await pool.query(
       `SELECT COUNT(*) AS newPosts FROM discussions d
-       WHERE d.status = 'active' AND d.created_by <> ? AND d.created_at > ?`,
+       WHERE d.status = 'active' AND d.created_by <> ? AND COALESCE(d.reviewed_at, d.created_at) > ?`,
       [userId, profile.peer_seen_at]
     );
     res.json({ success: true, data: { newPosts: Number(row.newPosts) } });
@@ -125,6 +126,7 @@ export const getDiscussions = async (req, res) => {
 
     const [discussions] = await pool.query(
       `SELECT d.discussion_id, d.subject_id, s.subject_name, d.created_by, d.title, d.content, d.type, d.tags, d.created_at,
+              d.status, d.review_note,
               CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role, ${authorSection} AS author_section,
               (SELECT COUNT(*) FROM discussion_likes l WHERE l.discussion_id = d.discussion_id) AS helpful_count,
               EXISTS (SELECT 1 FROM discussion_likes l WHERE l.discussion_id = d.discussion_id AND l.user_id = ?) AS liked,
@@ -133,10 +135,10 @@ export const getDiscussions = async (req, res) => {
        FROM discussions d
        JOIN subjects s ON s.subject_id = d.subject_id
        JOIN users u ON u.user_id = d.created_by
-       WHERE d.status = 'active'
+       WHERE d.status = 'active' OR (d.created_by = ? AND d.status IN ('pending', 'rejected'))
        ORDER BY d.created_at DESC
        LIMIT 200`,
-      [userId, userId]
+      [userId, userId, userId]
     );
 
     const ids = discussions.map((item) => item.discussion_id);
@@ -179,8 +181,11 @@ export const getDiscussions = async (req, res) => {
         subjects: subjects.map((subject) => ({ ...subject, mine: Boolean(subject.mine) })),
         types: discussionTypes,
         reportReasons,
-        discussions: discussions.map((discussion) => ({
+        discussions: discussions.map(({ status, review_note, ...discussion }) => ({
           ...discussion,
+          // Only on the author's own post: 'pending' or 'rejected' (with the reason).
+          approval: status === 'active' ? null : status,
+          review_note: status === 'rejected' ? review_note : null,
           open_reports: reportCount(discussion),
           replies: replies
             .filter((reply) => reply.discussion_id === discussion.discussion_id)
@@ -216,28 +221,30 @@ export const createDiscussion = async (req, res) => {
     );
     if (!subject) return res.status(400).json({ success: false, message: 'Choose a subject.' });
 
+    // A student's post waits for an admin; teachers' posts go up at once.
+    const needsApproval = req.user.role === 'student';
     const [result] = await pool.query(
-      'INSERT INTO discussions (subject_id, created_by, title, content, type, tags) VALUES (?, ?, ?, ?, ?, ?)',
-      [subject.subject_id, req.user.user_id, title.text, content.text, type, tags.text || null]
+      'INSERT INTO discussions (subject_id, created_by, title, content, type, tags, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [subject.subject_id, req.user.user_id, title.text, content.text, type, tags.text || null, needsApproval ? 'pending' : 'active']
     );
 
     const filtered = title.filtered || content.filtered || tags.filtered;
     if (filtered) await logActivity(req, 'Blocked words hidden in a peer post', title.text, 'Moderation');
 
-    // The subject's teachers hear about new student posts.
-    if (req.user.role === 'student') {
-      const teacherIds = await subjectTeacherIds(subject.subject_id);
-      await notifyPeer(
-        teacherIds,
-        `Peer Learning • ${subject.subject_name}`,
-        `${await fullName(req.user.user_id)} posted a ${type.toLowerCase()}: ${quoted(title.text)}`
-      );
+    if (needsApproval) {
+      await notifyUsers(await adminIds(), {
+        title: 'Peer Learning post to approve',
+        message: `${await fullName(req.user.user_id)} posted in ${subject.subject_name}: ${quoted(title.text)}`,
+        category: 'Community',
+        page: 'Peer Moderation'
+      });
     }
 
     res.status(201).json({
       success: true,
-      message: 'Discussion started successfully',
+      message: needsApproval ? 'Sent for approval' : 'Posted',
       discussionId: result.insertId,
+      pending: needsApproval,
       filtered
     });
   } catch (error) {
@@ -352,10 +359,14 @@ export const setReplyHelpful = async (req, res) => {
 // closes the item's open reports and tells its author.
 async function removeItem(req, res, { table, key, ownerColumn, label }) {
   try {
+    // Authors can also delete their own post while it waits or after a decline.
     const [[item]] = await pool.query(
-      `SELECT ${key} AS id, ${ownerColumn} AS owner_id FROM ${table} WHERE ${key} = ? AND status = 'active'`,
+      `SELECT ${key} AS id, ${ownerColumn} AS owner_id, status FROM ${table} WHERE ${key} = ? AND status IN ('active', 'pending', 'rejected')`,
       [req.params.id]
     );
+    if (item && item.status !== 'active' && item.owner_id !== req.user.user_id) {
+      return res.status(404).json({ success: false, message: `${label} not found.` });
+    }
     if (!item) return res.status(404).json({ success: false, message: `${label} not found.` });
 
     const isOwner = item.owner_id === req.user.user_id;
@@ -527,5 +538,50 @@ export const resolveReports = async (req, res) => {
     if (dbErrorResponse(res, error)) return;
     console.error('Resolve reports error:', error);
     res.status(500).json({ success: false, message: 'Error resolving the reports' });
+  }
+};
+
+// An admin approves a waiting student post (it goes up and the subject's
+// teachers hear about it) or declines it with a reason for the student.
+// body: { decision: "approve" | "decline", note? }
+export const reviewDiscussion = async (req, res) => {
+  const approve = req.body.decision === 'approve';
+  if (!approve && req.body.decision !== 'decline') {
+    return res.status(400).json({ success: false, message: 'Choose approve or decline.' });
+  }
+  const note = String(req.body.note ?? '').trim().slice(0, 255);
+  if (!approve && !note) return res.status(400).json({ success: false, message: 'Enter a reason.' });
+
+  try {
+    const [[post]] = await pool.query(
+      `SELECT d.discussion_id, d.created_by, d.title, d.type, d.subject_id, s.subject_name FROM discussions d
+       JOIN subjects s ON s.subject_id = d.subject_id
+       WHERE d.discussion_id = ? AND d.status = 'pending'`,
+      [req.params.id]
+    );
+    if (!post) return res.status(404).json({ success: false, message: 'Post already reviewed or deleted.' });
+
+    await pool.query(
+      'UPDATE discussions SET status = ?, reviewed_by = ?, reviewed_at = NOW(), review_note = ? WHERE discussion_id = ?',
+      [approve ? 'active' : 'rejected', req.user.user_id, approve ? null : note, post.discussion_id]
+    );
+    const [title] = await maskRows([{ title: post.title }], ['title']);
+    await logActivity(req, approve ? 'Peer post approved' : 'Peer post declined', title.title, 'Moderation');
+
+    if (approve) {
+      await notifyPeer([post.created_by], 'Peer Learning', `Your post ${quoted(title.title)} is approved and now visible.`);
+      await notifyPeer(
+        await subjectTeacherIds(post.subject_id),
+        `Peer Learning • ${post.subject_name}`,
+        `${await fullName(post.created_by)} posted a ${post.type.toLowerCase()}: ${quoted(title.title)}`
+      );
+    } else {
+      await notifyPeer([post.created_by], 'Peer Learning', `Your post ${quoted(title.title)} was declined. Reason: ${note}`);
+    }
+    res.json({ success: true, message: approve ? 'Post approved' : 'Post declined' });
+  } catch (error) {
+    if (dbErrorResponse(res, error)) return;
+    console.error('Review discussion error:', error);
+    res.status(500).json({ success: false, message: 'Error reviewing the post' });
   }
 };

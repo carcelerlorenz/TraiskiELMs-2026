@@ -3,6 +3,7 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Flag,
   Lightbulb,
   MessageCircle,
@@ -76,6 +77,9 @@ function toDiscussion(row, myId) {
     reported: Boolean(row.reported),
     mine: row.created_by === myId,
     byTeacher: row.author_role === "teacher",
+    // Only on your own post: "pending" (waiting for an admin) or "rejected".
+    approval: row.approval ?? null,
+    reviewNote: row.review_note ?? null,
     openReports,
     comments,
     // Solved only when a teacher approved an answer, so a wrong answer that
@@ -235,10 +239,10 @@ function PeerLearningPage({ role = "student" }) {
         content: newDiscussion.body.trim(),
         tags: newDiscussion.tags.trim(),
       }),
-      (response) =>
-        response?.data?.filtered
-          ? "Your discussion was published. Some words were hidden as **** because they are not allowed."
-          : "Your discussion was published.",
+      (response) => {
+        const sent = response?.data?.pending ? "Post sent for approval. Others will see it once an administrator approves it." : "Post published.";
+        return response?.data?.filtered ? `${sent} Some words were hidden as ****.` : sent;
+      },
     );
     if (ok) {
       setNewDiscussion(emptyDiscussion);
@@ -379,11 +383,17 @@ function PeerLearningPage({ role = "student" }) {
                 <div className="flex gap-3"><UserAvatar userId={discussion.authorId} name={discussion.author} className="h-11 w-11 bg-school-red text-xs font-black text-white" /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="font-black text-stone-900">{discussion.author}</p><span className="text-xs text-stone-400">• {discussion.section} • {discussion.createdAt ? formatRelativeTime(discussion.createdAt, currentTime.getTime()) : discussion.time}</span></div><div className="mt-2 flex flex-wrap gap-2"><span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-600">{discussion.subject}</span><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${typeStyles[discussion.type] ?? "bg-stone-100 text-stone-600"}`}>{discussion.type}</span>{discussion.solved && <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" /> Teacher-approved answer</span>}{!discussion.solved && discussion.type === "Question" && discussion.activeComments > 0 && <span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs font-bold text-stone-500">Not yet checked by a teacher</span>}{discussion.byTeacher && <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">Teacher</span>}{isTeacher && discussion.openReports > 0 && <span className="flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-bold text-school-red"><Flag className="h-3.5 w-3.5" /> {discussion.openReports} open {discussion.openReports === 1 ? "report" : "reports"}</span>}</div></div></div>
                 <h2 className="mt-4 text-lg font-black text-stone-900">{discussion.title}</h2><p className="mt-2 text-sm leading-6 text-stone-600">{discussion.body}</p>
               </div>
+              {discussion.approval ? (
+                <div className={`flex flex-wrap items-center gap-2 border-t px-4 py-3 text-sm sm:px-6 ${discussion.approval === "pending" ? "border-sky-100 bg-sky-50 text-sky-800" : "border-stone-200 bg-stone-50 text-stone-700"}`}>
+                  {discussion.approval === "pending" ? <><Clock className="h-4 w-4 shrink-0" /><b>Waiting for approval.</b> Only you can see this post until an administrator approves it.</> : <><b>Declined.</b>{discussion.reviewNote && <span>Reason: {discussion.reviewNote}</span>}</>}
+                  <button type="button" onClick={() => deletePost(discussion)} className="ml-auto flex items-center gap-2 rounded-lg px-3 py-2 font-bold text-stone-500 hover:bg-red-50 hover:text-school-red"><Trash2 className="h-4 w-4" />Delete</button>
+                </div>
+              ) : (
               <div className="flex flex-wrap items-center gap-2 border-t border-stone-100 px-3 py-3 sm:px-5">
                 <button type="button" onClick={() => toggleHelpful(discussion)} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold transition ${discussion.liked ? "bg-red-50 text-school-red" : "text-stone-500 hover:bg-stone-100"}`}><ThumbsUp className={`h-4 w-4 ${discussion.liked ? "fill-school-red" : ""}`} /> Helpful <span>{discussion.helpful}</span></button>
                 <button type="button" onClick={() => setExpandedComments((current) => ({ ...current, [discussion.id]: !current[discussion.id] }))} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-stone-500 hover:bg-stone-100"><MessageCircle className="h-4 w-4" /> Comments {discussion.activeComments}</button>
                 <div className="ml-auto flex items-center gap-1">{isTeacher && discussion.openReports > 0 && <button type="button" onClick={() => keepDiscussion(discussion)} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-emerald-700 hover:bg-emerald-50"><CheckCircle2 className="h-4 w-4" />Keep</button>}{(isTeacher || discussion.mine) && <button type="button" onClick={() => deletePost(discussion)} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-stone-400 hover:bg-red-50 hover:text-school-red"><Trash2 className="h-4 w-4" />{isTeacher && !discussion.mine ? "Remove" : "Delete"}</button>}{!isTeacher && <button type="button" disabled={reportedItems[`post-${discussion.id}`]} onClick={() => openReport({ key: `post-${discussion.id}`, kind: "post", label: discussion.title, discussionId: discussion.id })} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold text-stone-400 hover:bg-red-50 hover:text-school-red disabled:cursor-default disabled:text-emerald-600"><Flag className="h-4 w-4" />{reportedItems[`post-${discussion.id}`] ? "Reported" : "Report"}</button>}</div>
-              </div>
+              </div>)}
               {expandedComments[discussion.id] && <div className="border-t border-stone-100 bg-stone-50/70 p-4 sm:px-6">{discussion.comments.map((comment) => (
                 <Comment
                   key={comment.id}

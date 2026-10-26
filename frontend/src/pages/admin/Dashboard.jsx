@@ -46,6 +46,8 @@ function AdminDashboard({ store, onNavigate }) {
   const isActive = (user) => user.status === "Active";
   const attention = [
     [pendingConcerns, "help request to answer", "help requests to answer", CircleHelp, "Help & Support", "Answer"],
+    [store.peerPosts.filter((post) => post.status === "Waiting for approval").length,
+      "Peer Learning post to approve", "Peer Learning posts to approve", ShieldCheck, "Peer Moderation", "Review"],
     [store.peerPosts.filter((post) => post.reports > 0 || post.comments.some((comment) => (comment.reportEntries ?? []).some((report) => report.status !== "Resolved"))).length,
       "reported Peer Learning discussion", "reported Peer Learning discussions", ShieldCheck, "Peer Moderation", "Check"],
     [store.content.filter((item) => item.status === "Hidden").length, "hidden module or assignment to review", "hidden modules or assignments to review", EyeOff, "Content Monitoring", "Review"],

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Eye,
   EyeOff,
@@ -29,19 +29,43 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   useEffect(() => clearSignOutNotice(), []);
   const [errorField, setErrorField] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  // Blocks a second submit before the button turns disabled (double click).
+  const submittingRef = useRef(false);
+
+  // The code and recovery steps get their own history entry, so the browser's
+  // Back button returns to the password form like "Back to log in" does.
+  const openStep = (name) => window.history.pushState({ ...window.history.state, loginStep: name }, "");
+  const leaveStep = () => {
+    if (window.history.state?.loginStep) window.history.back();
+  };
+  useEffect(() => {
+    const showStep = (event) => {
+      const name = event.state?.loginStep;
+      setRecovering(name === "recover");
+      setCodeStep(null);
+      setForm((current) => ({ ...current, password: "" }));
+      // Forward into a finished code step: that sign-in is gone.
+      if (name === "code") window.history.replaceState({ ...event.state, loginStep: null }, "");
+    };
+    window.addEventListener("popstate", showStep);
+    return () => window.removeEventListener("popstate", showStep);
+  }, []);
+
   const submitLogin = async (event) => {
     event.preventDefault();
+    if (submittingRef.current) return;
     if (!form.account.trim() || !form.password.trim()) {
       if (!form.account.trim()) {
-        setError("Enter your school email or username.");
+        setError("Please enter your email/username.");
         setErrorField("account");
       } else {
-        setError("Enter your password.");
+        setError("Please enter your password.");
         setErrorField("password");
       }
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const result = await Promise.resolve(onAuthenticate(form.account, form.password, form.remember));
@@ -52,13 +76,15 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
         setError("");
         setErrorField("");
         setCodeStep({ ...result.twoStep, message: result.message });
+        openStep("code");
         return;
       }
 
       if (!isSuccess) {
-        setError(result?.message || "Invalid credentials. Please try again.");
-        setErrorField(result?.field || "account");
-        setSubmitting(false);
+        // The typed email/username stays; only the password is cleared.
+        setError(result?.message || "Incorrect email/username or password. Please try again.");
+        setErrorField(result?.field || "both");
+        setForm((current) => ({ ...current, password: "" }));
         return;
       }
 
@@ -67,8 +93,9 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
       const authenticatedUser = result?.account || result?.user || result;
       await Promise.resolve(onLogin(authenticatedUser));
     } catch (err) {
-      setError(err?.response?.data?.message || "Cannot connect to TraiSki right now. Please try again.");
+      setError(err?.response?.data?.message || "Something went wrong. Please try again later.");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -156,6 +183,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               <SignInCodeStep
                 step={codeStep}
                 onBack={(message) => {
+                  leaveStep();
                   setCodeStep(null);
                   setForm((current) => ({ ...current, password: "" }));
                   if (message) {
@@ -171,8 +199,12 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
             ) : recovering ? (
               <AccountRecovery
                 initialIdentifier={form.account}
-                onCancel={() => setRecovering(false)}
+                onCancel={() => {
+                  leaveStep();
+                  setRecovering(false);
+                }}
                 onDone={(identifier) => {
+                  leaveStep();
                   setRecovering(false);
                   setForm((current) => ({ ...current, account: identifier || current.account, password: "" }));
                 }}
@@ -183,7 +215,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               <label className="block text-sm font-black text-[#292524]">
                 Email or username
                 <div
-                  className={`mt-2 flex items-center gap-3 rounded-xl border bg-[#ffffff] px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${errorField === "account" ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
+                  className={`mt-2 flex items-center gap-3 rounded-xl border bg-[#ffffff] px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${errorField === "account" || errorField === "both" ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
                 >
                   <Mail className="h-5 w-5 text-[#a8a29e]" />
                   <input maxLength={100}
@@ -200,14 +232,14 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                     className="h-14 min-w-0 flex-1 bg-transparent text-base text-[#292524] outline-none placeholder:text-[#a8a29e]"
                     placeholder="Enter your school email or username"
                     autoComplete="username"
-                    aria-invalid={errorField === "account"}
+                    aria-invalid={errorField === "account" || errorField === "both"}
                   />
                 </div>
               </label>
               <label className="block text-sm font-black text-[#292524]">
                 Password
                 <div
-                  className={`mt-2 flex items-center gap-3 rounded-xl border bg-[#ffffff] px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${errorField === "password" ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
+                  className={`mt-2 flex items-center gap-3 rounded-xl border bg-[#ffffff] px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${errorField === "password" || errorField === "both" ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
                 >
                   <LockKeyhole className="h-5 w-5 text-[#a8a29e]" />
                   <input maxLength={128}
@@ -224,7 +256,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                     className="h-14 min-w-0 flex-1 bg-transparent text-base text-[#292524] outline-none placeholder:text-[#a8a29e]"
                     placeholder="Enter your password"
                     autoComplete="current-password"
-                    aria-invalid={errorField === "password"}
+                    aria-invalid={errorField === "password" || errorField === "both"}
                   />
                   <button
                     type="button"
@@ -243,7 +275,10 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                 </div>
               </label>
               <div className="flex flex-wrap items-center gap-3">
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-[#57534e]">
+                <label
+                  className="flex cursor-pointer items-center gap-2 text-sm text-[#57534e]"
+                  title="Stay logged in for 1 day, even after closing the browser. Do not use on a shared computer."
+                >
                   <input
                     type="checkbox"
                     checked={form.remember}
@@ -255,13 +290,14 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                     }
                     className="h-4 w-4 accent-school-red"
                   />{" "}
-                  Remember me
+                  Keep me logged in
                 </label>
                 <button
                   type="button"
                   onClick={() => {
                     setError("");
                     setRecovering(true);
+                    openStep("recover");
                   }}
                   className="ml-auto text-sm font-semibold text-school-red hover:underline"
                 >
@@ -274,7 +310,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                 </p>
               )}
               {error && (
-                <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">
+                <p role="alert" className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">
                   {error}
                 </p>
               )}
@@ -291,13 +327,21 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
             )}
 
             <p className="mt-5 text-center text-xs leading-5 text-[#78716c]">
-              By accessing TraiSki, you agree to the{" "}
+              By logging in, you agree to the{" "}
               <button
                 type="button"
                 onClick={() => onOpenLegal("Terms of Use")}
                 className="font-semibold text-school-red hover:underline"
               >
                 Terms of Use
+              </button>{" "}
+              and{" "}
+              <button
+                type="button"
+                onClick={() => onOpenLegal("Community Guidelines")}
+                className="font-semibold text-school-red hover:underline"
+              >
+                Community Guidelines
               </button>{" "}
               and acknowledge the{" "}
               <button
@@ -313,33 +357,10 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
             <div className="mt-8 flex gap-3 rounded-xl border-l-4 border-school-gold bg-[#fff7d6] p-4">
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-school-red" />
               <p className="text-sm leading-6 text-[#5f4b16]">
-                Students, teachers, and administrators use one secure login
-                page. Log in with the account provided by your school.
+                Students, teachers, and administrators use this login page.
+                Use the account provided by your school.
               </p>
             </div>
-            <p className="mt-7 text-center text-sm text-[#6b625f]">
-              Having trouble logging in? Contact your school&apos;s{" "}
-              <span className="font-black text-school-red">TraiSki administrator</span>.
-            </p>
-            <nav
-              className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[#78716c]"
-              aria-label="Legal information"
-            >
-              {["Privacy Notice", "Terms of Use", "Community Guidelines"].map(
-                (label, index) => (
-                  <span key={label} className="flex items-center gap-2">
-                    {index > 0 && <span aria-hidden="true">{"\u2022"}</span>}
-                    <button
-                      type="button"
-                      onClick={() => onOpenLegal(label)}
-                      className="hover:text-school-red hover:underline"
-                    >
-                      {label}
-                    </button>
-                  </span>
-                ),
-              )}
-            </nav>
             <p className="mt-8 text-center text-xs text-[#a8a29e]">
               © {new Date().getFullYear()} San Rafael Technological and
               Vocational High School

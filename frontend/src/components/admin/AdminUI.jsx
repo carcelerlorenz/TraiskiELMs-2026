@@ -17,6 +17,8 @@ const badgeStyles = {
   Open: "bg-red-50 text-school-red",
   Reported: "bg-red-50 text-school-red",
   Archived: "bg-violet-50 text-violet-700",
+  "Waiting for approval": "bg-sky-50 text-sky-700",
+  Declined: "bg-stone-100 text-stone-600",
   High: "bg-red-50 text-school-red",
   Normal: "bg-stone-100 text-stone-600",
   Student: "bg-violet-50 text-violet-700",

@@ -161,6 +161,7 @@ export async function getDiscussionsForModeration(req, res) {
                 d.title,
                 d.content,
                 d.status,
+                d.review_note,
                 d.created_at,
                 s.subject_name,
                 CONCAT(u.first_name, ' ', u.last_name) AS author_name

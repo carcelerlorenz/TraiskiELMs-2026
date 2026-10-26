@@ -204,6 +204,8 @@ function toReport(row) {
 
 // "Reported" is not stored; it means visible with at least one open report.
 function moderationStatus(status, reports) {
+  if (status === "pending") return "Waiting for approval";
+  if (status === "rejected") return "Declined";
   if (status === "archived") return "Archived";
   if (status === "hidden") return "Hidden";
   return reports.some((report) => report.status !== "Resolved") ? "Reported" : "Visible";
@@ -220,6 +222,7 @@ export function toPeerPost(row) {
     status: moderationStatus(row.status, reportEntries),
     reports: reportEntries.filter((report) => report.status !== "Resolved").length,
     reportEntries,
+    reviewNote: row.review_note ?? null,
     created: formatTimestamp(row.created_at),
     comments: row.replies.map((reply) => {
       const replyReports = reply.reports.map(toReport);
@@ -368,6 +371,9 @@ export const adminRequests = {
   moderatePost: (postId, status) =>
     API.patch(`/admin/discussions/${postId}/status`, { status: status.toLowerCase() }),
 
+  // decision: "approve" | "decline" (with a reason)
+  reviewPost: (postId, decision, note = "") =>
+    API.patch(`/admin/discussions/${postId}/review`, { decision, note }),
   moderateComment: (commentId, status) =>
     API.patch(`/admin/discussion-replies/${commentId}/status`, { status: status.toLowerCase() }),
 

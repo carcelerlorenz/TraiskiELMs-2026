@@ -46,7 +46,7 @@ export async function confirmAuthenticator(req, res) {
         const [[profile]] = await pool.query("SELECT totp_pending_secret FROM user_profiles WHERE user_id = ?", [req.user.user_id]);
         if (!profile?.totp_pending_secret) return fail(res, 400, "Start the setup again.");
         const step = matchingStep(profile.totp_pending_secret, req.body.code);
-        if (step === null) return fail(res, 400, "That code is not right. Type the 6-digit TraiSki code your app shows now.");
+        if (step === null) return fail(res, 400, "Incorrect code.");
         await pool.query(
             `UPDATE user_profiles
              SET totp_secret = totp_pending_secret, totp_pending_secret = NULL, totp_enabled_at = NOW(), totp_last_step = ?
