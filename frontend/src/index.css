@@ -235,6 +235,11 @@
   .dark .border-stone-300 {
     border-color: #514542 !important;
   }
+  /* Lines between list rows (divide-y) match the borders. */
+  .dark .divide-stone-100 > :not(:last-child),
+  .dark .divide-stone-200 > :not(:last-child) {
+    border-color: #514542 !important;
+  }
 
   /* A field with a problem keeps its red border in dark mode. */
   .dark .\!border-school-red {

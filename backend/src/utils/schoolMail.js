@@ -17,14 +17,16 @@ const requested = (process.env.MAIL_DRIVER || "internal").trim().toLowerCase();
 export const mailDriver = drivers[requested] ? requested : "internal";
 if (!drivers[requested]) console.warn(`MAIL_DRIVER=${requested} is not known; using internal.`);
 
-// Sends { subject, body } (plain text, short paragraphs) to the user.
-export async function sendSchoolMail(userId, { subject, body }) {
+// Sends { subject, body, category } (plain text, short paragraphs) to the
+// user. category (School Mail filters): login, password, authenticator,
+// account (default) or welcome.
+export async function sendSchoolMail(userId, { subject, body, category = "account" }) {
     const [[user]] = await pool.query("SELECT email FROM users WHERE user_id = ?", [userId]);
     if (!user?.email) return;
     if (mailDriver === "internal") {
         await pool.query(
-            "INSERT INTO school_mail (user_id, to_address, subject, body) VALUES (?, ?, ?, ?)",
-            [userId, user.email, subject.slice(0, 200), body]
+            "INSERT INTO school_mail (user_id, to_address, category, subject, body) VALUES (?, ?, ?, ?, ?)",
+            [userId, user.email, category, subject.slice(0, 200), body]
         );
         return;
     }
@@ -97,3 +99,25 @@ ${ifNotYou}`,
         body: `The mobile number on your account was changed to ${hint} on ${when()}. Login codes are texted to it.\n\n${ifNotYou}`,
     }),
 };
+
+// Each notice's category for the School Mail filters (the same grouping as
+// migrations/047_school_mail_category.sql gave older messages).
+const noticeCategories = {
+    welcome: "welcome",
+    passwordChanged: "password",
+    passwordResetByAdmin: "password",
+    accountLocked: "login",
+    newLogin: "login",
+    accountUnlocked: "account",
+    mobileChanged: "account",
+    authenticatorLinked: "authenticator",
+    authenticatorRemoved: "authenticator",
+    authenticatorSetupPending: "authenticator",
+    authenticatorReset: "authenticator",
+    backupCodeUsed: "authenticator",
+    verificationMethodChanged: "authenticator",
+};
+for (const [name, category] of Object.entries(noticeCategories)) {
+    const make = schoolMailNotices[name];
+    schoolMailNotices[name] = (...args) => ({ ...make(...args), category });
+}
