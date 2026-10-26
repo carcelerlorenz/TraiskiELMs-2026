@@ -27,8 +27,8 @@ export async function protectAdminAccounts(req, res, next) {
             return res.status(403).json({
                 success: false,
                 message: own
-                    ? "Your own administrator account is managed by the System Owner. Ask them for changes."
-                    : "Only the System Owner can manage administrator accounts."
+                    ? "Your administrator account cannot be changed here."
+                    : "Administrator accounts cannot be changed here."
             });
         }
         next();

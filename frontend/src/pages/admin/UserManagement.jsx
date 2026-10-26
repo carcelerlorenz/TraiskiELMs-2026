@@ -277,7 +277,7 @@ function UserManagement({ store }) {
               <div className="text-sm text-stone-600"><span className="font-semibold text-stone-800">{user.className}</span><span className="block text-xs text-stone-400">{user.assignment}</span></div>
               <span className="flex flex-wrap gap-1"><AdminStatusBadge value={user.status} />{user.lockedUntil && new Date(user.lockedUntil) > new Date() && <AdminStatusBadge value="Locked" />}</span>
               {user.role === "Admin" && !savedUserIsOwner() ? (
-                <p className="text-xs text-stone-400 xl:text-right">Managed by the System Owner</p>
+                <p className="text-xs text-stone-400 xl:text-right">Managed by the school</p>
               ) : (
                 <div className="flex flex-wrap justify-start gap-1.5 xl:justify-end">
                   <button type="button" onClick={() => setViewing(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`View ${user.name}`}><Eye className="h-4 w-4" /></button>

@@ -6,6 +6,7 @@ import { clearBlockedWords } from "../utils/profanity.js";
 import { messages } from "../utils/messages.js";
 import { isOwner } from "../middleware/owner.middleware.js";
 import { loginLogActions } from "../utils/loginEvents.js";
+import { personName } from "../utils/ownerPrivacy.js";
 
 const contentTables = {
     assignments: { table: "assignments", key: "assignment_id", label: "Assignment" },
@@ -19,6 +20,7 @@ const contentStatus = ["visible", "hidden", "archived"];
 // author, the sections taking that subject, and (for assignments) submission progress.
 export async function getContent(req, res) {
     try {
+        const owner = await isOwner(req.user.user_id);
         const [rows] = await pool.query(
             `SELECT
                 'assignments' AS source,
@@ -30,7 +32,7 @@ export async function getContent(req, res) {
                     (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
                        FROM classes c WHERE c.subject_id = a.subject_id)
                 ) AS class_names,
-                CONCAT(u.first_name, ' ', u.last_name) AS author_name,
+                ${personName("u", owner)} AS author_name,
                 a.status,
                 a.updated_at,
                 ROUND(100 * (SELECT COUNT(DISTINCT sub.student_id) FROM submissions sub
@@ -50,7 +52,7 @@ export async function getContent(req, res) {
                 m.title,
                 s.subject_name,
                 c.name,
-                CONCAT(u.first_name, ' ', u.last_name),
+                ${personName("u", owner)},
                 m.status,
                 m.updated_at,
                 NULL
@@ -66,7 +68,7 @@ export async function getContent(req, res) {
                 s.subject_name,
                 (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
                    FROM classes c WHERE c.subject_id = m.subject_id),
-                CONCAT(u.first_name, ' ', u.last_name),
+                ${personName("u", owner)},
                 m.status,
                 m.updated_at,
                 NULL
@@ -158,6 +160,7 @@ export async function updateContentStatus(req, res) {
 // PEER MODERATION: discussions with their replies and reports.
 export async function getDiscussionsForModeration(req, res) {
     try {
+        const owner = await isOwner(req.user.user_id);
         const [discussions] = await pool.query(
             `SELECT
                 d.discussion_id,
@@ -167,7 +170,7 @@ export async function getDiscussionsForModeration(req, res) {
                 d.review_note,
                 d.created_at,
                 s.subject_name,
-                CONCAT(u.first_name, ' ', u.last_name) AS author_name
+                ${personName("u", owner)} AS author_name
              FROM discussions d
              JOIN subjects s ON s.subject_id = d.subject_id
              LEFT JOIN users u ON u.user_id = d.created_by
@@ -181,8 +184,8 @@ export async function getDiscussionsForModeration(req, res) {
                 r.content,
                 r.status,
                 r.created_at,
-                CONCAT(u.first_name, ' ', u.last_name) AS author_name,
-                CONCAT(ab.first_name, ' ', ab.last_name) AS approved_by_name
+                ${personName("u", owner)} AS author_name,
+                ${personName("ab", owner)} AS approved_by_name
              FROM discussion_replies r
              LEFT JOIN users u ON u.user_id = r.user_id
              LEFT JOIN users ab ON ab.user_id = r.approved_by
@@ -198,7 +201,7 @@ export async function getDiscussionsForModeration(req, res) {
                 rp.details,
                 rp.status,
                 rp.created_at,
-                CONCAT(u.first_name, ' ', u.last_name) AS reporter_name
+                ${personName("u", owner)} AS reporter_name
              FROM discussion_reports rp
              LEFT JOIN users u ON u.user_id = rp.reported_by
              ORDER BY rp.created_at`
@@ -482,8 +485,9 @@ export async function getTeachingActivity(req, res) {
 
 // ACTIVITY LOGS (most recent first)
 // The Super Admin sees every entry with its IP address and device. Other
-// admins see neither IP nor device, no login or session entries, and nothing
-// done by or naming the Super Admin's account; decided here, not on the page.
+// admins see neither IP nor device, no login or session entries, nothing
+// naming the Super Admin's account, and the Super Admin's own actions as done
+// by "System"; decided here, not on the page.
 export async function getActivityLogs(req, res) {
     try {
         const owner = await isOwner(req.user.user_id);
@@ -510,12 +514,10 @@ export async function getActivityLogs(req, res) {
                     l.target,
                     l.category,
                     l.created_at,
-                    COALESCE(CONCAT(u.first_name, ' ', u.last_name), 'System') AS actor_name
+                    COALESCE(${personName("u", false)}, 'System') AS actor_name
                  FROM activity_logs l
                  LEFT JOIN users u ON u.user_id = l.actor_id
-                 LEFT JOIN user_profiles p ON p.user_id = l.actor_id
                  WHERE l.action NOT IN (?)
-                   AND COALESCE(p.is_owner, 0) = 0
                    AND NOT EXISTS (
                        SELECT 1 FROM users o JOIN user_profiles op ON op.user_id = o.user_id
                        WHERE op.is_owner = 1
@@ -548,7 +550,7 @@ export async function getBlockedWords(req, res) {
     try {
         const [rows] = await pool.query(
             `SELECT b.word_id, b.word, b.language, b.created_at,
-                    CONCAT(u.first_name, ' ', u.last_name) AS added_by
+                    ${personName("u", await isOwner(req.user.user_id))} AS added_by
              FROM blocked_words b
              LEFT JOIN users u ON u.user_id = b.created_by
              ORDER BY b.language, b.word`

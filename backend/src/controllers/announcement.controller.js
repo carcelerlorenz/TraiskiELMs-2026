@@ -4,8 +4,11 @@ import { logActivity } from '../utils/activityLog.js';
 import { getClassTeacherIds, notifyUsers } from '../utils/notify.js';
 import { classesTaughtBy } from '../utils/classAccess.js';
 import { messages } from '../utils/messages.js';
+import { isOwner } from '../middleware/owner.middleware.js';
+import { personName } from '../utils/ownerPrivacy.js';
 
-const announcementSelect = `
+// showOwner: the viewer is the Super Admin (others see "System" as its author).
+const announcementSelect = (showOwner) => `
   SELECT
     a.announcement_id,
     a.title,
@@ -14,7 +17,7 @@ const announcementSelect = `
     a.class_id,
     a.status,
     a.created_by,
-    CONCAT(u.first_name, ' ', u.last_name) AS author_name,
+    ${personName('u', showOwner)} AS author_name,
     u.role AS author_role,
     a.created_at,
     a.updated_at
@@ -41,7 +44,7 @@ export const getAnnouncements = async (req, res) => {
       params = [user_id];
     }
 
-    const [rows] = await pool.query(`${announcementSelect}${where} ORDER BY a.created_at DESC`, params);
+    const [rows] = await pool.query(`${announcementSelect(await isOwner(req.user.user_id))}${where} ORDER BY a.created_at DESC`, params);
     res.json({ success: true, data: rows });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
@@ -102,7 +105,7 @@ export const createAnnouncement = async (req, res) => {
       category: 'Announcement'
     });
 
-    const [rows] = await pool.query(`${announcementSelect} WHERE a.announcement_id = ?`, [result.insertId]);
+    const [rows] = await pool.query(`${announcementSelect(await isOwner(req.user.user_id))} WHERE a.announcement_id = ?`, [result.insertId]);
     res.status(201).json({ success: true, message: 'Announcement posted.', data: rows[0] });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
