@@ -385,7 +385,7 @@ function PeerLearningPage({ role = "student" }) {
                 <h2 className="mt-4 text-lg font-black text-stone-900">{discussion.title}</h2><p className="mt-2 text-sm leading-6 text-stone-600">{discussion.body}</p>
               </div>
               {discussion.approval ? (
-                <div className={`flex flex-wrap items-center gap-2 border-t px-4 py-3 text-sm sm:px-6 ${discussion.approval === "pending" ? "border-sky-100 bg-sky-50 text-sky-800" : "border-stone-200 bg-stone-50 text-stone-700"}`}>
+                <div className={`flex flex-wrap items-center gap-2 border-t px-4 py-3 text-sm sm:px-6 ${discussion.approval === "pending" ? "border-sky-100 bg-sky-50 text-sky-900" : "border-stone-200 bg-stone-50 text-stone-700"}`}>
                   {discussion.approval === "pending" ? <><Clock className="h-4 w-4 shrink-0" /><b>Pending approval.</b> Visible only to you.</> : <><b>Declined.</b>{discussion.reviewNote && <span>Reason: {discussion.reviewNote}</span>}</>}
                   <button type="button" onClick={() => deletePost(discussion)} className="ml-auto flex items-center gap-2 rounded-lg px-3 py-2 font-bold text-stone-500 hover:bg-red-50 hover:text-school-red"><Trash2 className="h-4 w-4" />Delete</button>
                 </div>

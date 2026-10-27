@@ -313,6 +313,16 @@
     color: #9fd3f5 !important;
   }
 
+  /* "Pending approval. Visible only to you." on a Peer Learning post:
+     light text on the dark blue (11.3:1; light mode sky-900 on sky-50 8.9:1). */
+  .dark .text-sky-900 {
+    color: #e0f2fe !important;
+  }
+
+  .dark .border-sky-100 {
+    border-color: #2c4a63 !important;
+  }
+
   .dark .bg-emerald-100 {
     background-color: #1a3a2e !important;
   }
