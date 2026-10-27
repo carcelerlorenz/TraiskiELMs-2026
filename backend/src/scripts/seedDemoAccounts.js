@@ -21,11 +21,11 @@ if (!password) {
 }
 
 const accounts = [
-    { first: "System", last: "Admin", username: "admin", email: "admin12345@srtvhs.edu.ph", role: "admin" },
-    { first: "Demo", last: "Teacher", username: "teacher123", email: "teacher123@srtvhs.edu.ph", role: "teacher" },
-    { first: "Demo", last: "Student", username: "student123", email: "student123@srtvhs.edu.ph", role: "student" },
-    { first: "Test", last: "Teacher", username: "teacher456", email: "teacher456@srtvhs.edu.ph", role: "teacher" },
-    { first: "Test", last: "Student", username: "student456", email: "student456@srtvhs.edu.ph", role: "student" },
+    { first: "System", last: "Administrator", username: "admin", email: "admin12345@srtvhs.edu.ph", role: "admin" },
+    { first: "Rowena", last: "Aquino", username: "teacher123", email: "teacher123@srtvhs.edu.ph", role: "teacher" },
+    { first: "Kyla Marie", last: "Bernardo", username: "student123", email: "student123@srtvhs.edu.ph", role: "student" },
+    { first: "Ma. Teresa", last: "Valdez", username: "teacher456", email: "teacher456@srtvhs.edu.ph", role: "teacher" },
+    { first: "Rafael", last: "Domingo", username: "student456", email: "student456@srtvhs.edu.ph", role: "student" },
 ];
 
 async function seedDemoAccounts() {
