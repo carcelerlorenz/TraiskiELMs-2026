@@ -80,7 +80,7 @@ export default function useAdminStore() {
       toggleUser: (userId) => {
         const user = find("users", userId);
         return run(
-          () => adminRequests.setUserStatus(user, user.status === "Active" ? "Inactive" : "Active"),
+          () => adminRequests.setUserStatus(user, user.status === "Active" ? "Archived" : "Active"),
           ["users"],
           "Failed to update the account status.",
         );

@@ -264,7 +264,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
               </div>
             ) : (
               <Field id="account-status" label="Account status">
-                <select id="account-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className={adminFieldClass}><option>Active</option><option>Inactive</option></select>
+                <select id="account-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className={adminFieldClass}><option>Active</option><option>Archived</option></select>
               </Field>
             )}
           </div>

@@ -9,7 +9,7 @@ import { messages } from "../../utils/messages";
 
 const roleNames = { student: "Student", teacher: "Teacher", admin: "Admin" };
 
-// Records > Archived Accounts: deactivated accounts, never deleted. Restoring
+// Records > Archived Accounts: archived accounts (User Management → Archive). Restoring
 // one lets the person log in again. Administrator accounts are restored by the
 // Super Admin only (the server checks).
 function ArchivedAccounts({ store }) {
@@ -36,7 +36,7 @@ function ArchivedAccounts({ store }) {
   const restore = async () => {
     try {
       const answer = await adminRequests.restoreAccount(restoring.user_id);
-      setNotice({ type: "success", text: `${restoring.first_name} ${restoring.last_name}: ${answer.message}` });
+      if (answer.success) setNotice({ type: "success", text: `${restoring.first_name} ${restoring.last_name}'s account was restored.` });
       load();
       await store.reload(["users", "logs"]);
     } catch (error) {
@@ -48,7 +48,7 @@ function ArchivedAccounts({ store }) {
 
   return (
     <div className="space-y-5">
-      <AdminPageHeader eyebrow="Records" title="Archived Accounts" description="Deactivated accounts are kept here with their records. Restore one to let the person log in again." />
+      <AdminPageHeader eyebrow="Records" title="Archived Accounts" description="Archived accounts are kept here with their records. Restore one to let the person log in again." />
       {notice && <FeedbackBanner type={notice.type}>{notice.text}</FeedbackBanner>}
       <article className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
         <AdminToolbar query={query} onQueryChange={setQuery} placeholder="Search name or username">
@@ -79,11 +79,11 @@ function ArchivedAccounts({ store }) {
           ))}
         </div>
         <AdminPagination pager={pager} noun="accounts" />
-        {rows && !visible.length && <AdminEmptyState icon={UserX} title={rows.length ? "No accounts match these filters" : "No archived accounts"} text={rows.length ? "Clear the search or choose another role." : "Deactivated accounts appear here."} />}
+        {rows && !visible.length && <AdminEmptyState icon={UserX} title={rows.length ? "No accounts match these filters" : "No archived accounts"} text={rows.length ? "Clear the search or choose another role." : "Accounts archived in User Management appear here."} />}
       </article>
       <ConfirmDialog
         open={Boolean(restoring)}
-        title={restoring ? `Restore ${restoring.first_name} ${restoring.last_name}?` : ""}
+        title={restoring ? `Restore ${restoring.first_name} ${restoring.last_name}'s account?` : ""}
         message="The account becomes active again and the person can log in."
         confirmLabel="Restore account"
         processingLabel="Restoring..."

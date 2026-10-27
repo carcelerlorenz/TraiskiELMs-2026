@@ -93,7 +93,7 @@ const problemResponse = (res, problem, status = 400) =>
     res.status(status).json({ success: false, message: String(problem), field: problem.field ?? null });
 
 // Checks the account fields shared by create and update; returns a problem or "".
-// strict = false for a status-only change (deactivate/reactivate), so an older
+// strict = false for a status-only change (archive/restore), so an older
 // account with a name or email from before these rules can still be switched.
 function accountProblem({ first_name, last_name, email, username }, strict = true) {
     const first = cleanName(first_name);
@@ -206,7 +206,7 @@ async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
     if (!target) return "";
     const staysActiveAdmin = nextRole === "admin" && nextStatus === "active";
     if (Number(targetId) === Number(req.user.user_id) && !staysActiveAdmin) {
-        return "Cannot deactivate or demote your own account.";
+        return "Cannot archive or demote your own account.";
     }
     if (target.role === "admin" && target.status === "active" && !staysActiveAdmin) {
         const [[others]] = await pool.query(
@@ -619,13 +619,13 @@ export async function importUsers(req, res) {
 // DELETE (admin): archives the account instead; see Records > Archived Accounts.
 
 export async function deleteUser(req, res) {
-    // Nothing is deleted: the account is archived (deactivated) and can be
+    // Nothing is deleted: the account is archived and can be
     // restored from Records > Archived Accounts.
     try {
         const [[user]] = await pool.query("SELECT user_id, username, first_name, last_name, role, status FROM users WHERE user_id = ?", [req.params.id]);
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
         if (user.role === "admin") return res.status(400).json({ success: false, message: "Administrator accounts cannot be archived here." });
-        if (Number(user.user_id) === Number(req.user.user_id)) return res.status(400).json({ success: false, message: "Cannot deactivate or demote your own account." });
+        if (Number(user.user_id) === Number(req.user.user_id)) return res.status(400).json({ success: false, message: "Cannot archive or demote your own account." });
         await pool.query("UPDATE users SET status = 'inactive' WHERE user_id = ?", [user.user_id]);
         await pool.query(
             `INSERT INTO user_profiles (user_id, archived_at, archived_by) VALUES (?, NOW(), ?)
@@ -928,8 +928,8 @@ export async function updateUser(req, res) {
             [req.body.first_name, req.body.last_name, String(email).trim(), String(username).trim(), role, status, id]
         );
 
-        // Deactivating archives the account (Records > Archived Accounts):
-        // who and when. Reactivating takes it out again.
+        // Archiving (status inactive) moves the account to Records > Archived
+        // Accounts: who and when. Restoring takes it out again.
         if (existingUser[0].status !== status) {
             await pool.query(
                 `INSERT INTO user_profiles (user_id, archived_at, archived_by) VALUES (?, ?, ?)
@@ -938,7 +938,7 @@ export async function updateUser(req, res) {
             );
         }
 
-        // Status-only toggles (deactivate/reactivate) do not send profile fields.
+        // Status-only toggles (archive/restore) do not send profile fields.
         if (req.body.profile !== false) {
             const [[before]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [id]);
             await saveProfile(id, req.body);
@@ -952,7 +952,7 @@ export async function updateUser(req, res) {
         await logActivity(
             req,
             previousStatus !== status
-                ? status === "active" ? "Account reactivated" : "Account deactivated"
+                ? status === "active" ? "Account restored" : "Account archived"
                 : "Account updated",
             name,
             "User"
@@ -976,7 +976,7 @@ export async function updateUser(req, res) {
         });
     }
 }
-// DEACTIVATE USER
+// ARCHIVE USER (the older /deactivate path)
 export async function deactivateUser(req, res) {
     try {
         const { id } = req.params;
@@ -1001,20 +1001,20 @@ export async function deactivateUser(req, res) {
             });
         }
 
-        await logActivity(req, "Account deactivated", `User #${id}`, "User");
+        await logActivity(req, "Account archived", `User #${id}`, "User");
 
         res.status(200).json({
             success: true,
-            message: "User deactivated."
+            message: "Account archived."
         });
 
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
-        console.error("Deactivate user error:", error);
+        console.error("Archive user error:", error);
 
         res.status(500).json({
             success: false,
-            message: "Failed to deactivate user."
+            message: "Failed to archive the account."
         });
     }
 }

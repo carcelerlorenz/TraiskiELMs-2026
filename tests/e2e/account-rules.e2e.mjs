@@ -1,4 +1,4 @@
-// Browser test: account rules (names, temporary passwords, role lock, deactivated). Run from tests/e2e (see README).
+// Browser test: account rules (names, temporary passwords, role lock, archived). Run from tests/e2e (see README).
 import { createRequire } from "module";
 import { fileURLToPath } from "url";
 import { agreeToPrivacy } from "./helpers.mjs";
@@ -52,13 +52,13 @@ try {
   const s = created.json.data;
   const roleChange = await call("PUT", `/users/${s.user_id}`, { ...student({ first_name: "Juan Carlo", last_name: "Dela Cruz" }), role: "teacher" }, a.cookie);
   check("changing the role refused: 'Role can't be changed.'", roleChange.status === 400 && roleChange.json.message === "Role can't be changed.", roleChange.json?.message);
-  // A5: deactivated
+  // A5: archived
   await db.query("UPDATE users SET status = 'inactive' WHERE user_id = ?", [s.user_id]);
   await db.query("UPDATE user_profiles SET password_updated_at = NOW() WHERE user_id = ?", [s.user_id]);
   const off = await call("POST", "/auth/login", { username: "zz.audit.rulesstudent", password: `Delacruz${lrn}` });
-  check("deactivated, right password: 'Account deactivated. Contact your school administrator.'", off.status === 403 && off.json.message === "Account deactivated. Contact your school administrator.");
+  check("archived, right password: 'Account archived. Contact your school administrator.'", off.status === 403 && off.json.message === "Account archived. Contact your school administrator.");
   const offWrong = await call("POST", "/auth/login", { username: "zz.audit.rulesstudent", password: "Wrong!Pass2026" });
-  check("deactivated, wrong password: the normal message", offWrong.status === 401 && offWrong.json.message === "Incorrect username or password.");
+  check("archived, wrong password: the normal message", offWrong.status === 401 && offWrong.json.message === "Incorrect username or password.");
   // A1 import: invalid names listed
   const imp = await call("POST", "/users/import", { preview: true, rows: [
     { line: 2, first_name: "Ana", last_name: "Reyes", role: "student", lrn: "999911112222" },

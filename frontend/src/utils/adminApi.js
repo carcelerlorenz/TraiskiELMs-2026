@@ -81,7 +81,8 @@ export function toUser(row) {
     email: row.email ?? "",
     username: row.username ?? "",
     role,
-    status: capitalize(row.status ?? "active"),
+    // An inactive account is an archived one (Records > Archived Accounts).
+    status: row.status === "inactive" ? "Archived" : "Active",
     contactNumber: row.contact_number ?? "",
     address: row.address ?? "",
     guardianName: row.guardian_name ?? "",
@@ -111,7 +112,7 @@ function userPayload(user) {
     email: user.emailName !== undefined ? `${user.emailName.trim()}@${schoolDomain}` : user.email.trim(),
     username: user.username.trim(),
     role: user.role.toLowerCase(),
-    status: user.status.toLowerCase(),
+    status: user.status === "Archived" ? "inactive" : "active",
     class_name: user.role === "Teacher" ? user.advisory?.trim() ?? "" : "",
     lrn: user.role === "Student" ? (user.lrn ?? "").replace(/\s+/g, "") : "",
     employee_id: user.role === "Teacher" ? (user.employeeId ?? "").trim() : "",

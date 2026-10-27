@@ -671,8 +671,8 @@ async function loginWith(req, res, { ownerForm }) {
             await recordLogin(req, { userId: user.user_id, role: loginRole(user.role, superAdmin), result: "failed", reason: "inactive", method: "password" });
             return res.status(403).json({
                 success: false,
-                code: "ACCOUNT_DEACTIVATED",
-                message: "Account deactivated. Contact your school administrator."
+                code: "ACCOUNT_ARCHIVED",
+                message: "Account archived. Contact your school administrator."
             });
         }
 

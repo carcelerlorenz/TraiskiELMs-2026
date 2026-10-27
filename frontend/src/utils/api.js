@@ -25,7 +25,7 @@ const API = axios.create({
   timeout: 30_000,
 });
 
-// The server ended this sign-in (expired, or the account was deactivated):
+// The server ended this sign-in (expired, or the account was archived):
 // tell the app so it can return to the login page.
 export const sessionEndedEvent = 'traiski:session-ended';
 // The server asks for agreement to the Privacy Notice and Terms of Use first.

@@ -131,7 +131,7 @@ router.delete(
     deleteUser
 );
 
-// DEACTIVATE USER
+// ARCHIVE USER (older path; PUT with status inactive does the same)
 router.put(
     "/:id/deactivate",
     authenticateToken,

@@ -7,7 +7,7 @@ import { personName } from "../utils/ownerPrivacy.js";
 import { archiveClass, archiveSection, archiveSubject, restoreClass, restoreSection, restoreSubject as restoreSubjectRows } from "../utils/archives.js";
 
 // Records > Archived Accounts and Archived Subjects. Nothing is deleted: an
-// account or subject that is archived (deactivated) waits here and can be
+// account or subject that is archived waits here and can be
 // restored. Who archived it shows as "System" when it was the Super Admin.
 
 // GET /admin/archives/accounts

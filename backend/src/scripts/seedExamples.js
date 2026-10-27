@@ -403,7 +403,7 @@ async function addSchoolExamples(db) {
             "INSERT INTO activity_logs (actor_id, action, target, category, created_at) VALUES ?",
             [[
                 [adminId, "Class created", "STEM 12-B • Personal Development", "Class", at(-15)],
-                [adminId, "Account deactivated", "Bea Villanueva", "User", at(-14)],
+                [adminId, "Account archived", "Bea Villanueva", "User", at(-14)],
                 [adminId, "Content hidden", "Functions Problem Set", "Content", at(-1, -3)],
                 [adminId, "Support concern updated", "Adrian Cruz • In Progress", "Support", at(-1, -2)],
                 [adminId, "Announcement posted", "STEM General Assembly", "Announcement", at(0, -2)],

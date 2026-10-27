@@ -46,7 +46,7 @@ export async function authenticateToken(req, res, next) {
   }
 
   try {
-    // A token stays valid for a day; a deactivated account or a changed
+    // A token stays valid for a day; an archived account or a changed
     // role must stop working right away.
     // ...and a signed-out token, or one from before a password change, too.
     const [[account]] = await pool.query(

@@ -33,11 +33,11 @@ const studentBody = (status) => ({ first_name: "Audit", last_name: "Archstudent"
 try {
   const a = await call("POST", "/auth/login", { username: "zz.audit.archadmin", password: pw });
   const o = await call("POST", "/auth/owner-login", { username: "zz.audit.archowner", password: pw });
-  // archive = deactivate; who and when
+  // archive (status inactive); who and when
   await call("PUT", `/users/${student}`, studentBody("inactive"), a.cookie);
   let list = await call("GET", "/admin/archives/accounts", null, a.cookie);
   const row = list.json.data.find((x) => x.user_id === student);
-  check("deactivated account listed with date and who", Boolean(row?.archived_at) && row.archived_by === "Audit Archivist", JSON.stringify(row));
+  check("archived account listed with date and who", Boolean(row?.archived_at) && row.archived_by === "Audit Archivist", JSON.stringify(row));
   // delete = archive, never removed
   const del = await call("DELETE", `/users/${student2}`, null, a.cookie);
   const [[still]] = await db.query("SELECT status FROM users WHERE user_id = ?", [student2]);
@@ -83,9 +83,9 @@ try {
   const arch = await p.locator("main").innerText();
   check("Archived Accounts: listed with date and who", /Audit Archstudent/.test(arch) && /by Audit Archivist/.test(arch) && /by System/.test(arch));
   await p.locator("div", { hasText: "zz.audit.archstudent" }).getByRole("button", { name: "Restore" }).first().click(); await p.waitForTimeout(400);
-  check("restore asks first", /Restore Audit Archstudent\?/.test(await p.getByRole("alertdialog").innerText()));
+  check("restore asks first", /Restore Audit Archstudent's account\?/.test(await p.getByRole("alertdialog").innerText()));
   await p.getByRole("alertdialog").getByRole("button", { name: "Restore account" }).click(); await p.waitForTimeout(1500);
-  check("restored: 'Account restored.'", /Account restored\./.test(await p.locator("main").innerText()));
+  check("restored: 'Audit Archstudent's account was restored.'", /Audit Archstudent's account was restored\./.test(await p.locator("main").innerText()));
   await p.screenshot({ path: "archived-accounts.png" });
   await p.locator("aside").getByRole("button", { name: "Archived Classes & Subjects", exact: true }).click(); await p.waitForTimeout(1500);
   check("Archived Classes & Subjects: the subject with its date", /Audit Archive Subject/.test(await p.locator("main").innerText()));

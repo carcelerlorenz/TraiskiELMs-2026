@@ -169,7 +169,7 @@ Answers describe how TraiSki actually works (checked in the code).
 
 12. **Student:** subjects and modules by grading period, lessons and handouts, timed quizzes with attempt limits, assignment submission (file or text, drafts, late work), progress, mastery per competency, calendar, messages, peer learning, School Mail, preferred login code method.
 13. **Teacher:** classes, modules and lessons, give/take back/archive assignments and quizzes, grading with feedback, gradebook, to-do of work to grade, mastery by competency and per student, class record export to Excel, printable attendance sheet, announcements, approving best peer answers.
-14. **Admin:** create/edit/deactivate accounts, bulk import from Excel, reset passwords (temporary password, change required), unlock accounts, reset a student's authenticator, subjects/classes/enrollment, announcements, dashboard slides, content monitoring, peer moderation and blocked words, help & support, reports and audit log.
+14. **Admin:** create/edit/archive accounts, bulk import from Excel, reset passwords (temporary password, change required), unlock accounts, reset a student's authenticator, subjects/classes/enrollment, announcements, dashboard slides, content monitoring, peer moderation and blocked words, help & support, reports and audit log.
 15. **Super Admin:** everything an admin can do, plus admin accounts, System Settings (login code channel), and Login Activity: every login with device, IP, result and method, Active sessions with a Log out button, CSV export.
 16. **Why have both Admin and Super Admin?** Separation of duties: admins run the school year; only the owner can create or change admin accounts and security settings, so a compromised admin can't take over the system.
 
@@ -274,7 +274,7 @@ Answers describe how TraiSki actually works (checked in the code).
 75. **"What happens if someone types the Super Admin's username on the normal login page?"** "Incorrect username or password.", the same as a wrong password, and it counts toward the lock.
 76. **"How does the authenticator code work without internet?"** TOTP: the phone and server share a secret; both compute the same 6-digit code from the current 30-second time window.
 77. **"What if the phone's clock is wrong?"** One window before or after is accepted (±30 seconds); beyond that the code fails.
-78. **"Are your grading periods college terms?"** No. They are the 1st, 2nd and 3rd Quarter, as SRTVHS uses. They are stored in the database, and the admin can rename, reorder, deactivate or date them on the Grading Periods page without a new version.
+78. **"Are your grading periods college terms?"** No. They are the 1st, 2nd and 3rd Quarter, as SRTVHS uses. They are stored in the database, and the admin sets their start and end dates on the Grading Periods page; the current quarter opens first in Modules, Gradebook and Mastery.
 
 ---
 
