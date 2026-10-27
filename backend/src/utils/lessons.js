@@ -1,6 +1,3 @@
-// Grading periods, in order. Assignments and modules each belong to one.
-export const gradingPeriods = ["Prelim", "Midterm", "Pre-final", "Final"];
-
 // A lesson's kind from its title, for lessons a teacher types in by name.
 export function lessonKind(title) {
     if (/knowledge check|quiz/i.test(title)) return "quiz";

@@ -7,7 +7,7 @@ export default {
         {
             title: "Functions and Their Graphs",
             description: "Representing and evaluating real-life functions",
-            term: "Prelim",
+            term: "1st Quarter",
             assignment: "Functions Problem Set",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -71,7 +71,7 @@ export default {
         {
             title: "Rational Functions",
             description: "Equations, inequalities, domains, and ranges",
-            term: "Prelim",
+            term: "1st Quarter",
             assignment: "Graphing Worksheet",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -134,7 +134,7 @@ export default {
         {
             title: "Inverse Functions",
             description: "One-to-one functions and their inverses",
-            term: "Midterm",
+            term: "2nd Quarter",
             assignment: "Inverse Functions Activity",
             handout: {
                 objectives: [
@@ -253,7 +253,7 @@ export default {
         {
             title: "Exponential and Logarithmic Functions",
             description: "Growth, decay, and the laws of logarithms",
-            term: "Midterm",
+            term: "2nd Quarter",
             assignment: "Exponential and Logarithmic Functions Activity",
             handout: {
                 objectives: [
@@ -380,7 +380,7 @@ export default {
         {
             title: "Financial Mathematics",
             description: "Interest, annuities, and practical applications",
-            term: "Pre-final",
+            term: "3rd Quarter",
             assignment: "Business Math Performance Task",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -444,7 +444,7 @@ export default {
         {
             title: "Stocks, Bonds, and Loans",
             description: "Basic investments and business and consumer loans",
-            term: "Pre-final",
+            term: "3rd Quarter",
             assignment: "Stocks, Bonds, and Loans Activity",
             handout: {
                 objectives: [
@@ -562,7 +562,7 @@ export default {
         {
             title: "Propositions and Logical Connectives",
             description: "Propositions, negation, conjunction, disjunction, and conditionals",
-            term: "Final",
+            term: "3rd Quarter",
             assignment: "Propositions and Logical Connectives Activity",
             handout: {
                 objectives: [
@@ -688,7 +688,7 @@ export default {
         {
             title: "Truth Tables and Valid Arguments",
             description: "Tautologies, rules of inference, and fallacies",
-            term: "Final",
+            term: "3rd Quarter",
             assignment: "Truth Tables and Valid Arguments Activity",
             handout: {
                 objectives: [

@@ -10,7 +10,7 @@ import precal from "./precal.js";
 // pages, activities, quizzes) and handoutContent.js (handout PDFs).
 //
 // Each module:
-//   title, description, term      "Prelim" | "Midterm" | "Pre-final" | "Final"
+//   title, description, term      "1st Quarter" | "2nd Quarter" | "3rd Quarter"
 //   assignment                    title of the class assignment its Learning
 //                                 Activity links to; seedLessons.js adds it as
 //                                 a pre-made assignment (not given yet) when
@@ -29,6 +29,6 @@ import precal from "./precal.js";
 // Content blocks (plain ASCII):
 //   ["h", heading]  ["p", text]  ["bullet", text]  ["term", label, text]
 //   ["note", text]  ["table", { widths, labels, rows }]
-export const terms = ["Prelim", "Midterm", "Pre-final", "Final"];
+export const terms = ["1st Quarter", "2nd Quarter", "3rd Quarter"];
 
 export const subjects = [oralcom, genmath, els, genbio1, perdev, precal];

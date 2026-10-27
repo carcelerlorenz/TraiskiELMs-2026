@@ -28,7 +28,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
-import { gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
+import { currentGradingPeriod, gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { formatDateTime } from "../../utils/dateTime";
 import { gradeTotals, gradingRuleText, workStatus } from "../../utils/grading";
 import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHandout, openModuleMaterial, submissionAttemptLimit, submissionParts, submissionTypeLabels } from "../../utils/sharedApi";
@@ -980,7 +980,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
         <p className="mt-0.5 text-xs leading-5 text-stone-500">
           Hide a term to stop students from opening its modules, lessons and quizzes, for example during an in-class quiz. Assignments you already gave stay in their list.
         </p>
-        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-3">
           {gradingPeriods.map((period) => {
             const hidden = isTermHidden(section, period);
             const count = modules.filter((module) => module.gradingPeriod === period).length;
@@ -1347,7 +1347,7 @@ function ModuleForm({ module, subject, section, onClose, onSave }) {
     title: module.title ?? "",
     description: module.description ?? "",
     lessons: (module.lessons ?? []).join("\n"),
-    gradingPeriod: module.gradingPeriod ?? gradingPeriods[0],
+    gradingPeriod: module.gradingPeriod ?? currentGradingPeriod(),
     published: false,
     // undefined: keep the cover; null: remove it; a data URL: the new one.
     cover: undefined,
@@ -1865,7 +1865,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     description: assignment.description ?? "",
     dueDate: assignment.dueDate ? toDateTimeInput(assignment.dueDate) : defaultDueDate(),
     maxPoints: String(assignment.maxPoints ?? 100),
-    gradingPeriod: assignment.gradingPeriod ?? gradingPeriods[0],
+    gradingPeriod: assignment.gradingPeriod ?? currentGradingPeriod(),
     competency: assignment.competency ?? "",
     submissionType: assignment.submissionType ?? "text_file",
     allowLate: assignment.allowLate ?? true,

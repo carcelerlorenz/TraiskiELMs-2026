@@ -6,6 +6,7 @@ import {
   teacherRequests,
 } from "../utils/teacherApi";
 import useVisibleInterval from "./useVisibleInterval";
+import { loadGradingPeriods } from "../utils/gradingPeriods";
 
 function toProfile(row) {
   return {
@@ -38,7 +39,7 @@ export default function useTeacherStore(sessionKey) {
 
   useEffect(() => {
     if (!sessionKey) return;
-    Promise.all([teacherRequests.overview(), teacherRequests.profile()]).then(
+    Promise.all([teacherRequests.overview(), teacherRequests.profile(), loadGradingPeriods()]).then(
       ([overview, profile]) => setState({ key: sessionKey, overview, profile: toProfile(profile), error: "" }),
       (error) =>
         setState({ ...blank, key: sessionKey, error: apiErrorMessage(error, "Failed to load classes.") }),
@@ -59,7 +60,7 @@ export default function useTeacherStore(sessionKey) {
   );
 
   const retry = useCallback(() => {
-    Promise.all([teacherRequests.overview(), teacherRequests.profile()]).then(
+    Promise.all([teacherRequests.overview(), teacherRequests.profile(), loadGradingPeriods()]).then(
       ([overview, profile]) => setState({ key: sessionKey, overview, profile: toProfile(profile), error: "" }),
       (error) =>
         setState((previous) => ({ ...previous, error: apiErrorMessage(error, "Failed to load classes.") })),

@@ -3,7 +3,7 @@ import { AlertTriangle, Presentation } from "lucide-react";
 import { AdminEmptyState } from "../../components/admin/AdminUI";
 import { FeedbackBanner } from "../../components/UIFeedback";
 import { teachingActivityRequest } from "../../utils/adminApi";
-import { gradingPeriods } from "../../utils/teacherApi";
+import { gradingPeriods, loadGradingPeriods } from "../../utils/gradingPeriods";
 import { plural } from "../../utils/plural";
 
 // Clear problems only; everything else is shown as plain numbers.
@@ -24,7 +24,8 @@ export default function TeachingActivity() {
   const [attentionOnly, setAttentionOnly] = useState(false);
 
   useEffect(() => {
-    teachingActivityRequest().then(setRows, (loadError) => setError(loadError.message));
+    // The admin's grading periods first, so the module counts follow their order.
+    Promise.all([teachingActivityRequest(), loadGradingPeriods()]).then(([data]) => setRows(data), (loadError) => setError(loadError.message));
   }, []);
 
   const withReasons = useMemo(() => (rows ?? []).map((row) => ({ ...row, reasons: attentionReasons(row) })), [rows]);

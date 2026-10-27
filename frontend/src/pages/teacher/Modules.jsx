@@ -3,7 +3,7 @@ import { BookOpen, CheckCircle2, ChevronDown, ChevronRight, Eye, Search } from "
 import TeacherPageHeader from "../../components/TeacherPageHeader";
 import { EmptyState } from "../../components/UIFeedback";
 import { useTeacherData } from "../../contexts/teacherData";
-import { gradingPeriods } from "../../utils/teacherApi";
+import { currentGradingPeriod, gradingPeriods } from "../../utils/teacherApi";
 import useRememberedState from "../../hooks/useRememberedState";
 import { plural } from "../../utils/plural";
 import { savedUser } from "../../utils/savedUser";
@@ -27,7 +27,9 @@ function TeacherModules({ onOpenClass }) {
   const [query, setQuery] = useRememberedState("modules.query", "");
   const [savedSubject, setSubjectFilter] = useRememberedState("modules.subject", allValue);
   const [savedSection, setSectionFilter] = useRememberedState("modules.section", allValue);
-  const [periodFilter, setPeriodFilter] = useRememberedState("modules.period", allValue);
+  // Opens on today's quarter (the admin's dates); a period no longer in use falls back to it.
+  const [savedPeriod, setPeriodFilter] = useRememberedState("modules.period", currentGradingPeriod());
+  const periodFilter = savedPeriod === allValue || gradingPeriods.includes(savedPeriod) ? savedPeriod : currentGradingPeriod();
   const [statusFilter, setStatusFilter] = useRememberedState("modules.status", allValue);
   // A remembered subject or section the teacher no longer has shows everything.
   const subjectFilter = teacherSubjects.some((subject) => String(subject.id) === savedSubject) ? savedSubject : allValue;

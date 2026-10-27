@@ -4,7 +4,8 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { getClassStudentIds, notifyUsers } from "../utils/notify.js";
 import { taughtBy } from "../utils/classAccess.js";
-import { gradingPeriods, syncLessonRows } from "../utils/lessons.js";
+import { syncLessonRows } from "../utils/lessons.js";
+import { currentGradingPeriod, gradingPeriods } from "../utils/gradingPeriods.js";
 import { removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
 import { saveCoverImage } from "../utils/images.js";
 import { syncActivityPoints } from "../utils/rubric.js";
@@ -384,7 +385,7 @@ export async function createAssignment(req, res) {
                     give ? new Date(req.body.due_date) : null,
                     req.body.allow_late === false ? 0 : 1,
                     Number(req.body.max_points ?? 100),
-                    moduleRecord?.grading_period ?? (req.body.grading_period || gradingPeriods[0]),
+                    moduleRecord?.grading_period ?? (req.body.grading_period || currentGradingPeriod()),
                     competency,
                     req.body.submission_type || "text_file",
                     give ? new Date() : null
@@ -446,7 +447,7 @@ export async function updateAssignment(req, res) {
             return badRequest(res, `A student already has ${Number(highest.score)} points. Points cannot be lower than that.`);
         }
 
-        let gradingPeriod = req.body.grading_period || gradingPeriods[0];
+        let gradingPeriod = req.body.grading_period || currentGradingPeriod();
         if (assignment.module_id) {
             const [[module]] = await pool.query("SELECT grading_period FROM modules WHERE module_id = ?", [assignment.module_id]);
             if (module) gradingPeriod = module.grading_period;
@@ -733,7 +734,7 @@ export async function createModule(req, res) {
                     req.body.description || null,
                     JSON.stringify(lessons),
                     last.position + 1,
-                    req.body.grading_period || gradingPeriods[0],
+                    req.body.grading_period || currentGradingPeriod(),
                     req.body.published ? 1 : 0,
                     req.user.user_id
                 ]

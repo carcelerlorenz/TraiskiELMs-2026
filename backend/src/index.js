@@ -1,4 +1,5 @@
 import dotenv from "dotenv";
+import { refreshGradingPeriods } from "./utils/gradingPeriods.js";
 import app from "./app.js";
 import pool from "./config/database.js";
 import { smsDemoMode } from "./utils/sms.js";
@@ -47,6 +48,9 @@ async function startServer() {
         console.log("MySQL connected successfully!");
 
         connection.release();
+
+        // The admin's grading periods (utils/gradingPeriods.js).
+        await refreshGradingPeriods();
 
         const server = app.listen(PORT, () => {
             console.log(`TraiSki server running on port ${PORT}`);

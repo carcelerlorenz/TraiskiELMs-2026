@@ -7,7 +7,7 @@ export default {
         {
             title: "Communication Foundations",
             description: "Models, elements, and purposes of communication",
-            term: "Prelim",
+            term: "1st Quarter",
             assignment: "Communication Foundations Activity",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -86,7 +86,7 @@ export default {
         {
             title: "Communication Breakdown and Intercultural Communication",
             description: "Barriers to communication and communicating across cultures",
-            term: "Prelim",
+            term: "1st Quarter",
             assignment: "Communication Breakdown and Intercultural Communication Activity",
             handout: {
                 objectives: [
@@ -229,7 +229,7 @@ export default {
         {
             title: "Speech Context and Styles",
             description: "Applying appropriate language in different situations",
-            term: "Midterm",
+            term: "2nd Quarter",
             assignment: "Audience Analysis Worksheet",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -296,7 +296,7 @@ export default {
         {
             title: "Speech Acts",
             description: "Locutionary, illocutionary, and perlocutionary acts",
-            term: "Midterm",
+            term: "2nd Quarter",
             assignment: "Speech Acts Activity",
             handout: {
                 objectives: [
@@ -429,7 +429,7 @@ export default {
         {
             title: "Communicative Strategies",
             description: "Nomination, topic control, turn-taking, and repair",
-            term: "Pre-final",
+            term: "3rd Quarter",
             assignment: "Communicative Strategies Activity",
             handout: {
                 objectives: [
@@ -558,7 +558,7 @@ export default {
         {
             title: "Types of Speeches",
             description: "Informative, persuasive, and entertainment speeches",
-            term: "Pre-final",
+            term: "3rd Quarter",
             assignment: "Types of Speeches Activity",
             handout: {
                 objectives: [
@@ -692,7 +692,7 @@ export default {
         {
             title: "Principles of Speech Writing",
             description: "Audience analysis, outlining, and drafting a speech",
-            term: "Final",
+            term: "3rd Quarter",
             assignment: "Speech Outline",
             handout: {
                 objectives: [
@@ -811,7 +811,7 @@ export default {
         {
             title: "Effective Speech Delivery",
             description: "Organization, confidence, voice, and audience awareness",
-            term: "Final",
+            term: "3rd Quarter",
             assignment: "Prepared Speech Performance",
             // Handout: existing entry in ../handoutContent.js.
             activity: [

@@ -233,7 +233,7 @@ async function addSchoolExamples(db) {
                 const created = at(Math.min(dueDays, 0) - 7);
                 const assignmentId = await insert(
                     `INSERT INTO assignments (subject_id, class_id, created_by, title, description, due_date, max_points, grading_period, competency, status, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, 'Prelim', ?, 'visible', ?)`,
+                     VALUES (?, ?, ?, ?, ?, ?, ?, '1st Quarter', ?, 'visible', ?)`,
                     [subjectIds[record.code], record.classId, record.teacherId, title,
                         `Complete ${title.toLowerCase()} using the instructions discussed in class. Show your work clearly and submit it before the deadline.`,
                         due, points, competency, created]
@@ -271,7 +271,7 @@ async function addSchoolExamples(db) {
         for (const record of classRecords.filter((item) => item.status === "active" && moduleTopics[item.code])) {
             for (const [index, [title, description]] of moduleTopics[record.code].entries()) {
                 await db.query(
-                    "INSERT INTO modules (class_id, title, description, lessons, position, published, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO modules (class_id, title, description, lessons, position, grading_period, published, created_by) VALUES (?, ?, ?, ?, ?, '1st Quarter', ?, ?)",
                     [record.classId, title, description, JSON.stringify([`${index + 1}.1 Lesson Guide`, `${index + 1}.2 Learning Activity`, `${index + 1}.3 Knowledge Check`]),
                         index + 1, index < 2 ? 1 : 0, record.teacherId]
                 );

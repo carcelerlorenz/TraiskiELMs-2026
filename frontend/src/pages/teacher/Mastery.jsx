@@ -4,7 +4,7 @@ import { AlertTriangle, ChevronDown, ClipboardList, Info, Target } from "lucide-
 import TeacherPageHeader from "../../components/TeacherPageHeader";
 import { EmptyState } from "../../components/UIFeedback";
 import { AdminModal } from "../../components/admin/AdminUI";
-import { gradingPeriods } from "../../utils/teacherApi";
+import { currentGradingPeriod, gradingPeriods, knownGradingPeriod } from "../../utils/teacherApi";
 import { byWeakest, levelRanges, masteryLevels, masteryRuleText, masteryThresholds } from "../../utils/mastery";
 import { plural } from "../../utils/plural";
 import { useTeacherData } from "../../contexts/teacherData";
@@ -40,7 +40,8 @@ function MasteryReport({ onOpenClass }) {
   const subject =
     teacherSubjects.find((item) => item.id === subjectId) ?? teacherSubjects[0];
   const [sectionId, setSectionId] = useRememberedState("mastery.section", subject.sections[0].id);
-  const [period, setPeriod] = useRememberedState("mastery.period", gradingPeriods[0]);
+  const [savedPeriod, setPeriod] = useRememberedState("mastery.period", currentGradingPeriod());
+  const period = knownGradingPeriod(savedPeriod);
   const [view, setView] = useRememberedState("mastery.view", "competency");
   const [sortBy, setSortBy] = useRememberedState("mastery.sort", "weakest");
   const [expandedId, setExpandedId] = useState(null);

@@ -1,0 +1,32 @@
+import pool from "../config/database.js";
+
+// The grading periods (table grading_periods, set by an admin in Grading
+// Periods): SRTVHS uses 1st, 2nd and 3rd Quarter. `gradingPeriods` holds the
+// active names in order and is kept up to date (refreshGradingPeriods), so
+// checks like gradingPeriods.includes(name) stay simple. Modules, assignments
+// and hidden terms store the period's name.
+export const gradingPeriods = ["1st Quarter", "2nd Quarter", "3rd Quarter"];
+let periodRows = gradingPeriods.map((name, index) => ({ period_id: null, name, sort_order: index + 1, active: 1, starts_on: null, ends_on: null }));
+
+export async function refreshGradingPeriods() {
+    const [rows] = await pool.query(
+        `SELECT period_id, name, sort_order, active,
+                DATE_FORMAT(starts_on, '%Y-%m-%d') AS starts_on, DATE_FORMAT(ends_on, '%Y-%m-%d') AS ends_on
+         FROM grading_periods ORDER BY sort_order, period_id`
+    );
+    periodRows = rows;
+    const active = rows.filter((row) => row.active).map((row) => row.name);
+    if (active.length) gradingPeriods.splice(0, gradingPeriods.length, ...active);
+    return rows;
+}
+
+// Every period, inactive ones too (the admin's Grading Periods page).
+export const allGradingPeriods = () => periodRows;
+
+// Today's period from the admin's dates (school time); the first active
+// period when no dates cover today.
+export function currentGradingPeriod(today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" })) {
+    const active = periodRows.filter((row) => row.active);
+    const match = active.find((row) => row.starts_on && row.ends_on && row.starts_on <= today && today <= row.ends_on);
+    return match?.name ?? active[0]?.name ?? gradingPeriods[0];
+}

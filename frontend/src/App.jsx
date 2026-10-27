@@ -82,6 +82,7 @@ const rolePages = {
     "Dashboard",
     "User Management",
     "Classes & Subjects",
+    "Grading Periods",
     "Content Monitoring",
     "Announcements",
     "Dashboard Slides",

@@ -13,11 +13,13 @@ import ReportsLogs from "./ReportsLogs";
 import AuditLogs from "./AuditLogs";
 import ArchivedSubjects from "./ArchivedSubjects";
 import ArchivedAccounts from "./ArchivedAccounts";
+import GradingPeriods from "./GradingPeriods";
 import PeerModeration from "./PeerModeration";
 
 function AdminPage({ activePage, onNavigate, store }) {
   if (activePage === "User Management") return <UserManagement store={store} />;
   if (activePage === "Classes & Subjects") return <ClassesSubjects store={store} />;
+  if (activePage === "Grading Periods") return <GradingPeriods />;
   if (activePage === "Content Monitoring") return <ContentMonitoring store={store} />;
   if (activePage === "Announcements") return <Announcements store={store} />;
   if (activePage === "Dashboard Slides") return <DashboardSlidesAdmin />;

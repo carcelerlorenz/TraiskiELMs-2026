@@ -15,7 +15,7 @@ import {
   EmptyState,
   FeedbackBanner,
 } from "../../components/UIFeedback";
-import { getStudentAverage, gradingPeriods } from "../../utils/teacherApi";
+import { getStudentAverage, gradingPeriods, knownGradingPeriod } from "../../utils/teacherApi";
 import { gradingRuleText } from "../../utils/grading";
 import { useTeacherData } from "../../contexts/teacherData";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
@@ -55,7 +55,7 @@ function TeacherGradebook({ onOpenSubmission }) {
   const subject =
     teacherSubjects.find((item) => item.id === subjectId) ?? teacherSubjects[0];
   const [sectionId, setSectionId] = useState(saved.sectionId ?? subject.sections[0].id);
-  const [period, setPeriod] = useState(gradingPeriods.includes(saved.period) ? saved.period : gradingPeriods[0]);
+  const [period, setPeriod] = useState(knownGradingPeriod(saved.period));
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState("name");
   const [editingCell, setEditingCell] = useState(null);

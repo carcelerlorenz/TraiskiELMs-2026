@@ -5,17 +5,13 @@ import { apiErrorMessage } from "./adminApi";
 import { readFileAsDataUrl } from "./sharedApi";
 import { gradeTotals, workStatus } from "./grading";
 import { competencyKey, masteryLevel, masteryThresholds } from "./mastery";
+import { currentGradingPeriod, gradingPeriods } from "./gradingPeriods";
 
 // Teacher portal <-> backend. `buildTeacherData` turns the /teacher/overview
 // payload into the same shapes the teacher pages used to import from the
 // mock data files (teacherSubjects, getClassAssignments, ...).
 
-export const gradingPeriods = [
-  "Prelim",
-  "Midterm",
-  "Pre-final",
-  "Final",
-];
+export { currentGradingPeriod, gradingPeriods, knownGradingPeriod } from "./gradingPeriods";
 
 export { masteryThresholds } from "./mastery";
 
@@ -446,7 +442,7 @@ export function buildTeacherData(overview) {
   // A competency's class percent averages the students with counted work in
   // it; overall class mastery averages the competencies. Built from the
   // gradebook, so it changes as soon as a grade is saved.
-  const getMasteryData = (subject, section, period = gradingPeriods[0]) => {
+  const getMasteryData = (subject, section, period = currentGradingPeriod()) => {
     const { assessments, students } = getGradebookData(subject, section, period);
     const groups = new Map();
     const untagged = [];

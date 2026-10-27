@@ -7,7 +7,7 @@ export default {
         {
             title: "Course Foundations",
             description: "Introduction to analytic geometry",
-            term: "Prelim",
+            term: "1st Quarter",
             assignment: "Analytic Geometry Task",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -72,7 +72,7 @@ export default {
         {
             title: "Conic Sections",
             description: "Circles, parabolas, ellipses, and hyperbolas",
-            term: "Prelim",
+            term: "1st Quarter",
             assignment: "Conic Sections Worksheet",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -137,7 +137,7 @@ export default {
         {
             title: "Application and Review",
             description: "Performance tasks and assessment preparation",
-            term: "Midterm",
+            term: "2nd Quarter",
             assignment: "Parabola Problem Set",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -197,7 +197,7 @@ export default {
         {
             title: "Systems of Nonlinear Equations",
             description: "Solving systems involving conic sections",
-            term: "Midterm",
+            term: "2nd Quarter",
             assignment: "Systems of Nonlinear Equations Activity",
             handout: {
                 objectives: [
@@ -314,7 +314,7 @@ export default {
         {
             title: "Sequences and Series",
             description: "Arithmetic and geometric sequences and series",
-            term: "Pre-final",
+            term: "3rd Quarter",
             assignment: "Sequences and Series Activity",
             handout: {
                 objectives: [
@@ -435,7 +435,7 @@ export default {
         {
             title: "Mathematical Induction and the Binomial Theorem",
             description: "Proof by induction and binomial expansion",
-            term: "Pre-final",
+            term: "3rd Quarter",
             assignment: "Mathematical Induction and the Binomial Theorem Activity",
             handout: {
                 objectives: [
@@ -553,7 +553,7 @@ export default {
         {
             title: "Angles and the Unit Circle",
             description: "Degree and radian measure and circular functions",
-            term: "Final",
+            term: "3rd Quarter",
             assignment: "Angles and the Unit Circle Activity",
             handout: {
                 objectives: [
@@ -675,7 +675,7 @@ export default {
         {
             title: "Trigonometric Functions and Identities",
             description: "Graphs, identities, and solving trigonometric equations",
-            term: "Final",
+            term: "3rd Quarter",
             assignment: "Trigonometric Functions and Identities Activity",
             handout: {
                 objectives: [

@@ -326,6 +326,9 @@ export const adminRequests = {
   restoreAccount: (userId) => API.post(`/admin/archives/accounts/${userId}/restore`).then((response) => response.data),
   archivedSubjects: () => API.get("/admin/archives/subjects").then((response) => response.data.data),
   restoreSubject: (subjectId) => API.post(`/admin/archives/subjects/${subjectId}/restore`).then((response) => response.data),
+  // People and classes > Grading Periods.
+  gradingPeriods: () => API.get("/admin/grading-periods").then((response) => response.data.data),
+  saveGradingPeriods: (periods) => API.put("/admin/grading-periods", { periods }).then((response) => response.data),
   removeAuthenticator: (user) => API.post(`/users/${user.dbId}/authenticator/remove`),
   resetPassword: (user, password, forceChange) =>
     API.post(`/users/${user.dbId}/reset-password`, {

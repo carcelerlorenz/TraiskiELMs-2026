@@ -6,6 +6,7 @@ import {
   studentRequests,
 } from "../utils/studentApi";
 import useVisibleInterval from "./useVisibleInterval";
+import { loadGradingPeriods } from "../utils/gradingPeriods";
 
 // Errors thrown before a request is sent (e.g. a file that is too large)
 // already carry a message meant for the student.
@@ -22,10 +23,11 @@ export default function useStudentStore(sessionKey) {
   const current = state.key === sessionKey ? state : { ...blank, key: sessionKey };
   const loading = Boolean(sessionKey) && state.key !== sessionKey;
 
+  // The admin's grading periods arrive with the subjects (modules are grouped by them).
   const load = useCallback(
     () =>
-      studentRequests.overview().then(
-        (overview) => setState({ key: sessionKey, overview, error: "" }),
+      Promise.all([studentRequests.overview(), loadGradingPeriods()]).then(
+        ([overview]) => setState({ key: sessionKey, overview, error: "" }),
         (error) =>
           setState((previous) => ({
             ...(previous.key === sessionKey ? previous : blank),

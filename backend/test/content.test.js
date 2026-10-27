@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { buildMatcher, buildNearMisses, containsBlocked, maskWith } from "../src/utils/profanity.js";
 import { builtInBlockedWords } from "../src/utils/blockedWordList.js";
 import { rubricTotal, scaleRubric } from "../src/utils/rubric.js";
-import { gradingPeriods, lessonKind } from "../src/utils/lessons.js";
+import { lessonKind } from "../src/utils/lessons.js";
+import { currentGradingPeriod, gradingPeriods } from "../src/utils/gradingPeriods.js";
 
 const matcher = buildMatcher([{ word: "stupid", language: "English" }]);
 
@@ -110,6 +111,8 @@ test("lesson kind comes from the lesson title", () => {
     assert.equal(lessonKind("Introduction to Functions"), "reading");
 });
 
-test("grading periods are in school order", () => {
-    assert.deepEqual(gradingPeriods, ["Prelim", "Midterm", "Pre-final", "Final"]);
+test("grading periods are the three quarters, in order", () => {
+    assert.deepEqual(gradingPeriods, ["1st Quarter", "2nd Quarter", "3rd Quarter"]);
+    // No dates set: the 1st Quarter.
+    assert.equal(currentGradingPeriod("2026-10-27"), "1st Quarter");
 });
