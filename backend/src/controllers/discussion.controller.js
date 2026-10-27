@@ -119,11 +119,18 @@ export const getDiscussions = async (req, res) => {
     const userId = req.user.user_id;
     const isTeacher = req.user.role === 'teacher';
 
+    // Current subjects only: a student sees the subjects of their own active
+    // classes; a teacher, every subject that has an active class.
+    const isStudent = req.user.role === 'student';
     const [subjects] = await pool.query(
       `SELECT s.subject_id, s.subject_name, ${mySubject} AS mine
-       FROM subjects s WHERE s.status = 'active' ORDER BY s.subject_name`,
-      [userId, userId, userId]
+       FROM subjects s
+       WHERE s.status = 'active'
+         AND ${isStudent ? mySubject : "EXISTS (SELECT 1 FROM classes c WHERE c.subject_id = s.subject_id AND c.status = 'active')"}
+       ORDER BY s.subject_name`,
+      isStudent ? [userId, userId, userId, userId, userId, userId] : [userId, userId, userId]
     );
+    const allowedSubjects = subjects.map((subject) => subject.subject_id);
 
     const [discussions] = await pool.query(
       `SELECT d.discussion_id, d.subject_id, s.subject_name, d.created_by, d.title, d.content, d.type, d.tags, d.created_at,
@@ -136,10 +143,11 @@ export const getDiscussions = async (req, res) => {
        FROM discussions d
        JOIN subjects s ON s.subject_id = d.subject_id
        JOIN users u ON u.user_id = d.created_by
-       WHERE d.status = 'active' OR (d.created_by = ? AND d.status IN ('pending', 'rejected'))
+       WHERE (d.status = 'active' OR (d.created_by = ? AND d.status IN ('pending', 'rejected')))
+         AND d.subject_id IN (?)
        ORDER BY d.created_at DESC
        LIMIT 200`,
-      [userId, userId, userId]
+      [userId, userId, userId, allowedSubjects.length ? allowedSubjects : [0]]
     );
 
     const ids = discussions.map((item) => item.discussion_id);

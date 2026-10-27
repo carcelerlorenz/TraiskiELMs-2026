@@ -20,7 +20,7 @@ const formatDue = formatDate;
 
 const fullName = (first, last) => `${first ?? ""} ${last ?? ""}`.trim();
 
-// "STEM 11-A" -> "Grade 11"
+// "EDISON" -> "Grade 11" (older names like "STEM 11-A" still read as Grade 11)
 function gradeFromSection(section) {
   const known = sectionGrade(section);
   if (known) return known;

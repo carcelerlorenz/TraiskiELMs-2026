@@ -6,7 +6,7 @@ import UserAvatar from "../../components/UserAvatar";
 import { plural } from "../../utils/plural";
 
 
-// The admin's section view: everyone in a section (e.g. STEM 11-A) and adding
+// The admin's section view: everyone in a section (e.g. EDISON) and adding
 // or removing students in all of its classes at once, instead of ticking them
 // class by class.
 export default function SectionEnrollment({ store, section, onClose }) {

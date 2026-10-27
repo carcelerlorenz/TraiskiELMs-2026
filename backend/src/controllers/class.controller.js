@@ -264,7 +264,7 @@ export async function updateClass(req, res) {
 }
 
 
-// A section (e.g. STEM 11-A) is every active class with that name, one per
+// A section (e.g. EDISON) is every active class with that name, one per
 // subject. These add or remove students in all of them at once.
 // body: { section, student_ids }
 async function sectionRequest(req, res) {

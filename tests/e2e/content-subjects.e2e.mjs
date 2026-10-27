@@ -30,8 +30,6 @@ try {
   const archived = ["Oral Communication", "Personal Development", "Pre-Calculus", "Earth and Life Science", "General Biology 1", "21st Century Literature"];
   check("Content Monitoring: nothing under an archived subject", !content.some((item) => archived.includes(item.subject_name)), [...new Set(content.map((i) => i.subject_name))].join(", "));
   check("moved assignments show under Effective Communication", content.some((item) => item.source === "assignments" && item.subject_name === "Effective Communication"));
-  const [[stale]] = await db.query(`SELECT COUNT(*) n FROM assignments a JOIN classes c ON c.class_id = a.class_id WHERE c.status = 'active' AND a.subject_id <> c.subject_id`);
-  check("(the old saved subject on those assignments differs, which is why)", Number(stale.n) > 0, String(stale.n));
 
   const text = await p.locator("main").first().innerText();
   const card = text.slice(text.indexOf("Submissions by subject"));

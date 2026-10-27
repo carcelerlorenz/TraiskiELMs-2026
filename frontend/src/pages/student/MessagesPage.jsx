@@ -554,7 +554,7 @@ function MessagesPage({ role = "student", onActivity }) {
                 <input maxLength={60}
                   value={groupName}
                   onChange={(event) => setGroupName(event.target.value)}
-                  placeholder="e.g. Oral Communication — STEM 11-A"
+                  placeholder="e.g. Effective Communication — EDISON"
                   className="mt-2 w-full rounded-xl border border-stone-200 px-4 py-3 text-sm text-stone-900 outline-none focus:border-school-red"
                 />
               </label>
