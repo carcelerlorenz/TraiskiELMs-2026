@@ -18,6 +18,8 @@ const contentStatus = ["visible", "hidden", "archived"];
 
 // CONTENT MONITORING: every assignment and learning material, with its subject,
 // author, the sections taking that subject, and (for assignments) submission progress.
+// The subject is the class's CURRENT subject (content moved to another subject
+// shows under the new one); archived subjects and classes are left out.
 export async function getContent(req, res) {
     try {
         const owner = await isOwner(req.user.user_id);
@@ -42,9 +44,10 @@ export async function getContent(req, res) {
                               WHERE (a.class_id IS NOT NULL AND c.class_id = a.class_id)
                                  OR (a.class_id IS NULL AND c.subject_id = a.subject_id)), 0)) AS progress
              FROM assignments a
-             JOIN subjects s ON s.subject_id = a.subject_id
+             LEFT JOIN classes ac ON ac.class_id = a.class_id
+             JOIN subjects s ON s.subject_id = COALESCE(ac.subject_id, a.subject_id)
              LEFT JOIN users u ON u.user_id = a.created_by
-             WHERE a.assigned_at IS NOT NULL
+             WHERE a.assigned_at IS NOT NULL AND s.status = 'active' AND (ac.class_id IS NULL OR ac.status = 'active')
              UNION ALL
              SELECT
                 'modules',
@@ -60,6 +63,7 @@ export async function getContent(req, res) {
              JOIN classes c ON c.class_id = m.class_id
              JOIN subjects s ON s.subject_id = c.subject_id
              LEFT JOIN users u ON u.user_id = m.created_by
+             WHERE c.status = 'active' AND s.status = 'active'
              UNION ALL
              SELECT
                 'materials',
@@ -75,6 +79,7 @@ export async function getContent(req, res) {
              FROM materials m
              JOIN subjects s ON s.subject_id = m.subject_id
              LEFT JOIN users u ON u.user_id = m.uploaded_by
+             WHERE s.status = 'active'
              ORDER BY updated_at DESC`
         );
 

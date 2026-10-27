@@ -35,7 +35,7 @@ function ReportsLogs({ store }) {
           <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <AdminStatCard label="Total enrollment" value={students} icon={UsersRound} />
             <AdminStatCard label="Active users" value={activeUsers} icon={Activity} note={`${store.users.length - activeUsers} archived accounts`} />
-            <AdminStatCard label="Class count" value={store.classes.length} icon={School} />
+            <AdminStatCard label="Class count" value={store.classes.filter((item) => item.status === "Active").length} icon={School} />
             <AdminStatCard label="Submission rate" value={`${assignmentProgress}%`} icon={BarChart3} note="Students who turned in their assignments" />
           </section>
           <TeachingActivity />

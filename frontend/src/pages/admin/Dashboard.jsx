@@ -31,7 +31,7 @@ function AdminDashboard({ store, onNavigate }) {
   const stats = [
     ["Student accounts", students.length, UsersRound, "User Management"],
     ["Teacher accounts", teachers.length, GraduationCap, "User Management"],
-    ["Subjects / classes", `${store.subjects.length} / ${store.classes.length}`, School, "Classes & Subjects"],
+    ["Subjects / classes", `${store.subjects.filter((subject) => subject.status === "Active").length} / ${store.classes.filter((item) => item.status === "Active").length}`, School, "Classes & Subjects"],
     ["Active modules", activeModules, BookOpen, "Content Monitoring"],
     ["Open help requests", pendingConcerns, CircleHelp, "Help & Support"],
   ];
