@@ -41,9 +41,11 @@ hot days).
 - Content monitoring, Peer Learning moderation and a blocked-words list
 - Dashboard with Submissions by subject; Reports (enrollment, usage, Teaching
   activity); Help and support requests
-- Records: Audit Logs (without IP addresses or devices), Archived Subjects and
-  Archived Accounts. Nothing is deleted: deactivating archives an account or
-  subject, and Restore brings it back.
+- Records: Audit Logs (without IP addresses or devices), Archived Classes &
+  Subjects and Archived Accounts. Nothing is deleted: ⋮ → Archive in Classes &
+  Subjects archives a section, class or subject (hidden from teachers and
+  students, records kept), deactivating archives an account, and Restore
+  brings it back as it was.
 - An optional authenticator app for their own account (menu → Authenticator app)
 
 **Super Admin (System Owner)**

@@ -11,7 +11,7 @@ import { savedUserIsOwner } from "../../utils/savedUser";
 import AdminHelpSupport from "./HelpSupport";
 import ReportsLogs from "./ReportsLogs";
 import AuditLogs from "./AuditLogs";
-import ArchivedSubjects from "./ArchivedSubjects";
+import ArchivedClassesSubjects from "./ArchivedClassesSubjects";
 import ArchivedAccounts from "./ArchivedAccounts";
 import GradingPeriods from "./GradingPeriods";
 import PeerModeration from "./PeerModeration";
@@ -28,7 +28,7 @@ function AdminPage({ activePage, onNavigate, store }) {
   if (activePage === "Help & Support") return <AdminHelpSupport store={store} onNavigate={onNavigate} />;
   if (activePage === "Reports") return <ReportsLogs store={store} />;
   if (activePage === "Audit Logs") return <AuditLogs store={store} />;
-  if (activePage === "Archived Subjects") return <ArchivedSubjects store={store} />;
+  if (activePage === "Archived Classes & Subjects") return <ArchivedClassesSubjects store={store} />;
   if (activePage === "Archived Accounts") return <ArchivedAccounts store={store} />;
 
   return <AdminDashboard store={store} onNavigate={onNavigate} />;

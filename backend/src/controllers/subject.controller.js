@@ -2,6 +2,7 @@ import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { messages } from "../utils/messages.js";
+import { archiveSubject } from "../utils/archives.js";
 
 const allowedStatus = ["active", "inactive"];
 
@@ -90,7 +91,8 @@ export async function createSubject(req, res) {
             grade_level,
             description
         } = req.body;
-        const status = req.body.status || "active";
+        // New subjects start active; archiving is its own action.
+        const status = "active";
 
         const problem = validateSubject(req.body);
         if (problem) {
@@ -183,6 +185,10 @@ export async function updateSubject(req, res) {
                 message: "Subject not found."
             });
         }
+        // Archived subjects can't be edited until restored (Records > Archived Classes & Subjects).
+        if (existingSubject[0].status !== "active") {
+            return res.status(400).json({ success: false, message: "Subject is archived. Restore it first." });
+        }
 
         const [duplicateCode] = await pool.query(
             `SELECT subject_id
@@ -204,34 +210,20 @@ export async function updateSubject(req, res) {
              SET subject_code = ?,
                  subject_name = ?,
                  grade_level = ?,
-                 description = ?,
-                 status = ?
+                 description = ?
              WHERE subject_id = ?`,
             [
                 subject_code,
                 subject_name,
                 grade_level || null,
                 description || null,
-                status,
                 id
             ]
         );
 
-        // Making a subject inactive archives it (Records > Archived Subjects).
-        if (existingSubject[0].status !== status) {
-            await pool.query(
-                "UPDATE subjects SET archived_at = ?, archived_by = ? WHERE subject_id = ?",
-                status === "inactive" ? [new Date(), req.user.user_id, id] : [null, null, id]
-            );
-        }
-        await logActivity(
-            req,
-            existingSubject[0].status !== status
-                ? status === "inactive" ? "Subject archived" : "Subject restored"
-                : "Subject updated",
-            subject_name,
-            "Subject"
-        );
+        // Saving as inactive archives it with its classes, like the Archive action.
+        if (status === "inactive") await archiveSubject(pool, id, req.user.user_id);
+        await logActivity(req, status === "inactive" ? "Subject archived" : "Subject updated", subject_name, "Subject");
 
         const [subjects] = await pool.query(`${subjectSelect} WHERE subject_id = ?`, [id]);
 
@@ -259,10 +251,8 @@ export async function deleteSubject(req, res) {
     try {
         const [[subject]] = await pool.query("SELECT subject_id, subject_name FROM subjects WHERE subject_id = ?", [req.params.id]);
         if (!subject) return res.status(404).json({ success: false, message: "Subject not found." });
-        await pool.query(
-            "UPDATE subjects SET status = 'inactive', archived_at = COALESCE(archived_at, NOW()), archived_by = COALESCE(archived_by, ?) WHERE subject_id = ?",
-            [req.user.user_id, subject.subject_id]
-        );
+        // Archived with its classes, never deleted.
+        await archiveSubject(pool, subject.subject_id, req.user.user_id);
         await logActivity(req, "Subject archived", subject.subject_name, "Subject");
         res.status(200).json({ success: true, message: "Subject archived." });
     } catch (error) {

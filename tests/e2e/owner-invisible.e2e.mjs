@@ -72,7 +72,7 @@ try {
   await p.getByLabel(/Email or username/i).fill("zz.audit.ohadmin"); await p.locator("input[type=password]").fill(pw);
   await p.getByRole("button", { name: "Log in", exact: true }).click(); await p.waitForTimeout(3500);
   const seen = [];
-  for (const page of ["Dashboard", "User Management", "Announcements", "Reports", "Audit Logs", "Archived Accounts", "Archived Subjects", "Help & Support", "Peer Moderation", "Content Monitoring"]) {
+  for (const page of ["Dashboard", "User Management", "Announcements", "Reports", "Audit Logs", "Archived Accounts", "Archived Classes & Subjects", "Help & Support", "Peer Moderation", "Content Monitoring"]) {
     await p.locator("aside").getByRole("button", { name: page, exact: true }).click().catch(() => {}); await p.waitForTimeout(1500);
     const text = await p.locator("main").innerText();
     if (secret.test(text) || /System Owner|Super Admin/.test(text)) seen.push(page);

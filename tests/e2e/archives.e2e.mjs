@@ -68,7 +68,7 @@ try {
   await p.getByLabel(/Email or username/i).fill("zz.audit.archadmin"); await p.locator("input[type=password]").fill(pw);
   await p.getByRole("button", { name: "Log in", exact: true }).click(); await p.waitForTimeout(3500);
   const aside = await p.locator("aside").innerText();
-  check("sidebar: Records with Audit Logs, Archived Subjects, Archived Accounts", /Records/i.test(aside) && /Audit Logs/.test(aside) && /Archived Subjects/.test(aside) && /Archived Accounts/.test(aside) && !/Reports & Logs/.test(aside));
+  check("sidebar: Records with Audit Logs, Archived Classes & Subjects, Archived Accounts", /Records/i.test(aside) && /Audit Logs/.test(aside) && /Archived Classes & Subjects/.test(aside) && /Archived Accounts/.test(aside) && !/Reports & Logs/.test(aside));
   check("Dashboard: Submissions by subject", /Submissions by subject/.test(await p.locator("main").innerText()));
   await p.locator("aside").getByRole("button", { name: "Reports", exact: true }).click(); await p.waitForTimeout(1500);
   const reports = await p.locator("main").innerText();
@@ -87,10 +87,10 @@ try {
   await p.getByRole("alertdialog").getByRole("button", { name: "Restore account" }).click(); await p.waitForTimeout(1500);
   check("restored: 'Account restored.'", /Account restored\./.test(await p.locator("main").innerText()));
   await p.screenshot({ path: "archived-accounts.png" });
-  await p.locator("aside").getByRole("button", { name: "Archived Subjects", exact: true }).click(); await p.waitForTimeout(1500);
-  check("Archived Subjects: the subject with its date", /Audit Archive Subject/.test(await p.locator("main").innerText()));
+  await p.locator("aside").getByRole("button", { name: "Archived Classes & Subjects", exact: true }).click(); await p.waitForTimeout(1500);
+  check("Archived Classes & Subjects: the subject with its date", /Audit Archive Subject/.test(await p.locator("main").innerText()));
   await p.getByRole("button", { name: "Restore" }).first().click(); await p.waitForTimeout(300);
-  await p.getByRole("alertdialog").getByRole("button", { name: "Restore subject" }).click(); await p.waitForTimeout(1500);
+  await p.getByRole("alertdialog").getByRole("button", { name: "Restore", exact: true }).click(); await p.waitForTimeout(1500);
   check("subject restored", /Subject restored\./.test(await p.locator("main").innerText()));
   const [[back]] = await db.query("SELECT u.status, p.archived_at FROM users u JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ?", [student]);
   check("restored account: active, archive date cleared", back.status === "active" && back.archived_at === null);

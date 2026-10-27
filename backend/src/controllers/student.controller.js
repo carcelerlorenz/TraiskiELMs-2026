@@ -47,7 +47,7 @@ export async function getOverview(req, res) {
              JOIN subjects s ON s.subject_id = c.subject_id
              LEFT JOIN users t ON t.user_id = c.teacher_id
              LEFT JOIN user_profiles tp ON tp.user_id = t.user_id
-             WHERE e.student_id = ?
+             WHERE e.student_id = ? AND c.status = 'active'
              ORDER BY s.subject_name`,
             [studentId]
         );
@@ -404,12 +404,14 @@ export async function downloadSubmissionFile(req, res) {
         const attemptNo = req.params.attemptNo;
         const [[row]] = await pool.query(
             attemptNo
-                ? `SELECT sub.submission_id, sub.student_id, att.file_name, att.file_path, a.class_id
+                ? `SELECT sub.submission_id, sub.student_id, att.file_name, att.file_path, a.class_id,
+                          (SELECT c.status FROM classes c WHERE c.class_id = a.class_id) AS class_status
                    FROM submission_attempts att
                    JOIN submissions sub ON sub.submission_id = att.submission_id
                    JOIN assignments a ON a.assignment_id = sub.assignment_id
                    WHERE att.submission_id = ? AND att.attempt_no = ?`
-                : `SELECT sub.submission_id, sub.student_id, sub.file_name, sub.file_path, a.class_id
+                : `SELECT sub.submission_id, sub.student_id, sub.file_name, sub.file_path, a.class_id,
+                          (SELECT c.status FROM classes c WHERE c.class_id = a.class_id) AS class_status
                    FROM submissions sub
                    JOIN assignments a ON a.assignment_id = sub.assignment_id
                    WHERE sub.submission_id = ?`,
@@ -419,7 +421,8 @@ export async function downloadSubmissionFile(req, res) {
         const { role, user_id } = req.user;
         const classTeacher = Boolean(row) && role === "teacher" && Boolean(row.class_id)
             && (await getClassTeacherIds(row.class_id)).includes(user_id);
-        const allowed = row && (role === "admin" || row.student_id === user_id || classTeacher);
+        // Files of an archived class stay saved; only the admin opens them until it is restored.
+        const allowed = row && (role === "admin" || (row.class_status === "active" && (row.student_id === user_id || classTeacher)));
         const fullPath = allowed && row.file_path ? resolveUpload(row.file_path) : null;
 
         if (!fullPath) {
@@ -477,11 +480,14 @@ function missingFile(res, role) {
 // Handout/cover access: admins, the class's teachers, and enrolled students
 // while the module is published and its grading period is shown.
 const moduleAccessColumns = `m.class_id, m.published, m.status,
+    (SELECT c.status FROM classes c WHERE c.class_id = m.class_id) AS class_status,
     NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period) AS term_shown`;
 
 async function canOpenModule(row, { role, user_id }) {
     if (!row) return false;
     if (role === "admin") return true;
+    // An archived class can't be opened until the admin restores it.
+    if (row.class_status !== "active") return false;
     if (role === "teacher") return (await getClassTeacherIds(row.class_id)).includes(user_id);
     if (role !== "student" || !row.published || row.status !== "visible" || !row.term_shown) return false;
     const [[enrollment]] = await pool.query(
@@ -559,6 +565,7 @@ async function findStudentLesson(studentId, lessonId) {
                 p.completed_at, p.score, p.total, p.attempts, p.quiz_started_at, p.opened_at
          FROM module_lessons l
          JOIN modules m ON m.module_id = l.module_id
+         JOIN classes c ON c.class_id = m.class_id AND c.status = 'active'
          JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
          LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
          LEFT JOIN lesson_progress p ON p.lesson_id = l.lesson_id AND p.student_id = e.student_id
@@ -854,6 +861,7 @@ export async function finishModule(req, res) {
         const studentId = req.user.user_id;
         const [[module]] = await pool.query(
             `SELECT m.module_id, m.title FROM modules m
+             JOIN classes c ON c.class_id = m.class_id AND c.status = 'active'
              JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
              WHERE m.module_id = ? AND m.published = 1 AND m.status = 'visible' AND NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period)`,
             [studentId, req.params.id]
@@ -906,7 +914,8 @@ export async function finishModule(req, res) {
 export async function downloadModuleMaterial(req, res) {
     try {
         const [[row]] = await pool.query(
-            `SELECT mm.file_name, mm.file_path, m.class_id, m.published, m.status, NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period) AS term_shown
+            `SELECT mm.file_name, mm.file_path, m.class_id, m.published, m.status,
+                    (SELECT c.status FROM classes c WHERE c.class_id = m.class_id) AS class_status, NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period) AS term_shown
              FROM module_materials mm
              JOIN modules m ON m.module_id = mm.module_id
              WHERE mm.material_id = ?`,
@@ -914,7 +923,9 @@ export async function downloadModuleMaterial(req, res) {
         );
         const { role, user_id } = req.user;
         let allowed = Boolean(row) && role === "admin";
-        if (row && role === "teacher") {
+        if (row && role !== "admin" && row.class_status !== "active") {
+            allowed = false;
+        } else if (row && role === "teacher") {
             allowed = (await getClassTeacherIds(row.class_id)).includes(user_id);
         } else if (row && role === "student" && row.published && row.status === "visible" && row.term_shown) {
             const [[enrollment]] = await pool.query(

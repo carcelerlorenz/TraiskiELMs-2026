@@ -90,7 +90,7 @@ const rolePages = {
     "Help & Support",
     "Reports",
     "Audit Logs",
-    "Archived Subjects",
+    "Archived Classes & Subjects",
     "Archived Accounts",
     "System Settings",
     "Notifications",

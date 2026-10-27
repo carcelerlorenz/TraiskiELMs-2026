@@ -35,12 +35,12 @@ export const getAnnouncements = async (req, res) => {
       where = ` WHERE a.status = 'published'
         AND (a.audience IN ('All users', 'Teachers')
           OR a.created_by = ?
-          OR a.class_id IN ${classesTaughtBy})`;
+          OR a.class_id IN (SELECT class_id FROM classes WHERE status = 'active' AND class_id IN ${classesTaughtBy}))`;
       params = [user_id, user_id, user_id];
     } else if (role === 'student') {
       where = ` WHERE a.status = 'published'
         AND (a.audience IN ('All users', 'Students')
-          OR a.class_id IN (SELECT class_id FROM class_enrollments WHERE student_id = ?))`;
+          OR a.class_id IN (SELECT e.class_id FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id AND c.status = 'active' WHERE e.student_id = ?))`;
       params = [user_id];
     }
 
@@ -69,7 +69,7 @@ export const createAnnouncement = async (req, res) => {
 
   try {
     if (classId) {
-      const [classes] = await pool.query('SELECT class_id FROM classes WHERE class_id = ?', [classId]);
+      const [classes] = await pool.query("SELECT class_id FROM classes WHERE class_id = ? AND status = 'active'", [classId]);
       if (classes.length === 0) {
         return res.status(400).json({ success: false, message: 'Class not found.' });
       }

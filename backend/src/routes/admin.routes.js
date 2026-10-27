@@ -19,7 +19,7 @@ import { extendSettingsUnlock, getSystemSettings, lockSystemSettings, settingsLo
 import { requireSettingsUnlock } from "../utils/settingsLock.js";
 import { reviewDiscussion } from "../controllers/discussion.controller.js";
 import { endActiveSession, exportLoginActivity, getActiveSessions, getLoginActivity } from "../controllers/loginActivity.controller.js";
-import { getArchivedAccounts, getArchivedSubjects, restoreAccount, restoreSubject } from "../controllers/archive.controller.js";
+import { archiveItem, getArchivedAccounts, getArchivedItems, getArchivedSubjects, restoreAccount, restoreItem, restoreSubject } from "../controllers/archive.controller.js";
 import { getAllGradingPeriods, saveGradingPeriods } from "../controllers/gradingPeriod.controller.js";
 
 const router = express.Router();
@@ -57,6 +57,10 @@ router.get("/archives/accounts", getArchivedAccounts);
 router.post("/archives/accounts/:id/restore", restoreAccount);
 router.get("/archives/subjects", getArchivedSubjects);
 router.post("/archives/subjects/:id/restore", restoreSubject);
+// Classes & Subjects: archive a section, class or subject; restore it from Records.
+router.get("/archives/items", getArchivedItems);
+router.post("/archives/archive", archiveItem);
+router.post("/archives/restore", restoreItem);
 router.get("/teaching-activity", getTeachingActivity);
 router.get("/grading-periods", getAllGradingPeriods);
 router.put("/grading-periods", saveGradingPeriods);

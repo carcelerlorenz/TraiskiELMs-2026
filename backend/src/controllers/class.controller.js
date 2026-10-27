@@ -3,6 +3,7 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { taughtBy } from "../utils/classAccess.js";
 import { messages } from "../utils/messages.js";
+import { archiveClass } from "../utils/archives.js";
 
 // "1 student", "2 students".
 const count = (n, singular, pluralForm = `${singular}s`) => `${n} ${n === 1 ? singular : pluralForm}`;
@@ -56,10 +57,12 @@ async function validateClass(body, classId = null) {
     if (!name || !subject_id) return "Class name and subject are required.";
     if (!allowedStatus.includes(status)) return messages.invalidStatus;
 
-    const [subjects] = await pool.query("SELECT subject_id, subject_name FROM subjects WHERE subject_id = ?", [subject_id]);
+    const [subjects] = await pool.query("SELECT subject_id, subject_name, status FROM subjects WHERE subject_id = ?", [subject_id]);
     if (subjects.length === 0) return "Subject not found.";
+    if (subjects[0].status !== "active") return `${subjects[0].subject_name} is archived. Restore it first.`;
+    // Archived classes don't count: a section can get the subject again.
     const [[duplicate]] = await pool.query(
-        "SELECT class_id FROM classes WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND subject_id = ? AND class_id <> ?",
+        "SELECT class_id FROM classes WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND subject_id = ? AND class_id <> ? AND status = 'active'",
         [name, subject_id, classId ?? 0]
     );
     if (duplicate) return `${String(name).trim()} already has ${subjects[0].subject_name}. Open that class instead of adding another.`;
@@ -112,10 +115,11 @@ export async function getClasses(req, res) {
         let params = [];
 
         if (role === "teacher") {
-            where = ` WHERE ${taughtBy}`;
+            // Archived classes are for the admin only.
+            where = ` WHERE ${taughtBy} AND c.status = 'active'`;
             params = [user_id, user_id];
         } else if (role === "student") {
-            where = " WHERE c.class_id IN (SELECT class_id FROM class_enrollments WHERE student_id = ?)";
+            where = " WHERE c.status = 'active' AND c.class_id IN (SELECT class_id FROM class_enrollments WHERE student_id = ?)";
             params = [user_id];
         }
 
@@ -159,8 +163,8 @@ export async function createClass(req, res) {
 
         const [result] = await connection.query(
             `INSERT INTO classes (name, subject_id, teacher_id, schedule, status)
-             VALUES (?, ?, ?, ?, ?)`,
-            [name, subject_id, teacher_id || null, schedule || null, req.body.status || "active"]
+             VALUES (?, ?, ?, ?, 'active')`,
+            [name, subject_id, teacher_id || null, schedule || null]
         );
 
         await replaceEnrollment(connection, result.insertId, req.body.student_ids ?? []);
@@ -204,6 +208,10 @@ export async function updateClass(req, res) {
                 message: "Class not found."
             });
         }
+        // Archived classes can't be edited or enrolled in until restored.
+        if (existing.status !== "active") {
+            return res.status(400).json({ success: false, message: "Class is archived. Restore it first." });
+        }
 
         const problem = await validateClass(req.body, req.params.id);
         if (problem) {
@@ -219,10 +227,12 @@ export async function updateClass(req, res) {
 
         await connection.query(
             `UPDATE classes
-             SET name = ?, subject_id = ?, teacher_id = ?, schedule = ?, status = ?
+             SET name = ?, subject_id = ?, teacher_id = ?, schedule = ?
              WHERE class_id = ?`,
-            [name, subject_id, teacher_id || null, schedule || null, req.body.status || "active", id]
+            [name, subject_id, teacher_id || null, schedule || null, id]
         );
+        // Saving as inactive archives it, like the Archive action.
+        if (req.body.status === "inactive") await archiveClass(connection, id, req.user.user_id);
 
         if (Array.isArray(req.body.student_ids)) {
             await replaceEnrollment(connection, id, req.body.student_ids);
@@ -331,9 +341,13 @@ export async function createSection(req, res) {
         if (new Set(subjectIds).size !== subjectIds.length) {
             return res.status(400).json({ success: false, message: "Duplicate subject." });
         }
-        const [subjects] = await pool.query("SELECT subject_id, subject_name FROM subjects WHERE subject_id IN (?)", [subjectIds]);
+        const [subjects] = await pool.query("SELECT subject_id, subject_name, status FROM subjects WHERE subject_id IN (?)", [subjectIds]);
         if (subjects.length !== subjectIds.length) {
             return res.status(400).json({ success: false, message: "Subject not found." });
+        }
+        const archived = subjects.find((subject) => subject.status !== "active");
+        if (archived) {
+            return res.status(400).json({ success: false, message: `${archived.subject_name} is archived. Restore it first.` });
         }
         const teacherIds = [...new Set(rows.map((row) => Number(row.teacher_id)).filter(Boolean))];
         if (teacherIds.length) {

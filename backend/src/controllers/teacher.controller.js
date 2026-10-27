@@ -30,7 +30,7 @@ async function findOwnAssignment(teacherId, assignmentId) {
          FROM assignments a
          JOIN classes c ON c.class_id = a.class_id
          JOIN subjects s ON s.subject_id = c.subject_id
-         WHERE a.assignment_id = ? AND ${taughtBy} AND a.status <> 'archived'`,
+         WHERE a.assignment_id = ? AND ${taughtBy} AND a.status <> 'archived' AND c.status = 'active'`,
         [assignmentId, teacherId, teacherId]
     );
     return rows[0] ?? null;
@@ -41,7 +41,7 @@ async function findOwnModule(teacherId, moduleId) {
         `SELECT m.module_id, m.title, m.class_id, m.lessons, m.grading_period
          FROM modules m
          JOIN classes c ON c.class_id = m.class_id
-         WHERE m.module_id = ? AND ${taughtBy} AND m.status <> 'archived'`,
+         WHERE m.module_id = ? AND ${taughtBy} AND m.status <> 'archived' AND c.status = 'active'`,
         [moduleId, teacherId, teacherId]
     );
     return rows[0] ?? null;
@@ -884,7 +884,7 @@ export async function restoreModule(req, res) {
             `SELECT m.module_id, m.title
              FROM modules m
              JOIN classes c ON c.class_id = m.class_id
-             WHERE m.module_id = ? AND ${taughtBy} AND m.status = 'archived'`,
+             WHERE m.module_id = ? AND ${taughtBy} AND m.status = 'archived' AND c.status = 'active'`,
             [req.params.id, req.user.user_id, req.user.user_id]
         );
         if (!moduleRecord) return notFound(res, "Archived module not found.");
@@ -913,7 +913,7 @@ export async function getLesson(req, res) {
              JOIN modules m ON m.module_id = l.module_id
              JOIN classes c ON c.class_id = m.class_id
              LEFT JOIN assignments a ON a.assignment_id = l.assignment_id AND a.status <> 'archived'
-             WHERE l.lesson_id = ? AND ${taughtBy} AND m.status <> 'archived'`,
+             WHERE l.lesson_id = ? AND ${taughtBy} AND m.status <> 'archived' AND c.status = 'active'`,
             [req.params.id, req.user.user_id, req.user.user_id]
         );
         if (!lesson) return notFound(res, "Lesson not found.");
@@ -1066,7 +1066,7 @@ export async function saveQuizSettings(req, res) {
              FROM module_lessons l
              JOIN modules m ON m.module_id = l.module_id
              JOIN classes c ON c.class_id = m.class_id
-             WHERE l.lesson_id = ? AND ${taughtBy} AND m.status <> 'archived'`,
+             WHERE l.lesson_id = ? AND ${taughtBy} AND m.status <> 'archived' AND c.status = 'active'`,
             [req.params.id, req.user.user_id, req.user.user_id]
         );
         if (!lesson) return notFound(res, "Lesson not found.");

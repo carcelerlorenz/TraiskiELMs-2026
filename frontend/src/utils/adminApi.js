@@ -326,6 +326,11 @@ export const adminRequests = {
   restoreAccount: (userId) => API.post(`/admin/archives/accounts/${userId}/restore`).then((response) => response.data),
   archivedSubjects: () => API.get("/admin/archives/subjects").then((response) => response.data.data),
   restoreSubject: (subjectId) => API.post(`/admin/archives/subjects/${subjectId}/restore`).then((response) => response.data),
+  // Classes & Subjects ⋮ → Archive, and Records > Archived Classes & Subjects.
+  // type: "Section" (id = its name), "Class" or "Subject".
+  archivedItems: () => API.get("/admin/archives/items").then((response) => response.data.data),
+  archiveItem: (type, id) => API.post("/admin/archives/archive", { type, id }).then((response) => response.data),
+  restoreItem: (type, id) => API.post("/admin/archives/restore", { type, id }).then((response) => response.data),
   // People and classes > Grading Periods.
   gradingPeriods: () => API.get("/admin/grading-periods").then((response) => response.data.data),
   saveGradingPeriods: (periods) => API.put("/admin/grading-periods", { periods }).then((response) => response.data),
