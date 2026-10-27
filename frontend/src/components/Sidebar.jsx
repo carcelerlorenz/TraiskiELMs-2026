@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   LayoutDashboard,
   BookOpen,
@@ -29,6 +29,7 @@ import {
 import schoollogo from "../../PHOTO/optimized/logo.webp";
 import { useOptionalStudentData } from "../contexts/studentData";
 import { savedUserIsOwner } from "../utils/savedUser";
+import SubjectsFlyout from "./SubjectsFlyout";
 
 const navigation = [
   ["Dashboard", LayoutDashboard],
@@ -91,7 +92,51 @@ function Sidebar({
       : role === "teacher"
         ? teacherNavigation
         : navigation;
-  const [subjectsOpen, setSubjectsOpen] = useState(false);
+  // The Subjects pop-out (students): opens while the pointer is on the item or
+  // the pop-out and closes 200 ms after it leaves; opens on keyboard focus,
+  // Enter, Space or Down (which also moves into the list). A click or tap on
+  // Subjects opens the Subjects page instead.
+  const subjectsRef = useRef(null);
+  const closeTimer = useRef(null);
+  const skipFocusOpen = useRef(false);
+  const [flyout, setFlyout] = useState(null);
+  const cancelClose = () => clearTimeout(closeTimer.current);
+  const openSubjects = (focusFirst = false) => {
+    cancelClose();
+    setFlyout((current) => (current && !focusFirst ? current : { focusRequest: (current?.focusRequest ?? 0) + (focusFirst ? 1 : 0) }));
+  };
+  const closeSubjectsSoon = () => {
+    cancelClose();
+    closeTimer.current = setTimeout(() => setFlyout(null), 200);
+  };
+  const closeSubjects = (refocus = false) => {
+    cancelClose();
+    setFlyout(null);
+    if (!refocus) return;
+    skipFocusOpen.current = true;
+    subjectsRef.current?.focus();
+    skipFocusOpen.current = false;
+  };
+  const canHover = () => window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const subjectsHandlers = {
+    ref: subjectsRef,
+    onMouseEnter: () => canHover() && openSubjects(),
+    onMouseLeave: closeSubjectsSoon,
+    onFocus: (event) => {
+      if (!skipFocusOpen.current && event.currentTarget.matches(":focus-visible")) openSubjects();
+    },
+    onBlur: (event) => {
+      if (event.relatedTarget && !document.getElementById("subjects-flyout")?.contains(event.relatedTarget)) closeSubjects();
+    },
+    onKeyDown: (event) => {
+      if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown") {
+        event.preventDefault();
+        openSubjects(true);
+      } else if (event.key === "Escape" || event.key === "Tab") {
+        closeSubjects();
+      }
+    },
+  };
 
   return (
     <>
@@ -134,11 +179,7 @@ function Sidebar({
 
         {/* Navigation */}
         <nav
-          className={`portal-sidebar-nav min-h-0 flex-1 space-y-1.5 px-3 pb-4 pt-2 ${
-            role !== "student"
-              ? "portal-sidebar-scroll overflow-x-hidden overflow-y-auto"
-              : "overflow-visible"
-          }`}
+          className="portal-sidebar-nav portal-sidebar-scroll min-h-0 flex-1 space-y-1.5 overflow-x-hidden overflow-y-auto px-3 pb-4 pt-2"
         >
           {menuItems.map(([label, Icon, group], index) => {
             const hasCourseFlyout = label === "Subjects";
@@ -150,13 +191,11 @@ function Sidebar({
               : badge === true
                 ? "new activity"
                 : "";
-            const active = activePage === label;
+            // Subjects is the student's subject pages (Modules), nothing else.
+            const active = activePage === label || (hasCourseFlyout && activePage === "Modules");
 
             return (
-              <div
-                key={label}
-                className={hasCourseFlyout ? "group/subjects relative" : ""}
-              >
+              <div key={label}>
                 {startsGroup && (
                   <p className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wider text-stone-400">
                     {group}
@@ -164,23 +203,30 @@ function Sidebar({
                 )}
                 <button
                   type="button"
-                  onClick={
-                    hasCourseFlyout
-                      ? () => setSubjectsOpen((current) => !current)
-                      : () => onNavigate(label)
-                  }
+                  {...(hasCourseFlyout ? subjectsHandlers : {})}
+                  onClick={() => {
+                    if (hasCourseFlyout) {
+                      closeSubjects();
+                      onNavigate("Modules");
+                      onClose();
+                    } else {
+                      onNavigate(label);
+                    }
+                  }}
                   aria-label={badgeLabel ? `${label}, ${badgeLabel}` : undefined}
                   aria-haspopup={hasCourseFlyout ? "menu" : undefined}
-                  aria-expanded={hasCourseFlyout ? subjectsOpen : undefined}
+                  aria-expanded={hasCourseFlyout ? Boolean(flyout) : undefined}
+                  aria-controls={hasCourseFlyout && flyout ? "subjects-flyout" : undefined}
+                  aria-current={active ? "page" : undefined}
                   className={`group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium transition-all duration-200 ${
-                    activePage === label
+                    active
                       ? "bg-school-red text-white shadow-sm"
                       : "text-stone-600 hover:bg-school-gold/10 hover:text-school-red"
                   }`}
                 >
                   <span
                     className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-base transition ${
-                      activePage === label
+                      active
                         ? "bg-white/15 text-white"
                         : "bg-amber-50 text-school-red group-hover:bg-school-gold/20"
                     }`}
@@ -206,81 +252,20 @@ function Sidebar({
                   )}
                 </button>
 
-                {hasCourseFlyout && (
-                  <div className="pointer-events-none invisible absolute left-full top-0 z-50 hidden w-96 translate-x-2 rounded-2xl border border-stone-200 bg-white p-3 opacity-0 shadow-2xl transition duration-200 group-hover/subjects:pointer-events-auto group-hover/subjects:visible group-hover/subjects:translate-x-0 group-hover/subjects:opacity-100 group-focus-within/subjects:pointer-events-auto group-focus-within/subjects:visible group-focus-within/subjects:translate-x-0 group-focus-within/subjects:opacity-100 lg:block">
-                    <div className="border-b border-stone-100 px-2 pb-3 pt-1">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-                        Enrolled
-                      </p>
-                      <p className="mt-1 text-sm font-normal text-stone-500">
-                        {enrolledSubjects.length} {enrolledSubjects.length === 1 ? "subject" : "subjects"}
-                      </p>
-                    </div>
-
-                    <div className="mt-2 max-h-[430px] space-y-1 overflow-y-auto">
-                      {enrolledSubjects.map((subject) => (
-                        <button
-                          key={subject.name}
-                          type="button"
-                          onClick={() => onNavigate("Modules", subject)}
-                          className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition hover:bg-amber-50 focus:bg-amber-50 focus:outline-none"
-                        >
-                          <img
-                            src={subject.image}
-                            alt=""
-                            className="h-12 w-16 shrink-0 rounded-lg object-cover"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold text-stone-800">
-                              {subject.name}
-                            </p>
-                            <div className="mt-1.5 flex items-center gap-2">
-                              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-200">
-                                <div
-                                  className="h-full rounded-full bg-school-gold"
-                                  style={{ width: `${subject.progress}%` }}
-                                />
-                              </div>
-                              <span className="text-xs font-semibold text-school-red">
-                                {subject.progress}%
-                              </span>
-                            </div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {hasCourseFlyout && subjectsOpen && (
-                  <div className="mt-1 space-y-1 rounded-xl border border-stone-200 bg-[#fffaf2] p-2 shadow-sm lg:hidden">
-                    <div className="px-2 pb-1 pt-0.5">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-                        Enrolled subjects
-                      </p>
-                    </div>
-                    {enrolledSubjects.map((subject) => (
-                      <button
-                        key={subject.name}
-                        type="button"
-                        onClick={() => {
-                          setSubjectsOpen(false);
-                          onNavigate("Modules", subject);
-                          onClose();
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg p-2 text-left transition hover:bg-amber-50 focus:bg-amber-50 focus:outline-none"
-                      >
-                        <img
-                          src={subject.image}
-                          alt=""
-                          className="h-9 w-12 shrink-0 rounded-md object-cover"
-                        />
-                        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-stone-800">
-                          {subject.name}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                {hasCourseFlyout && flyout && (
+                  <SubjectsFlyout
+                    anchorRef={subjectsRef}
+                    subjects={enrolledSubjects}
+                    focusRequest={flyout.focusRequest}
+                    onPointerEnter={cancelClose}
+                    onPointerLeave={closeSubjectsSoon}
+                    onClose={closeSubjects}
+                    onChoose={(subject) => {
+                      closeSubjects();
+                      onNavigate("Modules", subject);
+                      onClose();
+                    }}
+                  />
                 )}
               </div>
             );
