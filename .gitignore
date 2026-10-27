@@ -4,3 +4,6 @@ node_modules/
 .DS_Store
 *.sql
 !backend/migrations/*.sql
+
+# Local notes with real demo passwords (never commit)
+*.local.md
