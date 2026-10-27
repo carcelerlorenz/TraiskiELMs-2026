@@ -32,17 +32,26 @@ hot days).
 
 **Admin portal**
 - Accounts: create (one by one or from Excel), edit, deactivate, reset passwords,
-  unlock, reset a student's or teacher's authenticator app
+  unlock, reset a student's or teacher's authenticator app. Names take letters
+  only; the role is confirmed when the account is created and can't be changed.
+  Students need an LRN and teachers an Employee ID: their first temporary
+  password is the last name + LRN / Employee ID ("Delacruz136512090001"),
+  changed at first login and expiring after 7 days unused.
 - Subjects, classes and enrollment; school-wide announcements; dashboard slides
 - Content monitoring, Peer Learning moderation and a blocked-words list
-- Help and support requests; reports and the activity (audit) log, without IP
-  addresses or devices
+- Dashboard with Submissions by subject; Reports (enrollment, usage, Teaching
+  activity); Help and support requests
+- Records: Audit Logs (without IP addresses or devices), Archived Subjects and
+  Archived Accounts. Nothing is deleted: deactivating archives an account or
+  subject, and Restore brings it back.
 - An optional authenticator app for their own account (menu → Authenticator app)
 
 **Super Admin (System Owner)**
 - Everything an admin can do, plus administrator accounts and System Settings
-  (the login code setting)
-- Login Activity (Reports & Logs): every login try for every account (success or
+  (the login code setting). System Settings is locked: it opens with the
+  password and an authenticator code, stays open 5 minutes while in use, and
+  locks again on leaving the page or logging out.
+- Login Activity (Reports): every login try for every account (success or
   failure and why, method, device, IP address), repeated failures highlighted,
   filters, CSV export, and Active sessions with a Log out button per session
 - Invisible to everyone else: never listed, and shown as "System" where its
@@ -102,8 +111,8 @@ go out as real email.
 ## Super Admin (System Owner)
 
 - The Super Admin logs in only through the hidden "System owner login" pop-up
-  on the login page; the normal form answers "Incorrect username or password."
-  for that account. On a computer: click the 3 wall lights in the photo in order
+  on the login page. On the normal form, that account's right password gets no
+  message (the password is just cleared) and still counts toward the lock. On a computer: click the 3 wall lights in the photo in order
   (left pillar, upper right, lower right), twice, within 6 seconds. On a phone or
   small window: click the flame in the logo 5 times within 3 seconds.
 - "Can't access your account?" never works for the Super Admin. A lost password
