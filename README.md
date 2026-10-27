@@ -46,6 +46,9 @@ hot days).
   Subjects archives a section, class or subject (hidden from teachers and
   students, records kept), Archive in User Management archives an account, and Restore
   brings it back as it was.
+  Only the Super Admin can delete an archived account permanently (typing its
+  username to confirm); an account with grades, submissions, posts or messages
+  is anonymized as "Deleted user" so class records stay correct.
 - An optional authenticator app for their own account (menu → Authenticator app)
 
 **Super Admin (System Owner)**

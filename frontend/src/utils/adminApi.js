@@ -325,6 +325,9 @@ export const adminRequests = {
   // Records: archived (never deleted) accounts and subjects.
   archivedAccounts: () => API.get("/admin/archives/accounts").then((response) => response.data.data),
   restoreAccount: (userId) => API.post(`/admin/archives/accounts/${userId}/restore`).then((response) => response.data),
+  // Super Admin only: what a permanent delete will do ("delete" or "anonymize"), then the delete itself.
+  accountDeletionCheck: (userId) => API.get(`/admin/archives/accounts/${userId}/delete`).then((response) => response.data.data),
+  deleteAccount: (userId, username) => API.delete(`/admin/archives/accounts/${userId}`, { data: { username } }).then((response) => response.data),
   archivedSubjects: () => API.get("/admin/archives/subjects").then((response) => response.data.data),
   restoreSubject: (subjectId) => API.post(`/admin/archives/subjects/${subjectId}/restore`).then((response) => response.data),
   // Classes & Subjects ⋮ → Archive, and Records > Archived Classes & Subjects.

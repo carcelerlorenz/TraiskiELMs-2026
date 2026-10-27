@@ -282,7 +282,8 @@ export async function getUsers(req, res) {
     try {
         // Only the System Owner sees the owner account.
         const owner = await isOwner(req.user.user_id);
-        const [users] = await pool.query(`${userSelect} ${owner ? "" : "WHERE COALESCE(p.is_owner, 0) = 0"} ORDER BY u.user_id DESC`);
+        // Permanently deleted (anonymized) accounts are not listed anywhere.
+        const [users] = await pool.query(`${userSelect} WHERE p.deleted_at IS NULL ${owner ? "" : "AND COALESCE(p.is_owner, 0) = 0"} ORDER BY u.user_id DESC`);
 
         res.status(200).json({
             success: true,
@@ -890,8 +891,9 @@ export async function updateUser(req, res) {
             });
         }
 
+        // A permanently deleted (anonymized) account can't be edited.
         const [existingUser] = await pool.query(
-            "SELECT user_id, status, role FROM users WHERE user_id = ?",
+            "SELECT u.user_id, u.status, u.role FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ? AND p.deleted_at IS NULL",
             [id]
         );
 
