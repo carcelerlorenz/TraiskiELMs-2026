@@ -1,8 +1,9 @@
 import pool from "../config/database.js";
 
-// The grading periods (table grading_periods, set by an admin in Grading
-// Periods): SRTVHS uses 1st, 2nd and 3rd Quarter. `gradingPeriods` holds the
-// active names in order and is kept up to date (refreshGradingPeriods), so
+// The grading periods (table grading_periods): SRTVHS's 1st, 2nd and 3rd
+// Quarter, always the same three; an admin sets only their dates (Grading
+// Periods page). `gradingPeriods` holds the names in order and is kept up to
+// date (refreshGradingPeriods), so
 // checks like gradingPeriods.includes(name) stay simple. Modules, assignments
 // and hidden terms store the period's name.
 export const gradingPeriods = ["1st Quarter", "2nd Quarter", "3rd Quarter"];
