@@ -283,9 +283,10 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
           {header("Choose a new password", "Choose one that only you know. Other devices logged in to your account will be logged out.")}
           <label htmlFor="recover-password" className="block text-sm font-black text-[#292524]">
             New password
-            <span className="relative block">
-              <input maxLength={128} id="recover-password" type={showPassword ? "text" : "password"} value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} autoComplete="new-password" className={`${fieldClass} pr-12`} />
-              <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute right-3 top-1/2 mt-1 -translate-y-1/2 text-school-red">
+            {/* The margin is on the wrapper, so the eye centers on the input itself. */}
+            <span className="relative mt-2 block">
+              <input maxLength={128} id="recover-password" type={showPassword ? "text" : "password"} value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} autoComplete="new-password" className={`${fieldClass.replace("mt-2 ", "")} pr-12`} />
+              <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"} className="absolute right-3 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-lg text-school-red hover:bg-red-50">
                 {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>
             </span>

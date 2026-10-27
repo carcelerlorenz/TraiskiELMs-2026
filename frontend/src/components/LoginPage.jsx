@@ -107,6 +107,12 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
 
       if (!isSuccess) {
         // The typed email/username stays; only the password is cleared.
+        if (result?.silent) {
+          setError("");
+          setErrorField("");
+          setForm((current) => ({ ...current, password: "" }));
+          return;
+        }
         setError(result?.message || "Incorrect username or password.");
         setErrorField(result?.field || "both");
         setForm((current) => ({ ...current, password: "" }));

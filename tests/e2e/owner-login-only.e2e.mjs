@@ -27,9 +27,9 @@ const b = await chromium.launch(); const errors = [];
 await agreeToPrivacy(db);
 try {
   let x = await post("/auth/login", { username: "zz.audit.owner", password: pw });
-  check("Super Admin on the normal login, right password: generic answer", x.status === 401 && x.json.message === generic, JSON.stringify(x.json));
+  check("Super Admin on the normal login, right password: refused, no message (adviser's choice)", x.status === 401 && x.json.code === "NO_MESSAGE" && !x.json.data, JSON.stringify(x.json));
   x = await post("/auth/login", { username: "zz.audit.owner", password: pw, owner_only: true });
-  check("old owner_only flag on the normal route does nothing", x.status === 401 && x.json.message === generic);
+  check("old owner_only flag on the normal route does nothing (same answer as without it)", x.status === 401 && x.json.code === "NO_MESSAGE");
   const unknown = await post("/auth/login", { username: "zz.audit.nobody", password: pw });
   check("same status and text as an unknown account", unknown.status === 401 && unknown.json.message === generic);
   await db.query("DELETE FROM login_failures WHERE bucket LIKE '%zz.audit.own%' OR bucket = ?", [`login-user:${owner}`]);
@@ -67,7 +67,7 @@ try {
   await p.goto("http://localhost:5173/"); await p.waitForTimeout(1200);
   await p.getByLabel(/Email or username/i).fill("zz.audit.owner"); await p.locator("input[type=password]").fill(pw);
   await p.getByRole("button", { name: "Log in", exact: true }).click(); await p.waitForTimeout(2000);
-  check("page: normal form shows 'Incorrect username or password.'", (await p.locator("body").innerText()).includes(generic));
+  check("page: normal form shows no message and stays on the login page", !(await p.locator("body").innerText()).includes(generic) && await p.getByRole("button", { name: "Log in", exact: true }).isVisible());
   const spots = p.locator("section span[aria-hidden=true].z-10");
   for (const i of [0, 1, 2, 0, 1, 2]) { await spots.nth(i).click(); await p.waitForTimeout(150); }
   await p.waitForTimeout(400);

@@ -142,7 +142,8 @@ export default function OwnerLoginModal({ onClose, onAuthenticate, onCodeVerifie
             </label>
             <label htmlFor="owner-password" className="block text-sm font-bold text-white/90">
               Password
-              <span className="relative block">
+              {/* The margin is on the wrapper, so the eye centers on the input itself. */}
+              <span className="relative mt-2 block">
                 <input
                   id="owner-password"
                   maxLength={128}
@@ -150,13 +151,13 @@ export default function OwnerLoginModal({ onClose, onAuthenticate, onCodeVerifie
                   value={password}
                   onChange={(event) => { setPassword(event.target.value); setError(""); }}
                   autoComplete="current-password"
-                  className={`${fieldClass} pr-12`}
+                  className={`${fieldClass.replace("mt-2 ", "")} pr-12`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((current) => !current)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2 top-1/2 mt-1 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-lg text-school-gold hover:bg-white/10"
+                  className="absolute right-2 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-lg text-school-gold hover:bg-white/10"
                 >
                   {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>

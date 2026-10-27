@@ -1126,3 +1126,14 @@
   outline: 2px solid #861f2d;
   outline-offset: 2px;
 }
+
+/* Password fields: only TraiSki's own show/hide button. Edge (and other
+   browsers that add one) would otherwise show a second eye icon. */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear,
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+  width: 0;
+  height: 0;
+}

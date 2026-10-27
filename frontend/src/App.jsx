@@ -578,6 +578,8 @@ function App() {
       // A wrong login marks both fields: it never says which one was wrong.
       if (error.response) {
         const status = error.response.status;
+        // No message to show (the page only clears the password).
+        if (error.response.data?.code === "NO_MESSAGE") return { ok: false, silent: true };
         return {
           ok: false,
           field: status === 401 || status === 429 ? "both" : "none",

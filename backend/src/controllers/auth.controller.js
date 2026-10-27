@@ -653,6 +653,13 @@ async function loginWith(req, res, { ownerForm }) {
                 await logActivity(req, "Account locked after 5 wrong passwords", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
                 await notifyBySchoolMail(user.user_id, schoolMailNotices.accountLocked(lockMinutes));
             }
+            // The Super Admin's right password on the normal form (adviser's
+            // choice): no message at all; the page only clears the password.
+            // It still counts toward the lock and is in Login Activity, and
+            // once locked the lock message shows like for anyone.
+            if (passwordMatch && superAdmin && !ownerForm && triesLeft !== 0) {
+                return res.status(401).json({ success: false, code: "NO_MESSAGE" });
+            }
             return res.status(401).json({
                 success: false,
                 message: wrongPasswordMessage(triesLeft, lockMinutes)
