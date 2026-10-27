@@ -335,6 +335,10 @@ export const adminRequests = {
   archivedItems: () => API.get("/admin/archives/items").then((response) => response.data.data),
   archiveItem: (type, id) => API.post("/admin/archives/archive", { type, id }).then((response) => response.data),
   restoreItem: (type, id) => API.post("/admin/archives/restore", { type, id }).then((response) => response.data),
+  // Classes & Subjects > Schedule (id: an existing slot, or empty for a new one).
+  schedule: (section) => API.get("/admin/schedule", { params: { section } }).then((response) => response.data.data),
+  saveSlot: (id, slot) => (id ? API.put(`/admin/schedule/${id}`, slot) : API.post("/admin/schedule", slot)).then((response) => response.data),
+  deleteSlot: (id) => API.delete(`/admin/schedule/${id}`).then((response) => response.data),
   // People and classes > Grading Periods.
   gradingPeriods: () => API.get("/admin/grading-periods").then((response) => response.data.data),
   saveGradingPeriods: (periods) => API.put("/admin/grading-periods", { periods }).then((response) => response.data),

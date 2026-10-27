@@ -21,6 +21,7 @@ import { reviewDiscussion } from "../controllers/discussion.controller.js";
 import { endActiveSession, exportLoginActivity, getActiveSessions, getLoginActivity } from "../controllers/loginActivity.controller.js";
 import { accountDeletionCheck, archiveItem, deleteAccountPermanently, getArchivedAccounts, getArchivedItems, getArchivedSubjects, restoreAccount, restoreItem, restoreSubject } from "../controllers/archive.controller.js";
 import { getAllGradingPeriods, saveGradingPeriods } from "../controllers/gradingPeriod.controller.js";
+import { addSlot, deleteSlot, getSectionSchedule, updateSlot } from "../controllers/schedule.controller.js";
 
 const router = express.Router();
 
@@ -65,6 +66,11 @@ router.get("/archives/items", getArchivedItems);
 router.post("/archives/archive", archiveItem);
 router.post("/archives/restore", restoreItem);
 router.get("/teaching-activity", getTeachingActivity);
+// The class schedule (Admin and Super Admin; the router already requires an admin).
+router.get("/schedule", getSectionSchedule);
+router.post("/schedule", addSlot);
+router.put("/schedule/:id", updateSlot);
+router.delete("/schedule/:id", deleteSlot);
 router.get("/grading-periods", getAllGradingPeriods);
 router.put("/grading-periods", saveGradingPeriods);
 

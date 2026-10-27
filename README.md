@@ -35,7 +35,9 @@ hot days).
   Grading Periods). Sections are EDISON (Grade 11 STEM) and ARISTOTLE (Grade 12
   STEM). Students and teachers have a My Schedule page (Monday to Friday) and
   see their classes on the Calendar, repeating weekly within the 2nd Term. The
-  Term 2 schedule was loaded from the school's file (kept out of git).
+  Term 2 schedule was loaded from the school's file (kept out of git);
+  the Admin and Super Admin change it in Classes & Subjects > Schedule (add,
+  edit, delete slots; overlaps of section, teacher or room are refused).
 
 **Admin portal**
 - Accounts: create (one by one or from Excel), edit, archive, reset passwords,
