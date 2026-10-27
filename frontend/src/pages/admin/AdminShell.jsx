@@ -10,6 +10,9 @@ import SystemSettings from "./SystemSettings";
 import { savedUserIsOwner } from "../../utils/savedUser";
 import AdminHelpSupport from "./HelpSupport";
 import ReportsLogs from "./ReportsLogs";
+import AuditLogs from "./AuditLogs";
+import ArchivedSubjects from "./ArchivedSubjects";
+import ArchivedAccounts from "./ArchivedAccounts";
 import PeerModeration from "./PeerModeration";
 
 function AdminPage({ activePage, onNavigate, store }) {
@@ -21,7 +24,10 @@ function AdminPage({ activePage, onNavigate, store }) {
   if (activePage === "System Settings" && savedUserIsOwner()) return <SystemSettings />;
   if (activePage === "Peer Moderation") return <PeerModeration store={store} />;
   if (activePage === "Help & Support") return <AdminHelpSupport store={store} onNavigate={onNavigate} />;
-  if (activePage === "Reports & Logs") return <ReportsLogs store={store} onNavigate={onNavigate} />;
+  if (activePage === "Reports") return <ReportsLogs store={store} />;
+  if (activePage === "Audit Logs") return <AuditLogs store={store} />;
+  if (activePage === "Archived Subjects") return <ArchivedSubjects store={store} />;
+  if (activePage === "Archived Accounts") return <ArchivedAccounts store={store} />;
 
   return <AdminDashboard store={store} onNavigate={onNavigate} />;
 }

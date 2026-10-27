@@ -6,7 +6,7 @@ import { messages } from "../../utils/messages";
 import { ConfirmDialog } from "../../components/UIFeedback";
 import { AdminEmptyState, AdminStatusBadge, AdminToolbar, adminSecondaryButton } from "../../components/admin/AdminUI";
 
-// Reports & Logs > Login Activity: the Super Admin only (the server refuses
+// Reports > Login Activity: the Super Admin only (the server refuses
 // everyone else). Every login try in the system, the sessions open now, and
 // a CSV export of the filtered list.
 

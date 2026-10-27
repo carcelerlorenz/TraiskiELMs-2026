@@ -135,7 +135,7 @@ try {
   await ap.getByLabel(/Email or username/i).fill("zz.audit.laadmin"); await ap.locator("input[type=password]").fill(pw);
   await ap.getByRole("button", { name: "Log in", exact: true }).click(); await ap.waitForTimeout(3500);
   await ap.getByRole("button", { name: /Reports/ }).first().click(); await ap.waitForTimeout(1500);
-  check("Admin: Reports & Logs has no Login Activity tab", await ap.getByRole("tab", { name: "Login Activity" }).count() === 0 && /Activity logs/.test(await ap.locator("main").innerText()));
+  check("Admin: Reports has no Login Activity tab", await ap.getByRole("tab", { name: "Login Activity" }).count() === 0 && /Teaching activity|Total enrollment/i.test(await ap.locator("main").innerText()));
   await actx.close();
 } finally {
   for (const t of ["school_mail", "sign_in_challenges", "trusted_devices", "notifications", "authenticator_backup_codes", "user_sessions", "user_profiles"]) await db.query(`DELETE FROM ${t} WHERE user_id IN (?)`, [ids]).catch(() => {});

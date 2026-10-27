@@ -321,6 +321,11 @@ export const adminRequests = {
     API.post("/classes/sections/remove", { section, student_ids: studentIds.map(userIdFromKey) }),
   unlockUser: (user) => API.post(`/users/${user.dbId}/unlock`),
   deleteUser: (user) => API.delete(`/users/${user.dbId}`),
+  // Records: archived (never deleted) accounts and subjects.
+  archivedAccounts: () => API.get("/admin/archives/accounts").then((response) => response.data.data),
+  restoreAccount: (userId) => API.post(`/admin/archives/accounts/${userId}/restore`).then((response) => response.data),
+  archivedSubjects: () => API.get("/admin/archives/subjects").then((response) => response.data.data),
+  restoreSubject: (subjectId) => API.post(`/admin/archives/subjects/${subjectId}/restore`).then((response) => response.data),
   removeAuthenticator: (user) => API.post(`/users/${user.dbId}/authenticator/remove`),
   resetPassword: (user, password, forceChange) =>
     API.post(`/users/${user.dbId}/reset-password`, {

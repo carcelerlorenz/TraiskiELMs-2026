@@ -217,10 +217,17 @@ export async function updateSubject(req, res) {
             ]
         );
 
+        // Making a subject inactive archives it (Records > Archived Subjects).
+        if (existingSubject[0].status !== status) {
+            await pool.query(
+                "UPDATE subjects SET archived_at = ?, archived_by = ? WHERE subject_id = ?",
+                status === "inactive" ? [new Date(), req.user.user_id, id] : [null, null, id]
+            );
+        }
         await logActivity(
             req,
-            existingSubject[0].status !== status && status === "inactive"
-                ? "Subject deactivated"
+            existingSubject[0].status !== status
+                ? status === "inactive" ? "Subject archived" : "Subject restored"
                 : "Subject updated",
             subject_name,
             "Subject"
@@ -246,53 +253,21 @@ export async function updateSubject(req, res) {
 }
 
 
-// DELETE SUBJECT
+// DELETE SUBJECT: nothing is deleted; the subject is archived and can be
+// restored from Records > Archived Subjects.
 export async function deleteSubject(req, res) {
     try {
-        const { id } = req.params;
-
-        const [existingSubject] = await pool.query(
-            `SELECT subject_id, subject_name
-             FROM subjects
-             WHERE subject_id = ?`,
-            [id]
-        );
-
-        if (existingSubject.length === 0) {
-            return res.status(404).json({
-                success: false,
-                message: "Subject not found."
-            });
-        }
-
+        const [[subject]] = await pool.query("SELECT subject_id, subject_name FROM subjects WHERE subject_id = ?", [req.params.id]);
+        if (!subject) return res.status(404).json({ success: false, message: "Subject not found." });
         await pool.query(
-            `DELETE FROM subjects
-             WHERE subject_id = ?`,
-            [id]
+            "UPDATE subjects SET status = 'inactive', archived_at = COALESCE(archived_at, NOW()), archived_by = COALESCE(archived_by, ?) WHERE subject_id = ?",
+            [req.user.user_id, subject.subject_id]
         );
-
-        await logActivity(req, "Subject deleted", existingSubject[0].subject_name, "Subject");
-
-        res.status(200).json({
-            success: true,
-            message: "Subject deleted."
-        });
-
+        await logActivity(req, "Subject archived", subject.subject_name, "Subject");
+        res.status(200).json({ success: true, message: "Subject archived." });
     } catch (error) {
-        // Subjects that still have classes, assignments, etc. cannot be removed.
-        if (error.code === "ER_ROW_IS_REFERENCED_2") {
-            return res.status(409).json({
-                success: false,
-                message: "Subject in use. Deactivate it instead."
-            });
-        }
-
         if (dbErrorResponse(res, error)) return;
-        console.error("Delete subject error:", error);
-
-        res.status(500).json({
-            success: false,
-            message: "Failed to delete subject."
-        });
+        console.error("Archive subject error:", error);
+        res.status(500).json({ success: false, message: "Failed to archive the subject." });
     }
 }

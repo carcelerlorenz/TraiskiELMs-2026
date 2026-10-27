@@ -20,6 +20,9 @@ import {
   GalleryHorizontal,
   ShieldAlert,
   ScrollText,
+  Archive,
+  BarChart3,
+  UserX,
   X,
 } from "lucide-react";
 import schoollogo from "../../PHOTO/optimized/logo.webp";
@@ -59,10 +62,14 @@ const adminNavigation = [
   ["Dashboard Slides", GalleryHorizontal, "Learning content"],
   ["Peer Moderation", ShieldAlert, "Learning content"],
   ["Help & Support", CircleHelp, "Support and records"],
-  ["Reports & Logs", ScrollText, "Support and records"],
+  ["Reports", BarChart3, "Support and records"],
   ["School Mail", Inbox, "Support and records"],
   // System Owner only (the server refuses everyone else too).
   ["System Settings", Settings2, "Support and records", "owner"],
+  // Nothing is deleted: archived subjects and accounts wait here to be restored.
+  ["Audit Logs", ScrollText, "Records"],
+  ["Archived Subjects", Archive, "Records"],
+  ["Archived Accounts", UserX, "Records"],
 ];
 
 function Sidebar({

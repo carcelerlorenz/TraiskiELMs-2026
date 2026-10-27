@@ -75,9 +75,9 @@ try {
   await p.getByRole("button", { name: "Log in", exact: true }).click(); await p.waitForTimeout(3500);
   await p.screenshot({ path: "adminhide-dash.png" }); const dash = await p.locator("main").innerText();
   check("Admin dashboard: no login entries or IPs", !/Logged in|login failed|127\.0\.0\.1/.test(dash));
-  await p.getByRole("button", { name: /Reports/ }).first().click(); await p.waitForTimeout(1500);
+  await p.locator("aside").getByRole("button", { name: "Audit Logs", exact: true }).click(); await p.waitForTimeout(1500);
   const rep = await p.locator("main").innerText();
-  check("Admin Reports & Logs page: no login entries, IPs or devices", !/Logged in|login failed|127\.0\.0\.1|Chrome on Windows|10\.9\.8\.7/.test(rep) && /Account created/.test(rep));
+  check("Admin Audit Logs page: no login entries, IPs or devices", !/Logged in|login failed|127\.0\.0\.1|Chrome on Windows|10\.9\.8\.7/.test(rep) && /Account created/.test(rep));
   await p.getByRole("button", { name: /User Management/ }).first().click(); await p.waitForTimeout(1500);
   await p.getByLabel(/Search name/).fill("hidestudent"); await p.waitForTimeout(800);
   await p.getByRole("button", { name: "View Hide hidestudent" }).click();

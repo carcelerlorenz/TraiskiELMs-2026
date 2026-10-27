@@ -17,6 +17,7 @@ import {
   AdminStatCard,
   AdminStatusBadge,
 } from "../../components/admin/AdminUI";
+import SubmissionsBySubject from "./SubmissionsBySubject";
 
 function AdminDashboard({ store, onNavigate }) {
   const students = store.users.filter((user) => user.role === "Student");
@@ -128,7 +129,7 @@ function AdminDashboard({ store, onNavigate }) {
               <p className="text-xs font-semibold uppercase tracking-wider text-school-red">Audit trail</p>
               <h2 className="mt-1 text-xl font-semibold text-stone-900">Recent activities</h2>
             </div>
-            <button type="button" onClick={() => onNavigate("Reports & Logs")} className="text-sm font-semibold text-school-red hover:underline">
+            <button type="button" onClick={() => onNavigate("Audit Logs")} className="text-sm font-semibold text-school-red hover:underline">
               View all
             </button>
           </header>
@@ -172,6 +173,8 @@ function AdminDashboard({ store, onNavigate }) {
           </div>
         </article>
       </section>
+
+      <SubmissionsBySubject store={store} onNavigate={onNavigate} />
     </div>
   );
 }

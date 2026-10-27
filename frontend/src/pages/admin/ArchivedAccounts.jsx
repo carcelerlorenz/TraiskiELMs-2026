@@ -1,0 +1,98 @@
+import { ArchiveRestore, UserX } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AdminEmptyState, AdminPageHeader, AdminPagination, AdminStatusBadge, AdminToolbar, adminSecondaryButton } from "../../components/admin/AdminUI";
+import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
+import usePaged from "../../hooks/usePaged";
+import { adminRequests, formatTimestamp } from "../../utils/adminApi";
+import { savedUserIsOwner } from "../../utils/savedUser";
+import { messages } from "../../utils/messages";
+
+const roleNames = { student: "Student", teacher: "Teacher", admin: "Admin" };
+
+// Records > Archived Accounts: deactivated accounts, never deleted. Restoring
+// one lets the person log in again. Administrator accounts are restored by the
+// Super Admin only (the server checks).
+function ArchivedAccounts({ store }) {
+  const owner = savedUserIsOwner();
+  const [rows, setRows] = useState(null);
+  const [query, setQuery] = useState("");
+  const [role, setRole] = useState("all");
+  const [restoring, setRestoring] = useState(null);
+  const [notice, setNotice] = useState(null);
+
+  const load = useCallback(() => {
+    adminRequests.archivedAccounts().then(setRows, () => setNotice({ type: "error", text: "Failed to load archived accounts." }));
+  }, []);
+  useEffect(load, [load]);
+
+  const visible = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return (rows ?? []).filter((row) =>
+      (role === "all" || row.role === role)
+      && (!term || `${row.first_name} ${row.last_name} ${row.username}`.toLowerCase().includes(term)));
+  }, [query, role, rows]);
+  const pager = usePaged(visible, 15, `${query}|${role}`);
+
+  const restore = async () => {
+    try {
+      const answer = await adminRequests.restoreAccount(restoring.user_id);
+      setNotice({ type: "success", text: `${restoring.first_name} ${restoring.last_name}: ${answer.message}` });
+      load();
+      await store.reload(["users", "logs"]);
+    } catch (error) {
+      setNotice({ type: "error", text: error.response?.data?.message || messages.connection });
+    } finally {
+      setRestoring(null);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <AdminPageHeader eyebrow="Records" title="Archived Accounts" description="Deactivated accounts are kept here with their records. Restore one to let the person log in again." />
+      {notice && <FeedbackBanner type={notice.type}>{notice.text}</FeedbackBanner>}
+      <article className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
+        <AdminToolbar query={query} onQueryChange={setQuery} placeholder="Search name or username">
+          <select aria-label="Role" value={role} onChange={(event) => setRole(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
+            <option value="all">All roles</option>
+            <option value="student">Student</option>
+            <option value="teacher">Teacher</option>
+            {owner && <option value="admin">Admin</option>}
+          </select>
+        </AdminToolbar>
+        <div className="divide-y divide-stone-100">
+          {pager.items.map((row) => (
+            <div key={row.user_id} className="flex flex-wrap items-center gap-3 px-5 py-4">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-stone-100 text-stone-500"><UserX className="h-4 w-4" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-2 font-semibold text-stone-800">
+                  <span className="break-words">{row.first_name} {row.last_name} · {row.username}</span>
+                  <AdminStatusBadge value={roleNames[row.role] ?? row.role} />
+                </p>
+                <p className="mt-0.5 text-xs text-stone-500">Archived {formatTimestamp(row.archived_at)} · by {row.archived_by ?? "Not recorded"}</p>
+              </div>
+              {(row.role !== "admin" || owner) && (
+                <button type="button" onClick={() => { setNotice(null); setRestoring(row); }} className={adminSecondaryButton}>
+                  <span className="flex items-center gap-2"><ArchiveRestore className="h-4 w-4" />Restore</span>
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        <AdminPagination pager={pager} noun="accounts" />
+        {rows && !visible.length && <AdminEmptyState icon={UserX} title={rows.length ? "No accounts match these filters" : "No archived accounts"} text={rows.length ? "Clear the search or choose another role." : "Deactivated accounts appear here."} />}
+      </article>
+      <ConfirmDialog
+        open={Boolean(restoring)}
+        title={restoring ? `Restore ${restoring.first_name} ${restoring.last_name}?` : ""}
+        message="The account becomes active again and the person can log in."
+        confirmLabel="Restore account"
+        processingLabel="Restoring..."
+        variant="success"
+        onConfirm={restore}
+        onCancel={() => setRestoring(null)}
+      />
+    </div>
+  );
+}
+
+export default ArchivedAccounts;

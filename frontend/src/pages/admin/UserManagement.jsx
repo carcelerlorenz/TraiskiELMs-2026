@@ -4,7 +4,6 @@ import {
   KeyRound,
   Pencil,
   Power,
-  Trash2,
   ShieldCheck,
   UserPlus,
   UsersRound,
@@ -58,7 +57,6 @@ const adminPasswordLength = (user) => (user?.role === "Admin" ? 12 : 10);
 function UserManagement({ store }) {
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("All roles");
-  const [statusFilter, setStatusFilter] = useState("All statuses");
   // "Authenticator not set up": students and teachers who have not linked an
   // authenticator app yet (admins and the Super Admin do not need one).
   const [securityFilter, setSecurityFilter] = useState("All accounts");
@@ -98,12 +96,13 @@ function UserManagement({ store }) {
       (user) =>
         (!term || `${user.name} ${user.email} ${user.username} ${user.lrn} ${user.className} ${user.assignment}`.toLowerCase().includes(term)) &&
         (roleFilter === "All roles" || user.role === roleFilter) &&
-        (statusFilter === "All statuses" || user.status === statusFilter) &&
+        // Deactivated accounts are in Records > Archived Accounts.
+        user.status === "Active" &&
         (securityFilter === "All accounts" || (!user.authenticatorLinked && user.role !== "Admin")),
     );
-  }, [query, roleFilter, securityFilter, statusFilter, store.users]);
+  }, [query, roleFilter, securityFilter, store.users]);
 
-  const pager = usePaged(visibleUsers, 10, `${query}|${roleFilter}|${statusFilter}|${securityFilter}`);
+  const pager = usePaged(visibleUsers, 10, `${query}|${roleFilter}|${securityFilter}`);
 
   const submitUser = async (user) => {
     setSaving(true);
@@ -155,7 +154,7 @@ function UserManagement({ store }) {
         type: "saveUser",
         user,
         title: `Deactivate ${user.name}?`,
-        message: "The user will not be able to log in. Records are kept.",
+        message: "The user will not be able to log in. The account and its records move to Archived Accounts.",
         confirmLabel: "Save and deactivate",
         variant: "danger",
       });
@@ -192,7 +191,7 @@ function UserManagement({ store }) {
       user,
       title: `${deactivating ? "Deactivate" : "Reactivate"} ${user.name}?`,
       message: deactivating
-        ? "The user will not be able to log in. Records are kept."
+        ? "The user will not be able to log in. The account and its records move to Archived Accounts."
         : "The user will be able to log in.",
       confirmLabel: deactivating ? "Deactivate account" : "Reactivate account",
       variant: deactivating ? "danger" : "success",
@@ -206,31 +205,6 @@ function UserManagement({ store }) {
       await store.actions.toggleUser(user.id);
       setErrorNotice("");
       setPasswordNotice(`${user.name}'s account is now ${nextStatus.toLowerCase()}.`);
-    } catch (error) {
-      setPasswordNotice("");
-      setErrorNotice(error.message);
-    }
-    setConfirmation(null);
-  };
-
-  // Delete: only for inactive accounts; the server also refuses accounts with
-  // school records, which stay deactivated instead.
-  const requestDelete = (user) =>
-    setConfirmation({
-      type: "delete",
-      user,
-      title: `Delete ${user.name}'s account for good?`,
-      message: "Use this only for an account made by mistake, like a typo or a test. It cannot be undone. Accounts with classes, work, grades, posts or messages cannot be deleted; they stay deactivated so the school keeps the records.",
-      confirmLabel: "Delete account",
-      variant: "danger",
-    });
-
-  const confirmDelete = async () => {
-    const user = confirmation.user;
-    try {
-      await store.actions.deleteUser(user.id);
-      setErrorNotice("");
-      setPasswordNotice(`${user.name}'s account was deleted.`);
     } catch (error) {
       setPasswordNotice("");
       setErrorNotice(error.message);
@@ -269,9 +243,6 @@ function UserManagement({ store }) {
           <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
             <option>All roles</option><option>Student</option><option>Teacher</option><option>Admin</option>
           </select>
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
-            <option>All statuses</option><option>Active</option><option>Inactive</option>
-          </select>
           <select value={securityFilter} onChange={(event) => setSecurityFilter(event.target.value)} aria-label="Authenticator" className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
             <option>All accounts</option><option>Authenticator not set up</option>
           </select>
@@ -298,7 +269,6 @@ function UserManagement({ store }) {
                   <button type="button" onClick={() => openEditor(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`Edit ${user.name}`}><Pencil className="h-4 w-4" /></button>
                   <button type="button" onClick={() => openPasswordReset(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`Reset password for ${user.name}`}><KeyRound className="h-4 w-4" /></button>
                   <button type="button" onClick={() => requestStatusChange(user)} className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold ${user.status === "Active" ? "bg-red-50 text-school-red hover:bg-red-100" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}`}><Power className="h-4 w-4" />{user.status === "Active" ? "Deactivate" : "Reactivate"}</button>
-                  {user.status === "Inactive" && user.role !== "Admin" && <button type="button" onClick={() => requestDelete(user)} aria-label={`Delete ${user.name}`} className="flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-school-red hover:bg-red-100"><Trash2 className="h-4 w-4" />Delete</button>}
               </div>
               )}
             </article>
@@ -374,7 +344,7 @@ function UserManagement({ store }) {
         processingLabel="Updating..."
         variant={confirmation?.variant}
         onCancel={() => setConfirmation(null)}
-        onConfirm={confirmation?.type === "saveUser" ? confirmUserSave : confirmation?.type === "delete" ? confirmDelete : confirmStatusChange}
+        onConfirm={confirmation?.type === "saveUser" ? confirmUserSave : confirmStatusChange}
       />
     </div>
   );

@@ -18,6 +18,7 @@ import { requireOwner } from "../middleware/owner.middleware.js";
 import { getSystemSettings, updateOtpChannel } from "../controllers/system.controller.js";
 import { reviewDiscussion } from "../controllers/discussion.controller.js";
 import { endActiveSession, exportLoginActivity, getActiveSessions, getLoginActivity } from "../controllers/loginActivity.controller.js";
+import { getArchivedAccounts, getArchivedSubjects, restoreAccount, restoreSubject } from "../controllers/archive.controller.js";
 
 const router = express.Router();
 
@@ -44,6 +45,11 @@ router.get("/blocked-words", getBlockedWords);
 router.post("/blocked-words", addBlockedWord);
 router.delete("/blocked-words/:id", removeBlockedWord);
 router.get("/logs", getActivityLogs);
+// Records: archived (never deleted) accounts and subjects.
+router.get("/archives/accounts", getArchivedAccounts);
+router.post("/archives/accounts/:id/restore", restoreAccount);
+router.get("/archives/subjects", getArchivedSubjects);
+router.post("/archives/subjects/:id/restore", restoreSubject);
 router.get("/teaching-activity", getTeachingActivity);
 
 export default router;

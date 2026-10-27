@@ -616,47 +616,28 @@ export async function importUsers(req, res) {
 }
 
 
-// DELETE (admin): only an inactive student or teacher account with no school
-// records (a typo or test account). Anyone with classes, work, grades,
-// posts or messages is kept and stays deactivated, so records are never lost.
-const schoolRecords = [
-    ["class enrollments", "SELECT COUNT(*) AS n FROM class_enrollments WHERE student_id = ?"],
-    ["submitted work", "SELECT COUNT(*) AS n FROM submissions WHERE student_id = ?"],
-    ["lesson progress", "SELECT COUNT(*) AS n FROM lesson_progress WHERE student_id = ?"],
-    ["classes taught", "SELECT COUNT(*) AS n FROM classes WHERE teacher_id = ?"],
-    ["co-taught classes", "SELECT COUNT(*) AS n FROM class_co_teachers WHERE teacher_id = ?"],
-    ["assignments", "SELECT COUNT(*) AS n FROM assignments WHERE created_by = ?"],
-    ["announcements", "SELECT COUNT(*) AS n FROM announcements WHERE created_by = ?"],
-    ["Peer Learning posts", "SELECT COUNT(*) AS n FROM discussions WHERE created_by = ?"],
-    ["Peer Learning comments", "SELECT COUNT(*) AS n FROM discussion_replies WHERE user_id = ?"],
-    ["messages", "SELECT COUNT(*) AS n FROM chat_messages WHERE sender_id = ?"],
-    ["help requests", "SELECT COUNT(*) AS n FROM support_concerns WHERE requester_id = ?"],
-];
+// DELETE (admin): archives the account instead; see Records > Archived Accounts.
 
 export async function deleteUser(req, res) {
+    // Nothing is deleted: the account is archived (deactivated) and can be
+    // restored from Records > Archived Accounts.
     try {
         const [[user]] = await pool.query("SELECT user_id, username, first_name, last_name, role, status FROM users WHERE user_id = ?", [req.params.id]);
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
-        if (user.role === "admin") return res.status(400).json({ success: false, message: "Administrator accounts cannot be deleted." });
-        if (user.status !== "inactive") return res.status(400).json({ success: false, message: "Deactivate the account before deleting." });
-        const found = [];
-        for (const [label, sql] of schoolRecords) {
-            const [[row]] = await pool.query(sql, [user.user_id]);
-            if (Number(row.n)) found.push(label);
-        }
-        if (found.length) {
-            return res.status(409).json({
-                success: false,
-                message: `${user.first_name} ${user.last_name} has school records (${found.join(", ")}), so the account is kept. It stays deactivated and cannot log in.`
-            });
-        }
-        await pool.query("DELETE FROM users WHERE user_id = ?", [user.user_id]);
-        await logActivity(req, "Account deleted", `${user.first_name} ${user.last_name} (${user.username})`, "User");
-        res.json({ success: true, message: "Account deleted." });
+        if (user.role === "admin") return res.status(400).json({ success: false, message: "Administrator accounts cannot be archived here." });
+        if (Number(user.user_id) === Number(req.user.user_id)) return res.status(400).json({ success: false, message: "Cannot deactivate or demote your own account." });
+        await pool.query("UPDATE users SET status = 'inactive' WHERE user_id = ?", [user.user_id]);
+        await pool.query(
+            `INSERT INTO user_profiles (user_id, archived_at, archived_by) VALUES (?, NOW(), ?)
+             ON DUPLICATE KEY UPDATE archived_at = COALESCE(archived_at, NOW()), archived_by = COALESCE(archived_by, VALUES(archived_by))`,
+            [user.user_id, req.user.user_id]
+        );
+        await logActivity(req, "Account archived", `${user.first_name} ${user.last_name} (${user.username})`, "User");
+        res.status(200).json({ success: true, message: "Account archived." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
-        console.error("Delete user error:", error);
-        res.status(500).json({ success: false, message: "Failed to delete the account." });
+        console.error("Archive user error:", error);
+        res.status(500).json({ success: false, message: "Failed to archive the account." });
     }
 }
 
@@ -946,6 +927,16 @@ export async function updateUser(req, res) {
              WHERE user_id = ?`,
             [req.body.first_name, req.body.last_name, String(email).trim(), String(username).trim(), role, status, id]
         );
+
+        // Deactivating archives the account (Records > Archived Accounts):
+        // who and when. Reactivating takes it out again.
+        if (existingUser[0].status !== status) {
+            await pool.query(
+                `INSERT INTO user_profiles (user_id, archived_at, archived_by) VALUES (?, ?, ?)
+                 ON DUPLICATE KEY UPDATE archived_at = VALUES(archived_at), archived_by = VALUES(archived_by)`,
+                status === "inactive" ? [id, new Date(), req.user.user_id] : [id, null, null]
+            );
+        }
 
         // Status-only toggles (deactivate/reactivate) do not send profile fields.
         if (req.body.profile !== false) {
