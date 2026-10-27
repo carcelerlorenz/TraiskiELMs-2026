@@ -19,6 +19,7 @@ import { looksLikeBackupCode, useBackupCode } from "../utils/backupCodes.js";
 import { matchingStep } from "../utils/totp.js";
 import { setupGrace } from "../utils/authenticatorGrace.js";
 import { passwordOnly } from "../utils/adminLogin.js";
+import { privacyVersion, retention } from "../utils/privacy.js";
 import { endSessionRecord, loginRole, openSession, recordLogin } from "../utils/loginEvents.js";
 
 // A real bcrypt hash of a random value, compared when the username does not exist.
@@ -498,7 +499,7 @@ export async function verifyLinkAlternativeCode(req, res) {
 // setup-only start is recorded when the setup ends).
 async function finishSignIn(res, user, remember, { link = false, alternatives = null, method = "password" } = {}) {
     const [profiles] = await pool.query(
-        "SELECT must_change_password, is_owner, last_login_device FROM user_profiles WHERE user_id = ?",
+        "SELECT must_change_password, is_owner, last_login_device, privacy_version FROM user_profiles WHERE user_id = ?",
         [user.user_id]
     );
     const mustChangePassword = Boolean(profiles[0]?.must_change_password);
@@ -549,6 +550,8 @@ async function finishSignIn(res, user, remember, { link = false, alternatives = 
                 isOwner: Boolean(profiles[0]?.is_owner),
                 mustChangePassword,
                 mustLinkAuthenticator: link,
+                // Not yet agreed to this version of the Privacy Notice and Terms of Use.
+                mustAcceptPrivacy: profiles[0]?.privacy_version !== privacyVersion,
                 // "Set up later" left (null when the app does not have to be linked now).
                 authenticatorGrace: link ? await setupGrace(user.user_id) : null,
                 authenticatorAlternatives: link ? alternatives ?? { sms: null, email: null } : null
@@ -945,4 +948,30 @@ export async function logout(req, res) {
     }
 }
 
+// GET /auth/privacy (public): the notice version and how long records are
+// kept, for the Privacy Notice page.
+export function getPrivacyInfo(req, res) {
+    res.json({ success: true, data: { version: privacyVersion, retention } });
+}
 
+// POST /auth/privacy/accept  body: { agree: true }
+// "I have read and agree to the Privacy Notice and Terms of Use": records
+// when and which version.
+export async function acceptPrivacy(req, res) {
+    try {
+        if (req.body.agree !== true) {
+            return res.status(400).json({ success: false, message: "Agreement is required." });
+        }
+        await pool.query(
+            `INSERT INTO user_profiles (user_id, privacy_accepted_at, privacy_version) VALUES (?, NOW(), ?)
+             ON DUPLICATE KEY UPDATE privacy_accepted_at = NOW(), privacy_version = VALUES(privacy_version)`,
+            [req.user.user_id, privacyVersion]
+        );
+        await logActivity(req, "Privacy Notice accepted", `${req.user.username} (version ${privacyVersion})`, "Security");
+        res.json({ success: true, message: "Agreement saved.", data: { version: privacyVersion } });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Accept privacy error:", error);
+        res.status(500).json({ success: false, message: messages.connection });
+    }
+}

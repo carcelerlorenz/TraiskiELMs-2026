@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { School } from "lucide-react";
-import API, { sessionEndedEvent, setSignOutNotice } from "./utils/api";
+import API, { privacyRequiredEvent, sessionEndedEvent, setSignOutNotice } from "./utils/api";
 import CalendarPage from "./pages/student/CalendarPage";
 import CourseWorkspace from "./pages/student/CourseWorkspace";
 import Dashboard from "./pages/student/Dashboard";
@@ -9,6 +9,7 @@ import HelpSupportPage from "./pages/student/HelpSupportPage";
 import LoginPage from "./components/LoginPage";
 import ChangePasswordPage from "./components/ChangePasswordPage";
 import LinkAuthenticatorPage from "./components/LinkAuthenticatorPage";
+import PrivacyConsentPage from "./components/PrivacyConsentPage";
 import MessagesPage from "./pages/student/MessagesPage";
 import PeerLearningPage from "./pages/student/PeerLearningPage";
 import StudentProfile from "./pages/student/StudentProfile";
@@ -140,6 +141,7 @@ function readSavedSignIn() {
       account: user.username || user.email,
       role: user.role.toLowerCase(),
       mustChangePassword: Boolean(user.mustChangePassword),
+      mustAcceptPrivacy: Boolean(user.mustAcceptPrivacy),
     };
   } catch {
     return null;
@@ -158,11 +160,28 @@ function readSavedPortalView(signIn) {
   return view;
 }
 
+// The saved user waiting to agree to the Privacy Notice, as the consent page needs it.
+function savedConsentAccount() {
+  try {
+    const user = JSON.parse(localStorage.getItem("user") ?? "null");
+    if (!user?.role) return null;
+    return {
+      account: user.username || user.email,
+      role: user.role.toLowerCase(),
+      mustLinkAuthenticator: Boolean(user.mustLinkAuthenticator),
+      authenticatorGrace: user.authenticatorGrace ?? null,
+      authenticatorAlternatives: user.authenticatorAlternatives ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function App() {
   const [savedSignIn] = useState(readSavedSignIn);
   const [savedView] = useState(() => readSavedPortalView(savedSignIn));
   const [isAuthenticated, setIsAuthenticated] = useState(
-    Boolean(savedSignIn && !savedSignIn.mustChangePassword && !savedSignIn.mustLinkAuthenticator),
+    Boolean(savedSignIn && !savedSignIn.mustChangePassword && !savedSignIn.mustLinkAuthenticator && !savedSignIn.mustAcceptPrivacy),
   );
   const [userRole, setUserRole] = useState(savedSignIn?.role ?? "student");
   const [activePage, setActivePage] = useState(
@@ -178,6 +197,11 @@ function App() {
   );
   const [pendingPasswordAccount, setPendingPasswordAccount] = useState(
     savedSignIn?.mustChangePassword ? savedSignIn : null,
+  );
+  // An account that must agree to the Privacy Notice and Terms of Use first
+  // (after a required password change, before linking an authenticator app).
+  const [pendingConsentAccount, setPendingConsentAccount] = useState(() =>
+    savedSignIn?.mustAcceptPrivacy && !savedSignIn.mustChangePassword ? savedConsentAccount() : null,
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(
@@ -260,6 +284,7 @@ function App() {
     setPendingRestore(null);
     setPendingPasswordAccount(null);
     setPendingLinkAccount(null);
+    setPendingConsentAccount(null);
     setSidebarOpen(false);
     setIsAuthenticated(false);
     window.history.replaceState(
@@ -286,11 +311,20 @@ function App() {
       if (!localStorage.getItem("user")) endSession();
       else if (event.newValue !== event.oldValue) window.location.reload();
     };
+    // Signed in but not yet agreed (an older sign-in, or the notice changed).
+    const askConsent = () => {
+      const account = savedConsentAccount();
+      if (!account) return;
+      setPendingConsentAccount((current) => current ?? account);
+      setIsAuthenticated(false);
+    };
     window.addEventListener("storage", followOtherTab);
     window.addEventListener(sessionEndedEvent, endSession);
+    window.addEventListener(privacyRequiredEvent, askConsent);
     return () => {
       window.removeEventListener("storage", followOtherTab);
       window.removeEventListener(sessionEndedEvent, endSession);
+      window.removeEventListener(privacyRequiredEvent, askConsent);
     };
   }, [endSession]);
 
@@ -499,6 +533,7 @@ function App() {
       role: user.role ? user.role.toLowerCase() : "student",
       mustChangePassword: user.mustChangePassword || false,
       mustLinkAuthenticator: user.mustLinkAuthenticator || false,
+      mustAcceptPrivacy: user.mustAcceptPrivacy || false,
       authenticatorGrace: user.authenticatorGrace ?? null,
       authenticatorAlternatives: user.authenticatorAlternatives ?? null,
     };
@@ -617,12 +652,39 @@ function App() {
       );
       return;
     }
+    if (account.mustAcceptPrivacy) {
+      setPendingConsentAccount(account);
+      return;
+    }
     if (account.mustLinkAuthenticator) {
       setPendingLinkAccount(account);
       return;
     }
 
     enterPortal(account.role);
+  };
+
+  // Agreed to the Privacy Notice and Terms of Use: link an authenticator app
+  // next when required, else the portal opens.
+  const finishConsent = () => {
+    const account = pendingConsentAccount;
+    try {
+      const user = JSON.parse(localStorage.getItem("user") ?? "{}");
+      localStorage.setItem("user", JSON.stringify({ ...user, mustAcceptPrivacy: false }));
+    } catch {
+      // the next step still opens
+    }
+    setPendingConsentAccount(null);
+    if (account?.mustLinkAuthenticator) {
+      setPendingLinkAccount({
+        account: account.account,
+        role: account.role,
+        authenticatorGrace: account.authenticatorGrace ?? null,
+        authenticatorAlternatives: account.authenticatorAlternatives ?? null,
+      });
+      return;
+    }
+    enterPortal(account?.role ?? userRole);
   };
 
   // The authenticator app is linked: the portal opens.
@@ -781,7 +843,16 @@ function App() {
           account={pendingPasswordAccount}
           onPasswordChanged={saveRequiredPassword}
           onContinue={() => {
-            // After the new password, an account without an authenticator app links one.
+            // After the new password: agree to the Privacy Notice first when required.
+            if (pendingPasswordAccount.mustAcceptPrivacy) {
+              setPendingConsentAccount({
+                ...pendingPasswordAccount,
+                account: pendingPasswordAccount.account ?? pendingPasswordAccount.username,
+              });
+              setPendingPasswordAccount(null);
+              return;
+            }
+            // Then an account without an authenticator app links one.
             if (pendingPasswordAccount.mustLinkAuthenticator) {
               setPendingLinkAccount({
                 account: pendingPasswordAccount.account ?? pendingPasswordAccount.username,
@@ -793,6 +864,20 @@ function App() {
               return;
             }
             enterPortal(pendingPasswordAccount.role);
+          }}
+        />
+      );
+    }
+
+    if (pendingConsentAccount && !publicLegalPage) {
+      return (
+        <PrivacyConsentPage
+          account={pendingConsentAccount}
+          onDone={finishConsent}
+          onOpenLegal={openPublicLegalPage}
+          onLogout={() => {
+            API.post("/auth/logout").catch(() => {});
+            endSession();
           }}
         />
       );

@@ -5,6 +5,8 @@ import {
     login,
     logout,
     ownerLogin,
+    acceptPrivacy,
+    getPrivacyInfo,
     resendSignInCode,
     sendSignInCodeBy,
     setSignInPhone,
@@ -21,6 +23,8 @@ const router = express.Router();
 
 router.post("/login", login);
 router.post("/owner-login", ownerLogin);
+router.get("/privacy", getPrivacyInfo);
+router.post("/privacy/accept", authenticateToken, acceptPrivacy);
 // "Can't access your account?": a texted code, then a new password.
 router.post("/recover/start", startRecovery);
 router.post("/recover/text", textRecoveryCode);

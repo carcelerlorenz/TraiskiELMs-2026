@@ -3,6 +3,7 @@ import pool from "../config/database.js";
 import { appRequestHeader, appRequestValue, oneSessionOnly, requestToken } from "../utils/session.js";
 import { messages } from "../utils/messages.js";
 import { passwordOnly } from "../utils/adminLogin.js";
+import { privacyVersion } from "../utils/privacy.js";
 
 // Records activity for the online/away status in Messages, at most once a minute
 // per user. Never delays or fails the request.
@@ -49,7 +50,7 @@ export async function authenticateToken(req, res, next) {
     // role must stop working right away.
     // ...and a signed-out token, or one from before a password change, too.
     const [[account]] = await pool.query(
-      `SELECT u.status, u.role, p.is_owner, p.tokens_valid_after, p.current_session_jti,
+      `SELECT u.status, u.role, p.is_owner, p.tokens_valid_after, p.current_session_jti, p.privacy_version,
               EXISTS (SELECT 1 FROM revoked_tokens r WHERE r.jti = ?) AS revoked,
               (SELECT s.ended_reason FROM user_sessions s WHERE s.jti = ?) AS ended_reason
        FROM users u
@@ -87,6 +88,15 @@ export async function authenticateToken(req, res, next) {
         message: "Session ended. Logged in on another device.",
       });
     }
+    // Not yet agreed to this Privacy Notice and Terms of Use version: only
+    // agreeing, the first password change, the profile and logging out work.
+    if (account.privacy_version !== privacyVersion && !privacyRoutes.has(`${req.method} ${req.originalUrl.split("?")[0]}`)) {
+      return res.status(403).json({
+        success: false,
+        code: "PRIVACY_REQUIRED",
+        message: "Privacy Notice agreement required.",
+      });
+    }
   } catch (error) {
     console.error("Account check error:", error);
     return res.status(500).json({
@@ -111,7 +121,15 @@ export async function authenticateToken(req, res, next) {
   next();
 }
 
+const privacyRoutes = new Set([
+  "GET /api/auth/me",
+  "POST /api/auth/privacy/accept",
+  "POST /api/auth/change-password",
+  "POST /api/auth/logout",
+]);
+
 const linkSetupRoutes = new Set([
+  "POST /api/auth/privacy/accept",
   "GET /api/auth/me",
   "GET /api/auth/authenticator",
   "POST /api/auth/authenticator/setup",

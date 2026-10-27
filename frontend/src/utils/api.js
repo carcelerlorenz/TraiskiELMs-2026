@@ -28,6 +28,8 @@ const API = axios.create({
 // The server ended this sign-in (expired, or the account was deactivated):
 // tell the app so it can return to the login page.
 export const sessionEndedEvent = 'traiski:session-ended';
+// The server asks for agreement to the Privacy Notice and Terms of Use first.
+export const privacyRequiredEvent = 'traiski:privacy-required';
 
 // Why this tab was logged out, shown once on the login page.
 const signOutNoticeKey = 'traiski-signout-notice';
@@ -67,6 +69,9 @@ API.interceptors.response.use(
           : messages.sessionExpired,
       );
       window.dispatchEvent(new Event(sessionEndedEvent));
+    }
+    if (error.response?.data?.code === 'PRIVACY_REQUIRED' && localStorage.getItem('user')) {
+      window.dispatchEvent(new Event(privacyRequiredEvent));
     }
     return Promise.reject(error);
   }

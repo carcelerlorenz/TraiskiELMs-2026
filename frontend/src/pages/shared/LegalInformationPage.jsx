@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   BookOpenCheck,
@@ -7,8 +7,27 @@ import {
   UsersRound,
 } from "lucide-react";
 import schoolLogo from "../../../PHOTO/optimized/logo.webp";
+import API from "../../utils/api";
 
-const schoolPlaceholder = "[To be provided by the school administration]";
+// Who answers privacy and conduct questions (to be confirmed by the school:
+// the officer's name, office, telephone number and official email).
+const privacyContact = "SRTVHS Data Protection Officer, Office of the School Principal, San Rafael Technological and Vocational High School";
+const contactChannels = "In person at the Office of the School Principal during school hours, or through a Help & Support request in TraiSki, which the school's TraiSki administrator passes to the right office.";
+const noticeVersion = "2026-10-27";
+const noticeDate = "October 27, 2026";
+
+// How long records are kept; the server sends the school's settings
+// (GET /auth/privacy). These are the defaults.
+const defaultRetention = { loginActivityDays: 90, auditLogDays: 365, schoolMailDays: 365, messageExtraSchoolYears: 1 };
+const period = (count, unit) => (unit === "day" && count % 365 === 0 ? `${count / 365} ${count === 365 ? "year" : "years"}` : `${count} ${unit}${count === 1 ? "" : "s"}`);
+const retentionBullets = (r) => [
+  `Login records (date, time, device and IP address of each login): ${period(r.loginActivityDays, "day")}`,
+  `Activity (audit) records: ${period(r.auditLogDays, "day")}`,
+  `School Mail messages: ${period(r.schoolMailDays, "day")}`,
+  `Messages between users: the school year they were sent in, plus ${period(r.messageExtraSchoolYears, "year")}`,
+  "Grades, submissions and class records: kept as official school records under DepEd and school recordkeeping rules",
+  "Accounts: deactivated, not deleted, when a student or teacher leaves, so school records stay complete",
+];
 
 const legalDocuments = {
   "Privacy Notice": {
@@ -21,8 +40,8 @@ const legalDocuments = {
       {
         title: "Introduction",
         paragraphs: [
-          "TraiSki is a school learning management portal for students, teachers, and authorized administrators. This draft notice describes how information may be handled when the portal is used for classes, learning activities, communication, and school support.",
-          "The school administration will finalize the official privacy contact details and school-specific procedures before production deployment.",
+          "TraiSki is the learning management portal of San Rafael Technological and Vocational High School (SRTVHS) for students, teachers, and authorized administrators. This notice describes how information is handled when the portal is used for classes, learning activities, communication, and school support, in line with the Data Privacy Act of 2012 (Republic Act No. 10173).",
+          `Version ${noticeVersion}, effective ${noticeDate}. Every user agrees to this notice and the Terms of Use at their first login; the date and version are recorded.`,
         ],
       },
       {
@@ -36,7 +55,7 @@ const legalDocuments = {
           "Grades, assessment results, assignments, submissions, attendance-related class records, and learning progress",
           "Messages, Peer Learning posts and replies, announcements, notifications, and help requests",
           "Profile photo and other information a user chooses or is authorized to provide",
-          "Basic activity and system records needed for account security, troubleshooting, and administrative review, including the IP address and type of device (for example, \"Phone · Chrome on Android\") used to log in or make a change. Only the school's TraiSki administrators can see these records.",
+          "Basic activity and system records needed for account security, troubleshooting, and administrative review, including the IP address and type of device (for example, \"Phone · Chrome on Android\") used to log in or make a change. Login records are seen only by the school's designated system administrator for security.",
         ],
       },
       {
@@ -60,8 +79,8 @@ const legalDocuments = {
       {
         title: "Who May Access Information",
         paragraphs: [
-          "Access should be limited according to a person's authorized school role and legitimate need. Students may access their own permitted records and class content. Teachers may access information needed for their assigned classes. Authorized administrators may manage accounts, classes, help requests, reports, and moderated content.",
-          "Information may also be disclosed when the school is required or permitted to do so under applicable law, regulation, or a valid official process. The final list of authorized offices and service providers is to be supplied by the school administration.",
+          "Access is limited by school role and need. Students see their own records and class content. Teachers see the name, LRN and schoolwork of students in their own classes. Authorized school administrators manage accounts, classes, help requests, reports, and moderated content, and are the only ones who see students' contact, guardian and address details.",
+          "TraiSki runs on a server managed by the school; information is not sold or shared with advertisers. When text messages or email are turned on, only the mobile number or school email needed for a message is passed to the sending service. Information may also be disclosed when the school is required or permitted to do so under applicable law, regulation, or a valid official process.",
         ],
       },
       {
@@ -74,9 +93,10 @@ const legalDocuments = {
       {
         title: "Data Retention",
         paragraphs: [
-          "Information should be kept only for as long as it is needed for legitimate academic, administrative, security, recordkeeping, or legal purposes, then securely disposed of or anonymized when appropriate.",
-          `The official school retention schedule is: ${schoolPlaceholder}`,
+          "Information is kept only as long as it is needed for academic, administrative, security, recordkeeping, or legal purposes. TraiSki deletes records automatically when their period ends:",
         ],
+        // Filled in from the school's settings when the page opens.
+        retention: true,
       },
       {
         title: "User and Data Subject Rights",
@@ -88,7 +108,7 @@ const legalDocuments = {
       {
         title: "Student and Minor Accounts",
         paragraphs: [
-          "Student information, especially information involving minors, should be handled with added care and used only for appropriate educational, welfare, safety, and administrative purposes. The school will determine the notices, parent or guardian involvement, and authorization procedures required for student accounts.",
+          "Student information, especially information involving minors, is handled with added care and used only for educational, welfare, safety, and administrative purposes. Parents and guardians are informed about TraiSki and how it uses student information as part of school enrollment.",
         ],
       },
       {
@@ -100,9 +120,8 @@ const legalDocuments = {
       {
         title: "Data Privacy Concerns",
         paragraphs: [
-          `School privacy contact or responsible office: ${schoolPlaceholder}`,
-          `Official email, telephone number, and office address: ${schoolPlaceholder}`,
-          "Users may also send a help request through TraiSki. It goes to the school's TraiSki administrator, who passes it to the right school office when needed.",
+          `Privacy contact: ${privacyContact}.`,
+          `How to reach them: ${contactChannels}`,
         ],
       },
     ],
@@ -201,7 +220,7 @@ const legalDocuments = {
         title: "Changes and Contact",
         paragraphs: [
           "These terms may be updated to reflect changes in portal features, school rules, or applicable requirements. The updated date should be shown when revisions are published.",
-          `School office responsible for these terms and official contact details: ${schoolPlaceholder}`,
+          `Questions about these terms: ${privacyContact}. ${contactChannels}`,
         ],
       },
     ],
@@ -278,7 +297,7 @@ const legalDocuments = {
       {
         title: "Questions About These Guidelines",
         paragraphs: [
-          `Official school contact for community or conduct concerns: ${schoolPlaceholder}`,
+          `Community or conduct concerns: the Office of the School Principal, San Rafael Technological and Vocational High School. ${contactChannels}`,
         ],
       },
     ],
@@ -288,6 +307,13 @@ const legalDocuments = {
 function LegalInformationPage({ documentKey, onBack, publicAccess = false }) {
   const document = legalDocuments[documentKey] ?? legalDocuments["Privacy Notice"];
   const Icon = document.icon;
+  const [retention, setRetention] = useState(defaultRetention);
+
+  useEffect(() => {
+    API.get("/auth/privacy")
+      .then((response) => setRetention({ ...defaultRetention, ...response.data.data.retention }))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "auto" });
@@ -357,7 +383,7 @@ function LegalInformationPage({ documentKey, onBack, publicAccess = false }) {
                   {document.description}
                 </p>
                 <p className="mt-3 text-xs font-medium text-red-100/90">
-                  Last updated: September 19, 2026
+                  Last updated: {noticeDate}
                 </p>
               </div>
             </div>
@@ -394,9 +420,9 @@ function LegalInformationPage({ documentKey, onBack, publicAccess = false }) {
                     {paragraph}
                   </p>
                 ))}
-                {section.bullets && (
+                {(section.bullets || section.retention) && (
                   <ul className="mt-3 max-w-4xl space-y-2.5 pl-5 text-sm leading-6 text-stone-600 sm:text-[0.975rem]">
-                    {section.bullets.map((bullet) => (
+                    {(section.retention ? retentionBullets(retention) : section.bullets).map((bullet) => (
                       <li key={bullet} className="list-disc pl-1 marker:text-school-red">
                         {bullet}
                       </li>

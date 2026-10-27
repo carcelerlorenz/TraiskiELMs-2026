@@ -1,20 +1,15 @@
 import "dotenv/config";
 import pool from "../config/database.js";
 import { describeDevice, requestIp } from "./device.js";
+import { retention } from "./privacy.js";
 
 // Login Activity (Reports & Logs, Super Admin only): every login try, success
 // or failure (table login_events), and every login session (user_sessions).
 // Recording must never break a login, so failures are only reported.
 
-// LOGIN_ACTIVITY_DAYS in .env: how long login records are kept (at least 90).
-export const loginActivityDays = Math.max(90, Number.parseInt(process.env.LOGIN_ACTIVITY_DAYS ?? "90", 10) || 90);
-let lastPurge = 0;
-async function purgeOldRecords() {
-    if (Date.now() - lastPurge < 60 * 60 * 1000) return;
-    lastPurge = Date.now();
-    await pool.query(`DELETE FROM login_events WHERE created_at < NOW() - INTERVAL ${loginActivityDays} DAY`);
-    await pool.query(`DELETE FROM user_sessions WHERE expires_at < NOW() - INTERVAL ${loginActivityDays} DAY`);
-}
+// LOGIN_ACTIVITY_DAYS in .env: how long login records are kept (at least 90);
+// the cleanup job in utils/privacy.js deletes older ones.
+export const loginActivityDays = retention.loginActivityDays;
 
 // student, teacher, admin or superadmin.
 export const loginRole = (role, isOwner) => (isOwner ? "superadmin" : role);
@@ -49,7 +44,6 @@ export async function recordLogin(req, { userId = null, typedUsername = null, ro
             [userId, userId ? null : String(typedUsername ?? "").slice(0, 100), accountRole, result, reason, method,
                 requestIp(req), describeDevice(req.headers?.["user-agent"])]
         );
-        await purgeOldRecords();
     } catch (error) {
         console.error("Login activity error:", error.message);
     }

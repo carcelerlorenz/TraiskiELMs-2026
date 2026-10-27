@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 import app from "./app.js";
 import pool from "./config/database.js";
 import { smsDemoMode } from "./utils/sms.js";
+import { startRetentionJob } from "./utils/privacy.js";
 
 dotenv.config();
 
@@ -59,6 +60,9 @@ async function startServer() {
         // included) within 5 minutes.
         server.headersTimeout = 20_000;
         server.requestTimeout = 300_000;
+
+        // Deletes records past their retention period (utils/privacy.js).
+        startRetentionJob();
 
     } catch (error) {
 
