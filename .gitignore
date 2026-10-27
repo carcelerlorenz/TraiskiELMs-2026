@@ -10,3 +10,4 @@ node_modules/
 
 # Browser test screenshots
 tests/e2e/screenshots/
+tests/e2e/*.png

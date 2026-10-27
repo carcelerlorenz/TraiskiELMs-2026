@@ -6,6 +6,7 @@ import PasswordChecklist from "./PasswordChecklist";
 import { meetsPasswordRules } from "../utils/passwordRules";
 import { savedUserMinPasswordLength } from "../utils/savedUser";
 import { messages } from "../utils/messages.js";
+import { noPasteProps, typeAgainMessage } from "../utils/noPaste";
 
 // "Change password" from the profile menu, for every role. The current
 // password is required; changing it signs out the account's other devices
@@ -42,7 +43,7 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
     }
   };
 
-  const field = (id, label, key, autoComplete) => (
+  const field = (id, label, key, autoComplete, extra = {}) => (
     <label htmlFor={id} className="block text-sm font-semibold text-stone-700">
       {label}
       <input maxLength={128}
@@ -55,6 +56,7 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
           if (event.key === "Enter") save();
         }}
         className={adminFieldClass}
+        {...extra}
       />
     </label>
   );
@@ -77,7 +79,7 @@ export default function ChangePasswordDialog({ onClose, onChanged }) {
         {field("password-current", "Current password", "current", "current-password")}
         {field("password-new", "New password", "next", "new-password")}
         <PasswordChecklist value={form.next} minLength={minLength} />
-        {field("password-confirm", "Confirm new password", "confirm", "new-password")}
+        {field("password-confirm", "Confirm new password", "confirm", "new-password", noPasteProps(() => setError(typeAgainMessage)))}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-stone-500">Don&apos;t reuse a password from another site.</p>
           <button type="button" onClick={() => setShow((current) => !current)} className="flex items-center gap-1.5 text-xs font-semibold text-school-red hover:underline">

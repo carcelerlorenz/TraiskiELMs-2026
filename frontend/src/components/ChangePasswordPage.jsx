@@ -12,6 +12,7 @@ import schoolLogo from "../../PHOTO/optimized/logo.webp";
 import { rulesFor } from "../utils/passwordRules";
 import { savedUserMinPasswordLength } from "../utils/savedUser";
 import PasswordChecklist from "./PasswordChecklist";
+import { noPasteProps, typeAgainMessage } from "../utils/noPaste";
 
 
 function PasswordField({
@@ -21,6 +22,7 @@ function PasswordField({
   visible,
   onToggleVisibility,
   invalid,
+  inputProps = {},
 }) {
   return (
     <label className="block text-sm font-semibold text-[#292524]">
@@ -37,6 +39,7 @@ function PasswordField({
           placeholder={label}
           autoComplete="new-password"
           aria-invalid={invalid}
+          {...inputProps}
         />
         <button
           type="button"
@@ -55,6 +58,8 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
   const [form, setForm] = useState({ password: "", confirmPassword: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
+  // A paste into "Confirm new password" was blocked: it must be typed.
+  const [pasteBlocked, setPasteBlocked] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -196,6 +201,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                     value={form.confirmPassword}
                     onChange={(event) => {
                       setSubmitted(false);
+                      setPasteBlocked(false);
                       setForm((current) => ({
                         ...current,
                         confirmPassword: event.target.value,
@@ -206,7 +212,11 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                       setShowConfirmation((current) => !current)
                     }
                     invalid={submitted && !passwordsMatch}
+                    inputProps={noPasteProps(() => setPasteBlocked(true))}
                   />
+                  {pasteBlocked && (
+                    <p role="alert" className="-mt-2 text-sm font-semibold text-[#b91c1c]">{typeAgainMessage}</p>
+                  )}
 
                   {submitted && !form.confirmPassword && (
                     <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-semibold text-[#b91c1c]">

@@ -1,33 +1,58 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import API from "../utils/api";
 import { messages } from "../utils/messages";
+import { defaultRetention, legalDocuments, retentionBullets } from "../utils/legalDocuments";
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
 
+// The two documents a person agrees to, in this order.
+const agreedDocuments = ["Privacy Notice", "Terms of Use"];
+
 // First login (and after the notice changes): the person must agree to the
-// Privacy Notice and Terms of Use before the portal opens. The server records
-// the date and version (POST /auth/privacy/accept) and allows nothing else
-// until then. onDone() continues; onOpenLegal(page) shows the full notice;
-// onLogout() goes back to the login page.
+// Privacy Notice and Terms of Use before the portal opens. The full text is
+// in a scroll box; the agreement box can be ticked once the end is reached,
+// and is then ticked for them (they can untick it). "Continue" records the
+// date and version on the server (POST /auth/privacy/accept), which allows
+// nothing else until then. onDone() continues; onOpenLegal(page) shows a
+// document on its own page; onLogout() goes back to the login page.
 export default function PrivacyConsentPage({ account, onDone, onOpenLegal, onLogout }) {
   const [agreed, setAgreed] = useState(false);
+  const [readToEnd, setReadToEnd] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const student = account?.role === "student";
+  const boxRef = useRef(null);
   // The school's retention settings (GET /auth/privacy), with the defaults.
-  const [kept, setKept] = useState({ loginActivityDays: 90, auditLogDays: 365, schoolMailDays: 365, messageExtraSchoolYears: 1 });
+  const [retention, setRetention] = useState(defaultRetention);
   useEffect(() => {
     API.get("/auth/privacy")
-      .then((response) => setKept((current) => ({ ...current, ...response.data.data.retention })))
+      .then((response) => setRetention((current) => ({ ...current, ...response.data.data.retention })))
       .catch(() => {});
   }, []);
-  const span = (count) => (count % 365 === 0 ? `${count / 365} ${count === 365 ? "year" : "years"}` : `${count} days`);
+
+  // The end of the text is reached (or the text fits without scrolling).
+  const checkEnd = useCallback(() => {
+    const box = boxRef.current;
+    if (!box || readToEnd) return;
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 8) {
+      setReadToEnd(true);
+      setAgreed(true);
+      setError("");
+    }
+  }, [readToEnd]);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return undefined;
+    const observer = new ResizeObserver(checkEnd);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [checkEnd]);
 
   const accept = async (event) => {
     event.preventDefault();
     if (!agreed) {
-      setError("Agreement is required.");
+      setError(readToEnd ? "Agreement is required." : "Scroll to the end to continue.");
       return;
     }
     setBusy(true);
@@ -40,12 +65,6 @@ export default function PrivacyConsentPage({ account, onDone, onOpenLegal, onLog
       setBusy(false);
     }
   };
-
-  const link = (page) => (
-    <button type="button" onClick={() => onOpenLegal(page)} className="font-semibold text-[#861f2d] underline-offset-2 hover:underline">
-      {page}
-    </button>
-  );
 
   return (
     <main className="login-viewport min-h-screen bg-[#f7f2eb] text-[#292524]">
@@ -73,26 +92,49 @@ export default function PrivacyConsentPage({ account, onDone, onOpenLegal, onLog
             <h1 className="mt-1 text-2xl font-bold text-[#292524]">Privacy Notice and Terms of Use</h1>
             <p className="mt-1 text-sm text-[#57534e]">{account?.account}</p>
 
-            <ul className="mt-5 list-disc space-y-2 pl-5 text-sm leading-6 text-[#44403c]">
-              <li>TraiSki keeps your account details, class records, schoolwork, messages and login records (date, device, IP address) to run your classes and keep accounts safe.</li>
-              <li>Teachers see only what they need for their classes; contact and guardian details are seen only by school administrators.</li>
-              <li>
-                Login records are kept {span(kept.loginActivityDays)}, audit records {span(kept.auditLogDays)}, School Mail {span(kept.schoolMailDays)}, and messages for the school year
-                plus {kept.messageExtraSchoolYears} {kept.messageExtraSchoolYears === 1 ? "year" : "years"}. Grades and class records are kept as school records.
-              </li>
-              <li>You may ask the SRTVHS Data Protection Officer to see or correct your information.</li>
-            </ul>
-            <p className="mt-3 text-sm text-[#57534e]">Read the full {link("Privacy Notice")} and {link("Terms of Use")}.</p>
+            <div
+              ref={boxRef}
+              onScroll={checkEnd}
+              tabIndex={0}
+              aria-label="Privacy Notice and Terms of Use"
+              className="mt-4 max-h-72 overflow-y-auto rounded-xl border border-[#d6d3d1] bg-[#fafaf9] px-4 py-3 text-sm leading-6 text-[#44403c] outline-none focus:border-[#861f2d]"
+            >
+              {agreedDocuments.map((key) => (
+                <section key={key} className="mb-4">
+                  <h2 className="text-base font-bold text-[#292524]">
+                    {key}{" "}
+                    <button type="button" onClick={() => onOpenLegal(key)} className="text-xs font-semibold text-[#861f2d] hover:underline">
+                      Open full page
+                    </button>
+                  </h2>
+                  {legalDocuments[key].sections.map((section) => (
+                    <div key={section.title} className="mt-3">
+                      <h3 className="font-semibold text-[#292524]">{section.title}</h3>
+                      {section.paragraphs?.map((paragraph) => <p key={paragraph} className="mt-1">{paragraph}</p>)}
+                      {(section.bullets || section.retention) && (
+                        <ul className="mt-1 list-disc space-y-1 pl-5">
+                          {(section.retention ? retentionBullets(retention) : section.bullets).map((bullet) => <li key={bullet}>{bullet}</li>)}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </section>
+              ))}
+              <p className="border-t border-[#e7e5e4] pt-3 text-xs font-semibold text-[#57534e]">End of the Privacy Notice and Terms of Use.</p>
+            </div>
+
             {student && (
               <p className="mt-4 rounded-xl border border-[#fde68a] bg-[#fffbeb] px-4 py-3 text-sm leading-6 text-[#78350f]">
                 Your parent or guardian has been informed about how TraiSki uses your information, as provided by the school during enrollment.
               </p>
             )}
 
-            <label className="mt-5 flex items-start gap-3 rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3 text-sm text-[#292524]">
+            {!readToEnd && <p className="mt-4 text-xs font-semibold text-[#57534e]">Scroll to the end to continue.</p>}
+            <label className={`mt-2 flex items-start gap-3 rounded-xl border bg-[#ffffff] px-4 py-3 text-sm text-[#292524] ${readToEnd ? "border-[#d6d3d1]" : "border-[#e7e5e4] opacity-60"}`}>
               <input
                 type="checkbox"
                 checked={agreed}
+                disabled={!readToEnd}
                 onChange={(event) => {
                   setAgreed(event.target.checked);
                   setError("");

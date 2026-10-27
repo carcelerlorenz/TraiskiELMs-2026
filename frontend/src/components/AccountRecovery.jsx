@@ -5,6 +5,7 @@ import PasswordChecklist from "./PasswordChecklist";
 import { meetsPasswordRules, passwordRuleMessage } from "../utils/passwordRules";
 import { localMobile } from "../utils/phone";
 import { messages } from "../utils/messages.js";
+import { noPasteProps, typeAgainMessage } from "../utils/noPaste";
 
 const fieldClass =
   "mt-2 w-full rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3.5 text-base text-[#292524] outline-none focus:border-school-red focus:ring-2 focus:ring-school-red/10";
@@ -292,7 +293,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
           <PasswordChecklist value={password} />
           <label htmlFor="recover-confirm" className="block text-sm font-black text-[#292524]">
             Confirm new password
-            <input maxLength={128} id="recover-confirm" type={showPassword ? "text" : "password"} value={confirm} onChange={(event) => { setConfirm(event.target.value); setError(""); }} autoComplete="new-password" className={fieldClass} />
+            <input maxLength={128} id="recover-confirm" type={showPassword ? "text" : "password"} value={confirm} onChange={(event) => { setConfirm(event.target.value); setError(""); }} autoComplete="new-password" className={fieldClass} {...noPasteProps(() => setError(typeAgainMessage))} />
           </label>
           {errorBox}
           <div className="flex items-center gap-4">

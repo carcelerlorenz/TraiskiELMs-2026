@@ -41,16 +41,21 @@ try {
   await p.getByLabel(/Email or username/i).fill("zz.audit.constudent"); await p.locator("input[type=password]").fill(pw);
   await p.getByRole("button", { name: "Log in", exact: true }).click(); await p.waitForTimeout(3000);
   let text = await p.locator("body").innerText();
-  check("consent page after login, retention from settings", /Login records are kept 180 days|Login records are kept d/.test(text) && /Privacy Notice and Terms of Use/.test(text) && /I have read and agree to the Privacy Notice and Terms of Use\./.test(text));
+  check("consent page: full notice in a box, retention from settings", /Privacy Notice and Terms of Use/.test(text) && /Login records \(date, time, device and IP address of each login\): \d+/.test(text) && /SRTVHS Data Protection Officer/.test(text) && !/To be provided/.test(text));
   check("students: parent or guardian sentence", /parent or guardian has been informed/.test(text));
+  check("box not yet read: hint, checkbox off and locked", /Scroll to the end to continue\./.test(text) && await p.getByRole("checkbox").isDisabled() && !(await p.getByRole("checkbox").isChecked()));
   await p.getByRole("button", { name: "Continue" }).click(); await p.waitForTimeout(500);
-  check("Continue without the box: 'Agreement is required.'", /Agreement is required\./.test(await p.locator("body").innerText()));
-  await p.getByRole("button", { name: "Privacy Notice", exact: true }).click(); await p.waitForTimeout(1500);
+  check("Continue before reading: 'Scroll to the end to continue.'", (await p.getByRole("alert").innerText()).includes("Scroll to the end to continue."));
+  await p.getByRole("button", { name: "Open full page" }).first().click(); await p.waitForTimeout(1500);
   text = await p.locator("body").innerText();
-  check("full notice opens, no placeholders, retention listed", /SRTVHS Data Protection Officer/.test(text) && !/To be provided/.test(text) && /School Mail messages: 1 year/.test(text) && /Activity \(audit\) records: 1 year/.test(text));
-  await p.screenshot({ path: "consent-notice.png", fullPage: true });
+  check("full notice page opens", /School Mail messages: 1 year/.test(text) && /Activity \(audit\) records: 1 year/.test(text));
   await p.goBack(); await p.waitForTimeout(1200);
   check("Back returns to the consent page", /I have read and agree/.test(await p.locator("body").innerText()));
+  await p.getByLabel("Privacy Notice and Terms of Use", { exact: true }).evaluate((box) => { box.scrollTop = box.scrollHeight; box.dispatchEvent(new Event("scroll")); });
+  await p.waitForTimeout(400);
+  check("at the end: checkbox unlocked and ticked by itself, hint gone", await p.getByRole("checkbox").isEnabled() && await p.getByRole("checkbox").isChecked() && !/Scroll to the end to continue\./.test(await p.locator("body").innerText()));
+  await p.getByRole("checkbox").uncheck();
+  check("it can be unticked", !(await p.getByRole("checkbox").isChecked()));
   await p.getByRole("checkbox").check(); await p.screenshot({ path: "consent-page.png" });
   await p.getByRole("button", { name: "Continue" }).click(); await p.waitForTimeout(3500);
   check("after agreeing: the portal opens", await p.locator("aside").first().isVisible());
@@ -60,10 +65,26 @@ try {
 
   // a teacher: no guardian sentence; an older sign-in is stopped too
   const t = await call("POST", "/auth/login", { username: "zz.audit.conteacher", password: pw });
+  await db.query("UPDATE user_profiles SET must_change_password = 1, password_updated_at = NOW() WHERE user_id = ?", [teacher]);
   const tctx = await b.newContext({ viewport: { width: 390, height: 844 } }); const tp = await tctx.newPage(); tp.on("pageerror", (e) => errors.push(e.message));
   await tp.goto("http://localhost:5173/"); await tp.waitForTimeout(1000);
   await tp.getByLabel(/Email or username/i).fill("zz.audit.conteacher"); await tp.locator("input[type=password]").fill(pw);
   await tp.getByRole("button", { name: "Log in", exact: true }).click(); await tp.waitForTimeout(3000);
+  // First the new password: "Confirm new password" refuses a paste.
+  const confirmField = tp.getByPlaceholder("Confirm new password", { exact: true });
+  await confirmField.evaluate((input) => {
+    const data = new DataTransfer(); data.setData("text/plain", "Pasted!Secret2026x");
+    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await tp.waitForTimeout(300);
+  check("confirm password: paste blocked, 'Type your password again.'", await confirmField.inputValue() === "" && /Type your password again\./.test(await tp.locator("body").innerText()));
+  const newPw = "Consent!Next2026xy";
+  await tp.getByPlaceholder("New password", { exact: true }).fill(newPw);
+  check("new password field still accepts paste (fill works)", await tp.getByPlaceholder("New password", { exact: true }).inputValue() === newPw);
+  await confirmField.pressSequentially(newPw);
+  check("typing in confirm clears the message", !/Type your password again\./.test(await tp.locator("body").innerText()));
+  await tp.getByRole("button", { name: /Change password|Save password|Update password/ }).first().click(); await tp.waitForTimeout(2500);
+  await tp.getByRole("button", { name: /Continue/ }).first().click().catch(() => {}); await tp.waitForTimeout(2000);
   text = await tp.locator("body").innerText();
   check("teacher: consent page without the guardian sentence", /I have read and agree/.test(text) && !/parent or guardian/.test(text));
   check("phone: no sideways scroll", await tp.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
