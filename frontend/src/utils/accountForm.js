@@ -23,6 +23,10 @@ export const nameError = (value, max = 50) => {
   return "";
 };
 
+// While typing (or pasting) a name: only letters (ñ and accents too), spaces,
+// hyphens, periods and apostrophes stay; numbers and symbols never appear.
+export const nameCharactersOnly = (value) => value.replace(/[^\p{L}\p{M} .'-]/gu, "");
+
 // "  juan   dela cruz " -> "Juan Dela Cruz"; "o'neil" -> "O'Neil". Only first
 // letters are raised, so "McDonald" stays as typed.
 export const tidyName = (value) =>

@@ -3,7 +3,7 @@ import { GraduationCap, Presentation, ShieldCheck } from "lucide-react";
 import { savedUserIsOwner } from "../../utils/savedUser";
 import { AdminModal, adminFieldClass, adminPrimaryButton, adminSecondaryButton } from "../../components/admin/AdminUI";
 import { schoolDomain, suggestUsername } from "../../utils/accountHelpers";
-import { accountErrors, accountFieldOrder, tidyName } from "../../utils/accountForm";
+import { accountErrors, accountFieldOrder, nameCharactersOnly, tidyName } from "../../utils/accountForm";
 import { adminRequests } from "../../utils/adminApi";
 import { localMobile, meetsPhoneRule } from "../../utils/phone";
 
@@ -159,7 +159,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
 
   const nameInput = (key, label, placeholder) => (
     <Field id={`account-${key}`} label={label} error={errors[key]} note={limitNote(draft[key], 50)}>
-      <input {...inputProps(key)} maxLength={50} value={draft[key]} onChange={(event) => changeName(key, event.target.value)} onBlur={() => { touch(key); tidy(key); }} placeholder={placeholder} />
+      <input {...inputProps(key)} maxLength={50} value={draft[key]} onChange={(event) => changeName(key, nameCharactersOnly(event.target.value))} onBlur={() => { touch(key); tidy(key); }} placeholder={placeholder} />
     </Field>
   );
 
@@ -258,7 +258,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
             {draft.role === "Student" && (
               <>
                 <Field id="account-guardianName" label="Guardian's name" error={errors.guardianName} note={limitNote(draft.guardianName, 100)}>
-                  <input {...inputProps("guardianName")} maxLength={100} value={draft.guardianName} onChange={(event) => set({ guardianName: event.target.value })} onBlur={() => { touch("guardianName"); tidy("guardianName"); }} placeholder="e.g. Maria Dela Cruz" />
+                  <input {...inputProps("guardianName")} maxLength={100} value={draft.guardianName} onChange={(event) => set({ guardianName: nameCharactersOnly(event.target.value) })} onBlur={() => { touch("guardianName"); tidy("guardianName"); }} placeholder="e.g. Maria Dela Cruz" />
                 </Field>
                 <Field id="account-guardianContact" label="Guardian's mobile number" error={errors.guardianContact}>
                   <PhoneInput id="account-guardianContact" value={draft.guardianContact} onChange={(guardianContact) => set({ guardianContact })} onBlur={() => touch("guardianContact")} invalid={Boolean(errors.guardianContact)} />
