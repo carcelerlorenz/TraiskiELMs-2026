@@ -30,7 +30,7 @@ try {
   await guardian.pressSequentially("Maria2 Dela Cruz!");
   check("numbers and symbols are skipped: 'Maria Dela Cruz'", await guardian.inputValue() === "Maria Dela Cruz", await guardian.inputValue());
   await guardian.fill(""); await guardian.fill("Ma. Niña O'Neil-Sto. Tomas 123");
-  check("pasting: letters, ñ, periods, apostrophes, hyphens stay", await guardian.inputValue() === "Ma. Niña O'Neil-Sto. Tomas ", await guardian.inputValue());
+  check("pasting: letters and ñ stay; periods, apostrophes, hyphens and numbers go", await guardian.inputValue() === "Ma Niña ONeilSto Tomas ", await guardian.inputValue());
   const first = p.locator("#account-firstName"), last = p.locator("#account-lastName");
   await first.pressSequentially("Jake7"); await last.pressSequentially("Dela Cruz9#");
   check("first and last name skip numbers too", await first.inputValue() === "Jake" && await last.inputValue() === "Dela Cruz", `${await first.inputValue()} | ${await last.inputValue()}`);

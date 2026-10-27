@@ -1,5 +1,5 @@
 import pool from "../config/database.js";
-import { minLengthFor, passwordProblem, temporaryPassword } from "../utils/passwordRules.js";
+import { minLengthFor, passwordProblem, personalTemporaryPassword } from "../utils/passwordRules.js";
 import { clearLoginLock, loginMaxTries } from "../middleware/rateLimit.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
@@ -30,6 +30,7 @@ const userSelect = `
         u.created_at,
         IF(u.role = 'teacher', p.class_name, NULL) AS class_name,
         IF(u.role = 'student', p.lrn, NULL) AS lrn,
+        IF(u.role = 'teacher', p.employee_id, NULL) AS employee_id,
         (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
          FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
          WHERE e.student_id = u.user_id AND c.status = 'active') AS enrolled_sections,
@@ -66,16 +67,18 @@ function withoutLoginData(user, owner) {
 const schoolDomain = "srtvhs.edu.ph";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const usernamePattern = /^[A-Za-z0-9._@-]{3,30}$/;
-// Names: letters (ñ and accents too), spaces, hyphens, periods and
-// apostrophes, starting with a letter. No numbers or other symbols.
-const namePattern = /^\p{L}[\p{L}\p{M} .'-]*$/u;
+// Names: letters only (ñ and accents too), words separated by one space:
+// "Dela Cruz", "Ma Clara". No numbers, periods, hyphens or other symbols.
+const namePattern = /^\p{L}[\p{L}\p{M}]*(?: \p{L}[\p{L}\p{M}]*)*$/u;
+// Spaces at the ends removed and repeated spaces made one.
+export const cleanName = (value) => String(value ?? "").trim().replace(/\s+/g, " ");
 // Also refuses names that are not real, like "ssssss": the same letter 3
 // times in a row, or a word of 4+ letters with no vowel ("Ng" is fine).
 // The label is kept for callers that show the message away from the field.
 export function nameProblem(label, value) {
-    if (!namePattern.test(value)) return "Invalid name.";
+    if (!namePattern.test(value)) return "Letters only.";
     const plain = value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-    if (/(\p{L})\1\1/u.test(plain) || plain.split(/[\s.'-]+/).some((word) => word.length >= 4 && !/[aeiouy]/.test(word))) {
+    if (/(\p{L})\1\1/u.test(plain) || plain.split(/\s+/).some((word) => word.length >= 4 && !/[aeiouy]/.test(word))) {
         return "Invalid name.";
     }
     return "";
@@ -93,16 +96,18 @@ const problemResponse = (res, problem, status = 400) =>
 // strict = false for a status-only change (deactivate/reactivate), so an older
 // account with a name or email from before these rules can still be switched.
 function accountProblem({ first_name, last_name, email, username }, strict = true) {
-    const first = String(first_name ?? "").trim();
-    const last = String(last_name ?? "").trim();
+    const first = cleanName(first_name);
+    const last = cleanName(last_name);
     const mail = String(email ?? "").trim();
     if (!first) return fieldProblem("firstName", "First name is required.");
     if (!last) return fieldProblem("lastName", "Last name is required.");
     if (first.length > 50) return fieldProblem("firstName", "Maximum 50 characters.");
     if (last.length > 50) return fieldProblem("lastName", "Maximum 50 characters.");
     if (strict) {
-        if (nameProblem("First name", first)) return fieldProblem("firstName", "Invalid name.");
-        if (nameProblem("Last name", last)) return fieldProblem("lastName", "Invalid name.");
+        const firstBad = nameProblem("First name", first);
+        if (firstBad) return fieldProblem("firstName", firstBad);
+        const lastBad = nameProblem("Last name", last);
+        if (lastBad) return fieldProblem("lastName", lastBad);
     }
     if (!emailPattern.test(mail) || mail.length > 60) return fieldProblem("emailName", "Invalid email address.");
     if (strict && !mail.toLowerCase().endsWith(`@${schoolDomain}`)) return fieldProblem("emailName", `Email must end in @${schoolDomain}.`);
@@ -166,11 +171,13 @@ export async function checkAccountFields(req, res) {
     }
 }
 
-// A student's LRN: empty, or 12 digits that no other account uses. Returns a message or "".
+// A student's LRN: 12 digits that no other account uses (required for a new
+// student; older accounts may still have none). Returns a message or "".
 const cleanLrn = (value) => String(value ?? "").replace(/\s+/g, "");
 async function lrnProblem(body, userId = null) {
     const lrn = cleanLrn(body.lrn);
-    if (body.role !== "student" || !lrn) return "";
+    if (body.role !== "student") return "";
+    if (!lrn) return userId ? "" : fieldProblem("lrn", "LRN is required.");
     if (!/^\d{12}$/.test(lrn)) return fieldProblem("lrn", "LRN must be 12 digits.");
     const [[taken]] = await pool.query(
         `SELECT u.first_name, u.last_name FROM user_profiles p JOIN users u ON u.user_id = p.user_id
@@ -178,6 +185,18 @@ async function lrnProblem(body, userId = null) {
         [lrn, userId ?? 0]
     );
     return taken ? fieldProblem("lrn", "LRN already exists.") : "";
+}
+
+// A teacher's Employee ID: 4 to 20 letters and numbers that no other account
+// uses (required for a new teacher). Saved in capital letters.
+const cleanEmployeeId = (value) => String(value ?? "").replace(/\s+/g, "").toUpperCase();
+async function employeeIdProblem(body, userId = null) {
+    const employeeId = cleanEmployeeId(body.employee_id);
+    if (body.role !== "teacher") return "";
+    if (!employeeId) return userId ? "" : fieldProblem("employeeId", "Employee ID is required.");
+    if (!/^[A-Z0-9]{4,20}$/.test(employeeId)) return fieldProblem("employeeId", "Employee ID: 4 to 20 letters and numbers.");
+    const [[taken]] = await pool.query("SELECT 1 AS found FROM user_profiles WHERE employee_id = ? AND user_id <> ?", [employeeId, userId ?? 0]);
+    return taken ? fieldProblem("employeeId", "Employee ID already exists.") : "";
 }
 
 // An admin cannot lock themselves out, and the school always keeps at least
@@ -217,11 +236,12 @@ function profileProblem(body) {
         if (!phone) return fieldProblem(field, "Invalid mobile number.");
         body[key] = phone;
     }
-    const guardian = String(body.guardian_name ?? "").trim().replace(/\s+/g, " ");
+    const guardian = cleanName(body.guardian_name);
     if (guardian.length > 100) return fieldProblem("guardianName", "Maximum 100 characters.");
     if (String(body.address ?? "").trim().length > 200) return fieldProblem("address", "Maximum 200 characters.");
     if (String(body.class_name ?? "").trim().length > 60) return fieldProblem("advisory", "Maximum 60 characters.");
-    if (guardian && nameProblem("Guardian's name", guardian)) return fieldProblem("guardianName", "Invalid name.");
+    const guardianBad = guardian && nameProblem("Guardian's name", guardian);
+    if (guardianBad) return fieldProblem("guardianName", guardianBad);
     body.guardian_name = guardian;
     return "";
 }
@@ -232,11 +252,12 @@ function profileProblem(body) {
 async function saveProfile(userId, body) {
     await pool.query(
         `INSERT INTO user_profiles
-            (user_id, class_name, lrn, assignment, contact_number, address, guardian_name, guardian_contact)
-         VALUES (?, ?, ?, NULL, ?, ?, ?, ?)
+            (user_id, class_name, lrn, employee_id, assignment, contact_number, address, guardian_name, guardian_contact)
+         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
             class_name = VALUES(class_name),
             lrn = VALUES(lrn),
+            employee_id = COALESCE(VALUES(employee_id), employee_id),
             assignment = NULL,
             contact_number = VALUES(contact_number),
             address = VALUES(address),
@@ -246,6 +267,7 @@ async function saveProfile(userId, body) {
             userId,
             body.role === "teacher" ? String(body.class_name ?? "").trim().slice(0, 100) || null : null,
             body.role === "student" ? cleanLrn(body.lrn) || null : null,
+            body.role === "teacher" ? cleanEmployeeId(body.employee_id) || null : null,
             body.contact_number || null,
             body.address || null,
             body.guardian_name || null,
@@ -282,22 +304,29 @@ export async function getUsers(req, res) {
 // CREATE USER
 export async function createUser(req, res) {
     try {
+        req.body.first_name = cleanName(req.body.first_name);
+        req.body.last_name = cleanName(req.body.last_name);
         const {
             first_name,
             last_name,
             email,
             username,
-            password,
             role
         } = req.body;
         const status = req.body.status || "active";
+        // Students and teachers: last name + LRN / Employee ID, made here (the
+        // page cannot choose it). Admins: the random password from the page.
+        const personal = role === "student" || role === "teacher";
+        const password = personal
+            ? personalTemporaryPassword(last_name, role === "student" ? cleanLrn(req.body.lrn) : cleanEmployeeId(req.body.employee_id))
+            : req.body.password;
 
         if (
             !first_name ||
             !last_name ||
             !email ||
             !username ||
-            !password ||
+            (!personal && !password) ||
             !role
         ) {
             return res.status(400).json({
@@ -322,9 +351,9 @@ export async function createUser(req, res) {
             });
         }
 
-        const problem = accountProblem(req.body) || profileProblem(req.body) || await lrnProblem(req.body);
+        const problem = accountProblem(req.body) || profileProblem(req.body) || await lrnProblem(req.body) || await employeeIdProblem(req.body);
         if (problem) return problemResponse(res, problem);
-        const passwordIssue = passwordProblem(password, { minLength: minLengthFor({ role }) });
+        const passwordIssue = personal ? "" : passwordProblem(password, { minLength: minLengthFor({ role }) });
         if (passwordIssue) {
             return res.status(400).json({ success: false, message: passwordIssue });
         }
@@ -350,12 +379,11 @@ export async function createUser(req, res) {
         );
 
         await saveProfile(result.insertId, req.body);
-        if (req.body.must_change_password) {
-            await pool.query(
-                "UPDATE user_profiles SET must_change_password = 1, password_updated_at = NOW() WHERE user_id = ?",
-                [result.insertId]
-            );
-        }
+        // Every new account changes its temporary password at first login.
+        await pool.query(
+            "UPDATE user_profiles SET must_change_password = 1, password_updated_at = NOW() WHERE user_id = ?",
+            [result.insertId]
+        );
         await logActivity(req, "Account created", `${first_name} ${last_name}`, "User");
         await notifyBySchoolMail(result.insertId, schoolMailNotices.welcome({ email: String(email).trim(), username: String(username).trim() }));
 
@@ -365,6 +393,8 @@ export async function createUser(req, res) {
         res.status(201).json({
             success: true,
             message: "User created.",
+            // Shown once in the "Account created" pop-up.
+            temporary_password: password,
             data: users[0]
         });
 
@@ -404,10 +434,12 @@ function roleFrom(value) {
 
 async function checkImportRows(input) {
     const [existing] = await pool.query(
-        "SELECT u.first_name, u.last_name, u.email, u.username, u.role, p.lrn FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id"
+        "SELECT u.first_name, u.last_name, u.email, u.username, u.role, p.lrn, p.employee_id FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id"
     );
     const byLrn = new Map(existing.filter((user) => user.lrn).map((user) => [user.lrn, user]));
     const lrnsInFile = new Set();
+    const byEmployeeId = new Map(existing.filter((user) => user.employee_id).map((user) => [user.employee_id, user]));
+    const employeeIdsInFile = new Set();
     const usedUsernames = new Set(existing.map((user) => user.username.toLowerCase()));
     const usedEmails = new Set(existing.map((user) => user.email.toLowerCase()));
     const people = new Map(existing.map((user) => [personKey(user.role, user.first_name, user.last_name), user]));
@@ -418,13 +450,14 @@ async function checkImportRows(input) {
     return input.map((raw, index) => {
         const row = {
             line: Number(raw.line) || index + 2,
-            first_name: cleanText(raw.first_name),
-            last_name: cleanText(raw.last_name),
+            first_name: cleanName(raw.first_name),
+            last_name: cleanName(raw.last_name),
             role: roleFrom(raw.role),
             section: cleanText(raw.section),
             email: cleanText(raw.email).toLowerCase(),
             username: cleanText(raw.username),
             lrn: cleanLrn(raw.lrn),
+            employee_id: cleanEmployeeId(raw.employee_id),
             contact_number: cleanText(raw.contact_number),
             guardian_name: cleanText(raw.guardian_name),
             guardian_contact: cleanText(raw.guardian_contact),
@@ -436,7 +469,19 @@ async function checkImportRows(input) {
         if (!row.first_name || !row.last_name) return fail("First and last name are required.");
         if (!row.role) return fail(`Invalid role: ${cleanText(raw.role)}.`);
         if (row.role !== "student") row.lrn = "";
+        if (row.role !== "teacher") row.employee_id = "";
+        // Names: letters only (checked here so the sheet names the column).
+        for (const [key, label] of [["first_name", "First name"], ["last_name", "Last name"]]) {
+            const bad = nameProblem(label, row[key]);
+            if (bad) return fail(`${label}: ${bad}`);
+        }
+        if (row.role === "student" && !row.lrn) return fail("LRN is required.");
         if (row.lrn && !/^\d{12}$/.test(row.lrn)) return fail("LRN must be 12 digits.");
+        if (row.role === "teacher" && !row.employee_id) return fail("Employee ID is required.");
+        if (row.employee_id && !/^[A-Z0-9]{4,20}$/.test(row.employee_id)) return fail("Employee ID: 4 to 20 letters and numbers.");
+        if (row.employee_id && byEmployeeId.has(row.employee_id)) return skip(`Already has an account (${byEmployeeId.get(row.employee_id).username}).`);
+        if (row.employee_id && employeeIdsInFile.has(row.employee_id)) return skip("This Employee ID is listed more than once in this file.");
+        if (row.employee_id) employeeIdsInFile.add(row.employee_id);
         if (row.lrn && byLrn.has(row.lrn)) return skip(`Already has an account (${byLrn.get(row.lrn).username}).`);
         if (row.lrn && lrnsInFile.has(row.lrn)) return skip("This LRN is listed more than once in this file.");
         if (row.lrn) lrnsInFile.add(row.lrn);
@@ -468,6 +513,7 @@ async function checkImportRows(input) {
             if (!phone) return fail(`${label}: Invalid mobile number.`);
             row[key] = phone;
         }
+        row.guardian_name = cleanName(row.guardian_name);
         if (row.guardian_name) {
             const bad = nameProblem("Guardian's name", row.guardian_name);
             if (bad) return fail(`Guardian's name: ${bad}`);
@@ -513,7 +559,8 @@ export async function importUsers(req, res) {
             return res.status(400).json({ success: false, message: "No valid rows to import." });
         }
 
-        for (const row of ready) row.password = temporaryPassword(minLengthFor(row));
+        // Last name + LRN / Employee ID, changed at first login.
+        for (const row of ready) row.password = personalTemporaryPassword(row.last_name, row.role === "student" ? row.lrn : row.employee_id);
         const hashes = await Promise.all(ready.map((row) => bcrypt.hash(row.password, 10)));
         const [classRows] = await connection.query("SELECT class_id, name FROM classes WHERE status = 'active'");
 
@@ -526,9 +573,9 @@ export async function importUsers(req, res) {
             );
             row.user_id = result.insertId;
             await connection.query(
-                `INSERT INTO user_profiles (user_id, class_name, lrn, contact_number, guardian_name, guardian_contact, address, must_change_password, password_updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, 1, NOW())`,
-                [row.user_id, row.role === "teacher" ? row.section.slice(0, 100) || null : null, row.lrn || null,
+                `INSERT INTO user_profiles (user_id, class_name, lrn, employee_id, contact_number, guardian_name, guardian_contact, address, must_change_password, password_updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NOW())`,
+                [row.user_id, row.role === "teacher" ? row.section.slice(0, 100) || null : null, row.lrn || null, row.employee_id || null,
                     row.contact_number || null, row.guardian_name || null, row.guardian_contact || null, row.address || null]
             );
             const classIds = row.role === "student" && row.section
@@ -863,7 +910,7 @@ export async function updateUser(req, res) {
         }
 
         const [existingUser] = await pool.query(
-            "SELECT user_id, status FROM users WHERE user_id = ?",
+            "SELECT user_id, status, role FROM users WHERE user_id = ?",
             [id]
         );
 
@@ -873,12 +920,19 @@ export async function updateUser(req, res) {
                 message: "User not found."
             });
         }
+        // A role is set when the account is created and never changes.
+        if (role !== existingUser[0].role) {
+            return res.status(400).json({ success: false, message: "Role can't be changed." });
+        }
+        req.body.first_name = cleanName(req.body.first_name);
+        req.body.last_name = cleanName(req.body.last_name);
 
         const fullEdit = req.body.profile !== false;
         const problem = accountProblem(req.body, fullEdit)
             || (fullEdit ? profileProblem(req.body) : "")
             || await adminLockoutProblem(req, id, role, status)
-            || (fullEdit ? await lrnProblem(req.body, id) : "");
+            || (fullEdit ? await lrnProblem(req.body, id) : "")
+            || (fullEdit ? await employeeIdProblem(req.body, id) : "");
         if (problem) return problemResponse(res, problem);
 
         // A status-only change sends no contact number, so only the username and email are checked.
@@ -890,7 +944,7 @@ export async function updateUser(req, res) {
              SET first_name = ?, last_name = ?, email = ?,
                  username = ?, role = ?, status = ?
              WHERE user_id = ?`,
-            [String(first_name).trim(), String(last_name).trim(), String(email).trim(), String(username).trim(), role, status, id]
+            [req.body.first_name, req.body.last_name, String(email).trim(), String(username).trim(), role, status, id]
         );
 
         // Status-only toggles (deactivate/reactivate) do not send profile fields.

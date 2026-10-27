@@ -72,6 +72,7 @@ export function toUser(row) {
     ...placement(row, role),
     advisory: role === "Teacher" ? row.class_name ?? "" : "",
     lrn: role === "Student" ? row.lrn ?? "" : "",
+    employeeId: role === "Teacher" ? row.employee_id ?? "" : "",
     id: userKey(row.user_id),
     dbId: row.user_id,
     name: `${row.first_name} ${row.last_name}`.trim(),
@@ -113,6 +114,7 @@ function userPayload(user) {
     status: user.status.toLowerCase(),
     class_name: user.role === "Teacher" ? user.advisory?.trim() ?? "" : "",
     lrn: user.role === "Student" ? (user.lrn ?? "").replace(/\s+/g, "") : "",
+    employee_id: user.role === "Teacher" ? (user.employeeId ?? "").trim() : "",
     contact_number: toMobile(localMobile(user.contactNumber)),
     address: user.address,
     guardian_name: user.guardianName,
@@ -301,8 +303,11 @@ export const adminRequests = {
   // One account with its ID photo (the list leaves photos out to stay small).
   getUser: (userId) => API.get(`/users/${userId}`).then((response) => response.data.data),
   setUserPhoto: (userId, photo) => API.put(`/users/${userId}/photo`, { photo }),
-  // New accounts start with a temporary password the person changes at first sign-in.
-  createUser: (user) => API.post("/users", { ...userPayload(user), password: user.password, must_change_password: true }),
+  // New accounts start with a temporary password the person changes at first
+  // sign-in. Students and teachers: the server makes it (last name + LRN /
+  // Employee ID) and sends it back once; admins: the random one sent here.
+  createUser: (user) =>
+    API.post("/users", { ...userPayload(user), password: user.password, must_change_password: true }).then((response) => response.data),
   updateUser: (user) => API.put(`/users/${user.dbId}`, userPayload(user)),
   // Which of username / email / contact another account already uses (while typing).
   checkAccount: (params) => API.get("/users/check", { params }).then((response) => response.data.data),

@@ -1,5 +1,5 @@
 import pool from "../config/database.js";
-import { minLengthFor, ownerMinLength, passwordProblem } from "../utils/passwordRules.js";
+import { minLengthFor, ownerMinLength, passwordProblem, temporaryPasswordDays } from "../utils/passwordRules.js";
 import { logActivity } from "../utils/activityLog.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
@@ -664,7 +664,24 @@ async function loginWith(req, res, { ownerForm }) {
             await recordLogin(req, { userId: user.user_id, role: loginRole(user.role, superAdmin), result: "failed", reason: "inactive", method: "password" });
             return res.status(403).json({
                 success: false,
-                message: "Account inactive."
+                code: "ACCOUNT_DEACTIVATED",
+                message: "Account deactivated. Contact your school administrator."
+            });
+        }
+
+        // A temporary password not used within its days: only an admin reset helps.
+        const [[temporary]] = await pool.query(
+            `SELECT must_change_password = 1 AND password_updated_at < NOW() - INTERVAL ${temporaryPasswordDays} DAY AS expired
+             FROM user_profiles WHERE user_id = ?`,
+            [user.user_id]
+        );
+        if (temporary?.expired) {
+            await recordLogin(req, { userId: user.user_id, role: loginRole(user.role, superAdmin), result: "failed", reason: "inactive", method: "password" });
+            await logActivity(req, "Temporary password expired", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+            return res.status(403).json({
+                success: false,
+                code: "TEMPORARY_PASSWORD_EXPIRED",
+                message: "Temporary password expired. Contact your school administrator."
             });
         }
 

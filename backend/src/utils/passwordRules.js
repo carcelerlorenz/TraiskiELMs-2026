@@ -38,6 +38,17 @@ export function passwordProblem(password, { minLength = 8 } = {}) {
     return `Password requires ${list}.`;
 }
 
+// A student's or teacher's first temporary password: the last name (letters
+// only, no spaces or accents, first letter capital) and their LRN or Employee
+// ID: "Dela Cruz" + 136512090001 -> "Delacruz136512090001". Easy to hand out,
+// so it must be changed at first login and stops working after
+// temporaryPasswordDays days unused (auth.controller.js).
+export const temporaryPasswordDays = 7;
+export function personalTemporaryPassword(lastName, number) {
+    const letters = String(lastName ?? "").normalize("NFD").replace(/[^A-Za-z]/g, "").toLowerCase();
+    return `${letters.charAt(0).toUpperCase()}${letters.slice(1)}${String(number ?? "").toUpperCase()}`;
+}
+
 // Temporary passwords the admin hands out: 10 characters that pass the rule,
 // without look-alikes (0/O, 1/l/I) so they can be read aloud or copied by hand.
 const groups = ["ABCDEFGHJKMNPQRSTUVWXYZ", "abcdefghjkmnpqrstuvwxyz", "23456789", "@#!?"];

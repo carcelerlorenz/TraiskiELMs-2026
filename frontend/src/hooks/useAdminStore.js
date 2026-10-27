@@ -51,13 +51,16 @@ export default function useAdminStore() {
 
   const actions = useMemo(() => {
     // Runs a write, turns failures into readable errors, then refreshes.
+    // Returns what the request returned (e.g. a new account's temporary password).
     const run = async (request, reloadNames, fallback) => {
+      let result;
       try {
-        await request();
+        result = await request();
       } catch (error) {
         throw new Error(apiErrorMessage(error, fallback), { cause: error });
       }
       await reload([...reloadNames, "logs"]);
+      return result;
     };
     const find = (name, id) => stateRef.current[name].find((item) => item.id === id);
 

@@ -110,11 +110,12 @@ function UserManagement({ store }) {
     setSaveError("");
     setServerError(null);
     try {
-      await store.actions.saveUser(user);
+      const saved = await store.actions.saveUser(user);
       setErrorNotice("");
       setPasswordNotice(`${user.name}'s account was saved.`);
       setEditing(null);
-      if (!user.dbId) setSignInDetails({ name: user.name, username: user.username, email: `${user.emailName.trim()}@${schoolDomain}`, password: user.password });
+      // The temporary password the server made (last name + LRN / Employee ID), shown once.
+      if (!user.dbId) setSignInDetails({ name: user.name, username: user.username, email: `${user.emailName.trim()}@${schoolDomain}`, password: saved?.temporary_password ?? user.password });
     } catch (error) {
       const field = error.cause?.response?.data?.field;
       if (field) setServerError({ field, message: error.message });
@@ -130,11 +131,24 @@ function UserManagement({ store }) {
       setShowErrors(true);
       return;
     }
-    if (!editing.dbId && !meetsPasswordRules(editing.password ?? "", adminPasswordLength(editing))) {
+    // Admins get a random temporary password (students and teachers: last name + LRN / Employee ID).
+    if (!editing.dbId && editing.role === "Admin" && !meetsPasswordRules(editing.password ?? "", adminPasswordLength(editing))) {
       setSaveError(`The temporary password is too weak. ${passwordRuleMessage}`);
       return;
     }
     const user = { ...editing, name: `${editing.firstName.trim()} ${editing.lastName.trim()}` };
+    // A new account: confirm the role first; it can't be changed later.
+    if (!user.dbId) {
+      setConfirmation({
+        type: "saveUser",
+        user,
+        title: `Create ${user.role.toLowerCase()} account?`,
+        message: `${user.name} will be added as ${user.role === "Admin" ? "an" : "a"} ${user.role}. The role can't be changed later.`,
+        confirmLabel: "Create account",
+        variant: "warning",
+      });
+      return;
+    }
     const currentUser = store.users.find((item) => item.id === user.id);
     if (currentUser?.status === "Active" && user.status === "Inactive") {
       setConfirmation({

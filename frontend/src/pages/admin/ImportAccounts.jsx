@@ -4,7 +4,7 @@ import { AdminModal, adminPrimaryButton, adminSecondaryButton } from "../../comp
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { buildXlsx, readSpreadsheet, saveBlob } from "../../utils/xlsx";
 
-const templateHeaders = ["LRN (students)", "First name", "Last name", "Role", "Section", "Mobile number", "Guardian name", "Guardian mobile", "Home address", "Email (optional)", "Username (optional)"];
+const templateHeaders = ["LRN (students)", "Employee ID (teachers)", "First name", "Last name", "Role", "Section", "Mobile number", "Guardian name", "Guardian mobile", "Home address", "Email (optional)", "Username (optional)"];
 
 // Which column holds what, recognised from the header text. A school list
 // (like the SF1) often has a single "Name" column as "DELA CRUZ, JUAN".
@@ -16,6 +16,7 @@ const columnTests = [
   ["email", /email/],
   ["address", /address/],
   ["lrn", /^lrn|learnerreference/],
+  ["employee_id", /employee|^empid|^empno/],
   ["name", /(?=.*last)(?=.*first)/],
   ["first_name", /first|given/],
   ["last_name", /last|surname|family/],
@@ -85,6 +86,7 @@ function rowsFromSheet(sheet) {
       email: cell(row, "email"),
       username: cell(row, "username"),
       lrn: cell(row, "lrn"),
+      employee_id: cell(row, "employee_id"),
       contact_number: cell(row, "contact_number"),
       guardian_name: cell(row, "guardian_name"),
       guardian_contact: cell(row, "guardian_contact"),
@@ -160,8 +162,8 @@ export default function ImportAccounts({ store, onClose, onDone }) {
     const sheet = [
       ["TraiSki accounts. Give each person their username and temporary password; they choose their own password at first login."],
       [],
-      ["Last name", "First name", "LRN", "Role", "Section", "Username", "Email", "Temporary password"],
-      ...sorted.map((row) => [row.last_name, row.first_name, row.lrn ?? "", row.role === "teacher" ? "Teacher" : "Student", row.section, row.username, row.email, row.password]),
+      ["Last name", "First name", "LRN", "Employee ID", "Role", "Section", "Username", "Email", "Temporary password"],
+      ...sorted.map((row) => [row.last_name, row.first_name, row.lrn ?? "", row.employee_id ?? "", row.role === "teacher" ? "Teacher" : "Student", row.section, row.username, row.email, row.password]),
     ];
     saveBlob(buildXlsx("Accounts", sheet, { boldRows: [0, 2], widths: [18, 18, 15, 10, 14, 24, 32, 20], freezeRows: 3 }), `TraiSki new accounts ${new Date().toISOString().slice(0, 10)}.xlsx`);
     setDownloaded(true);
