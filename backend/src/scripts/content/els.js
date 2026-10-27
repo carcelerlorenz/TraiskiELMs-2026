@@ -7,7 +7,7 @@ export default {
         {
             title: "Earth Systems",
             description: "Interactions among the geosphere, atmosphere, and hydrosphere",
-            term: "1st Quarter",
+            term: "1st Term",
             assignment: "Earth Systems Activity",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -88,7 +88,7 @@ export default {
         {
             title: "Earth Materials",
             description: "Minerals, rocks, and internal processes",
-            term: "1st Quarter",
+            term: "1st Term",
             assignment: "Mineral Identification Report",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -176,7 +176,7 @@ export default {
         {
             title: "Exogenic Processes",
             description: "Weathering, erosion, and mass wasting",
-            term: "2nd Quarter",
+            term: "1st Term",
             assignment: "Exogenic Processes Activity",
             handout: {
                 objectives: [
@@ -335,7 +335,7 @@ export default {
         {
             title: "Endogenic Processes",
             description: "Magmatism, plate tectonics, and earthquakes",
-            term: "2nd Quarter",
+            term: "2nd Term",
             assignment: "Endogenic Processes Activity",
             handout: {
                 objectives: [
@@ -485,7 +485,7 @@ export default {
         {
             title: "Natural Hazards and Disaster Preparedness",
             description: "Geologic and hydrometeorological hazards in the Philippines",
-            term: "3rd Quarter",
+            term: "2nd Term",
             assignment: "Natural Hazards and Disaster Preparedness Activity",
             handout: {
                 objectives: [
@@ -647,7 +647,7 @@ export default {
         {
             title: "Life Processes",
             description: "Cells, organisms, ecosystems, and biodiversity",
-            term: "3rd Quarter",
+            term: "2nd Term",
             assignment: "Ecosystem Investigation",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -736,7 +736,7 @@ export default {
         {
             title: "Heredity and Genetics",
             description: "Genes, Mendelian inheritance, and DNA",
-            term: "3rd Quarter",
+            term: "3rd Term",
             assignment: "Heredity and Genetics Activity",
             handout: {
                 objectives: [
@@ -885,7 +885,7 @@ export default {
         {
             title: "Evolution and Natural Selection",
             description: "Evidence of evolution and how species change",
-            term: "3rd Quarter",
+            term: "3rd Term",
             assignment: "Evolution and Natural Selection Activity",
             handout: {
                 objectives: [

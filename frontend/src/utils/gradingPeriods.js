@@ -2,9 +2,9 @@ import API from "./api";
 
 // The grading periods set by an admin (Grading Periods page), loaded with the
 // teacher's classes. `gradingPeriods` is the active names in order; it starts
-// as SRTVHS's three quarters and is updated in place, so pages can import it
+// as SRTVHS's three terms and is updated in place, so pages can import it
 // directly.
-export const gradingPeriods = ["1st Quarter", "2nd Quarter", "3rd Quarter"];
+export const gradingPeriods = ["1st Term", "2nd Term", "3rd Term"];
 let current = gradingPeriods[0];
 
 // Today's period from the admin's dates; the first period when no dates are set.

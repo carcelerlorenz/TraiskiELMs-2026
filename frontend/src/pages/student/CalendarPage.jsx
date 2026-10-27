@@ -4,19 +4,47 @@ import CalendarBoard from "../../components/CalendarBoard";
 import { useStudentData } from "../../contexts/studentData";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import { getSchoolDateParts } from "../../utils/dateTime";
+import { clock, inClassRange, useSchedule } from "../../utils/schedule";
 
 // The student's deadlines on the calendar's kinds.
 const kindOf = { online_quiz: "quiz", assignment: "assignment", exam: "exam" };
 
-// The student's calendar: assignment and online quiz deadlines of their
-// subjects, and their own private notes.
+// The student's calendar: their section's classes, assignment and online
+// quiz deadlines of their subjects, and their own private notes.
 function CalendarPage({ initialSelectedDate, onBack }) {
   const { calendarEvents } = useStudentData();
   const today = getSchoolDateParts(useCurrentTime());
+  const { slots } = useSchedule();
+
+  // Classes repeat every week between the 2nd Term's dates (utils/schedule).
+  const classEvents = useCallback(
+    (year, monthIndex) => {
+      const days = new Date(year, monthIndex + 1, 0).getDate();
+      return slots
+        .filter((slot) => slot.kind !== "break")
+        .flatMap((slot) =>
+          Array.from({ length: days }, (_, index) => index + 1)
+            .filter((day) => new Date(year, monthIndex, day).getDay() === slot.weekday && inClassRange(year, monthIndex, day))
+            .map((day) => ({
+              id: `class-${slot.id}-${year}-${monthIndex}-${day}`,
+              year,
+              monthIndex,
+              day,
+              kind: "class",
+              chip: slot.code,
+              title: slot.label || slot.subject,
+              subtitle: [slot.kind === "asynchronous" ? "Asynchronous" : "", slot.room, slot.teacher].filter(Boolean).join(" • "),
+              time: `${clock(slot.start)} – ${clock(slot.end)}`,
+            })),
+        );
+    },
+    [slots],
+  );
 
   const eventsForMonth = useCallback(
-    (year, monthIndex) =>
-      calendarEvents
+    (year, monthIndex) => [
+      ...classEvents(year, monthIndex),
+      ...calendarEvents
         .filter((event) => event.date?.getFullYear() === year && event.date?.getMonth() === monthIndex)
         .map((event) => ({
           id: event.id,
@@ -30,7 +58,8 @@ function CalendarPage({ initialSelectedDate, onBack }) {
           subtitle: [event.course, ["Assignment due", "Online quiz"].includes(event.type) ? "" : event.type].filter(Boolean).join(" • "),
           time: event.time,
         })),
-    [calendarEvents],
+    ],
+    [calendarEvents, classEvents],
   );
 
   return (
@@ -59,7 +88,7 @@ function CalendarPage({ initialSelectedDate, onBack }) {
         today={{ year: today.year, monthIndex: today.monthIndex, day: today.day }}
         initialDate={initialSelectedDate && { year: initialSelectedDate.year, monthIndex: initialSelectedDate.monthIndex, day: initialSelectedDate.day }}
         eventsForMonth={eventsForMonth}
-        legendKinds={["assignment", "quiz"]}
+        legendKinds={["class", "assignment", "quiz"]}
         emptyHint="No deadlines."
       />
     </div>

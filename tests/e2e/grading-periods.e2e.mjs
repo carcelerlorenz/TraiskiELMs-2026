@@ -1,5 +1,5 @@
-// Browser test: the three quarters (1st, 2nd, 3rd Quarter), always the same;
-// the admin sets only their dates, and teacher pages open on today's quarter.
+// Browser test: the three terms (1st, 2nd, 3rd Term), always the same;
+// the admin sets only their dates, and teacher pages open on today's term.
 // Run from tests/e2e (see README).
 import { createRequire } from "module";
 import { fileURLToPath } from "url";
@@ -14,7 +14,7 @@ let pass = 0, total = 0;
 const check = (n, ok, x = "") => { total++; if (ok) pass++; console.log(ok ? "PASS" : "FAIL", n, x); };
 const startedAt = new Date(Date.now() - 2000);
 const pw = "Periods!Check2026";
-const quarters = ["1st Quarter", "2nd Quarter", "3rd Quarter"];
+const terms = ["1st Term", "2nd Term", "3rd Term"];
 const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null), cookie: r.headers.get("set-cookie")?.split(";")[0] }));
 const make = async (username, first, last, role) => {
   const [r] = await db.query("INSERT INTO users (first_name, last_name, email, username, password, role, status) VALUES (?, ?, ?, ?, ?, ?, 'active')", [first, last, `${username}@srtvhs.edu.ph`, username, await bcrypt.hash(pw, 10), role]);
@@ -37,13 +37,13 @@ const b = await chromium.launch(); const errors = [];
 try {
   const [old] = await db.query(`SELECT 'modules' t, COUNT(*) n FROM modules WHERE grading_period NOT IN (?)
                                 UNION ALL SELECT 'assignments', COUNT(*) FROM assignments WHERE grading_period NOT IN (?)
-                                UNION ALL SELECT 'hidden terms', COUNT(*) FROM class_hidden_terms WHERE grading_period NOT IN (?)`, [quarters, quarters, quarters]);
-  check("modules, assignments and hidden terms all use the three quarters", old.every((row) => Number(row.n) === 0), JSON.stringify(old));
+                                UNION ALL SELECT 'hidden terms', COUNT(*) FROM class_hidden_terms WHERE grading_period NOT IN (?)`, [terms, terms, terms]);
+  check("modules, assignments and hidden terms all use the three terms", old.every((row) => Number(row.n) === 0), JSON.stringify(old));
 
   const a = await call("POST", "/auth/login", { username: "zz.audit.gpadmin", password: pw });
   const s = await call("POST", "/auth/login", { username: "zz.audit.gpstudent", password: pw });
   const list = await call("GET", "/grading-periods", null, s.cookie);
-  check("GET /grading-periods: 1st, 2nd, 3rd Quarter", JSON.stringify(list.json.data.periods.map((x) => x.name)) === JSON.stringify(quarters));
+  check("GET /grading-periods: 1st, 2nd, 3rd Term", JSON.stringify(list.json.data.periods.map((x) => x.name)) === JSON.stringify(terms));
   check("a student can't change the dates", (await call("PUT", "/admin/grading-periods", { periods: [] }, s.cookie)).status === 403);
   const rows = (await call("GET", "/admin/grading-periods", null, a.cookie)).json.data;
   const dates = [[day(-60), day(-31)], [day(-30), day(30)], [day(31), day(90)]];
@@ -51,8 +51,8 @@ try {
   const save = (payload) => call("PUT", "/admin/grading-periods", payload, a.cookie);
 
   // Only dates can change.
-  const only = "Only the dates of the quarters can be changed.";
-  check("adding a period refused", (await save(body({}, [{ name: "4th Quarter", starts_on: day(91), ends_on: day(120) }]))).json?.message === only);
+  const only = "Only the dates of the terms can be changed.";
+  check("adding a period refused", (await save(body({}, [{ name: "4th Term", starts_on: day(91), ends_on: day(120) }]))).json?.message === only);
   check("removing a period refused", (await save({ periods: body().periods.slice(0, 2) })).json?.message === only);
   check("renaming refused", (await save(body({ 2: { name: "Third Term" } }))).json?.message === only);
   check("reordering refused", (await save(body({ 0: { sort_order: 3 } }))).json?.message === only);
@@ -62,25 +62,25 @@ try {
   check("'Start and end dates are required.'", (await save(body({ 0: { ends_on: null } }))).json?.message === "Start and end dates are required.");
   check("'End date must be after start date.'", (await save(body({ 1: { starts_on: day(30), ends_on: day(-30) } }))).json?.message === "End date must be after start date.");
   const overlap = await save(body({ 0: { ends_on: day(0) } }));
-  check("'Dates overlap with 2nd Quarter.' on the 1st Quarter", overlap.json?.message === "Dates overlap with 2nd Quarter." && overlap.json.period_id === rows[0].period_id, overlap.json?.message);
+  check("'Dates overlap with 2nd Term.' on the 1st Term", overlap.json?.message === "Dates overlap with 2nd Term." && overlap.json.period_id === rows[0].period_id, overlap.json?.message);
   const ok = await save(body());
   check("saved: 'Dates saved.'", ok.json?.message === "Dates saved.");
-  check("current period follows the dates: 2nd Quarter", (await call("GET", "/grading-periods", null, s.cookie)).json.data.current === "2nd Quarter");
+  check("current period follows the dates: 2nd Term", (await call("GET", "/grading-periods", null, s.cookie)).json.data.current === "2nd Term");
   const [[names]] = await db.query("SELECT GROUP_CONCAT(name ORDER BY sort_order) n, SUM(active) a FROM grading_periods");
-  check("names, order and active unchanged", names.n === quarters.join(",") && Number(names.a) === 3);
+  check("names, order and active unchanged", names.n === terms.join(",") && Number(names.a) === 3);
 
-  // Teacher pages open on the 2nd Quarter.
+  // Teacher pages open on the 2nd Term.
   const ctx = await b.newContext({ viewport: { width: 1366, height: 900 } }); const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(e.message));
   await p.goto("http://localhost:5173/"); await p.waitForTimeout(1200);
   await p.getByLabel(/Email or username/i).fill("teacher456"); await p.locator("input[type=password]").fill("Srtvhs@2026");
   await p.getByRole("button", { name: "Log in", exact: true }).click(); await p.waitForTimeout(4000);
-  const periodSelect = () => p.locator("main select").filter({ has: p.locator("option", { hasText: "1st Quarter" }) }).first();
+  const periodSelect = () => p.locator("main select").filter({ has: p.locator("option", { hasText: "1st Term" }) }).first();
   for (const page of ["Gradebook", "Mastery", "Modules"]) {
     await p.locator("aside").getByRole("button", { name: page, exact: true }).click(); await p.waitForTimeout(2000);
     const options = await periodSelect().locator("option").allInnerTexts();
-    check(`${page}: opens on the 2nd Quarter, three quarters listed`, await periodSelect().inputValue() === "2nd Quarter" && JSON.stringify(options.filter((x) => x !== "All periods")) === JSON.stringify(quarters), options.join(", "));
+    check(`${page}: opens on the 2nd Term, three terms listed`, await periodSelect().inputValue() === "2nd Term" && JSON.stringify(options.filter((x) => x !== "All periods")) === JSON.stringify(terms), options.join(", "));
   }
-  check("Modules: no old period names", !/Prelim|Midterm|Pre-final|Final\b|4th Quarter/.test(await p.locator("main").first().innerText()));
+  check("Modules: no old period names", !/Prelim|Midterm|Pre-final|Final\b|4th Term/.test(await p.locator("main").first().innerText()));
   await ctx.close();
 
   // The admin page: three fixed rows, dates only.
@@ -91,17 +91,17 @@ try {
   await p2.locator("aside").getByRole("button", { name: "Grading Periods", exact: true }).click(); await p2.waitForTimeout(1500);
   const main = p2.locator("main").first();
   const text = await main.innerText();
-  check("description", text.includes("Set the start and end dates of each quarter. The current quarter opens by default in Modules, Gradebook, and Mastery."));
-  check("three fixed names, no name fields", quarters.every((q) => text.includes(q)) && await main.locator("input:not([type=date])").count() === 0);
+  check("description", text.includes("Set the start and end dates of each term. The current term opens by default in Modules, Gradebook, and Mastery."));
+  check("three fixed names, no name fields", terms.every((q) => text.includes(q)) && await main.locator("input:not([type=date])").count() === 0);
   check("no Add period, arrows or Active", !/Add period|Active/.test(text) && await main.getByRole("button", { name: /Move/ }).count() === 0);
-  check("statuses: Ended, Current, Upcoming", /1st Quarter\s*Ended/.test(text) && /2nd Quarter\s*Current/.test(text) && /3rd Quarter\s*Upcoming/.test(text));
+  check("statuses: Ended, Current, Upcoming", /1st Term\s*Ended/.test(text) && /2nd Term\s*Current/.test(text) && /3rd Term\s*Upcoming/.test(text));
   check(`dates shown like "${shown(dates[1][0])}"`, text.includes(shown(dates[1][0])) && text.includes(shown(dates[2][1])));
-  // Overlap from the page: the message under the 1st Quarter.
-  await main.getByLabel("1st Quarter end date").fill(dates[1][0]);
+  // Overlap from the page: the message under the 1st Term.
+  await main.getByLabel("1st Term end date").fill(dates[1][0]);
   await main.getByRole("button", { name: "Save dates" }).click(); await p2.waitForTimeout(400);
-  check("overlap shows under its quarter", (await main.getByRole("alert").innerText()) === "Dates overlap with 2nd Quarter.");
+  check("overlap shows under its term", (await main.getByRole("alert").innerText()) === "Dates overlap with 2nd Term.");
   await p2.screenshot({ path: "screenshots/grading-periods-overlap.png" });
-  await main.getByLabel("1st Quarter end date").fill(dates[0][1]);
+  await main.getByLabel("1st Term end date").fill(dates[0][1]);
   await main.getByRole("button", { name: "Save dates" }).click(); await p2.waitForTimeout(1200);
   check("'Dates saved.'", /Dates saved\./.test(await main.innerText()));
   await p2.screenshot({ path: "screenshots/grading-periods-admin.png" });

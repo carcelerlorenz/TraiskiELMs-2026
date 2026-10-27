@@ -17,6 +17,7 @@ import slideRoutes from './routes/slide.routes.js';
 import calendarNoteRoutes from './routes/calendarNote.routes.js';
 import { authenticateToken } from "./middleware/auth.middleware.js";
 import { getGradingPeriods } from "./controllers/gradingPeriod.controller.js";
+import { getMySchedule } from "./controllers/schedule.controller.js";
 import {
     announcementLimit,
     apiLimit,
@@ -131,6 +132,7 @@ app.use('/api/student', studentRoutes);
 app.use('/api/slides', slideRoutes);
 app.use('/api/calendar-notes', calendarNoteRoutes);
 app.get("/api/grading-periods", authenticateToken, getGradingPeriods);
+app.get("/api/schedule", authenticateToken, getMySchedule);
 
 // Unknown API paths answer in JSON like every other endpoint.
 app.use("/api", (req, res) => {

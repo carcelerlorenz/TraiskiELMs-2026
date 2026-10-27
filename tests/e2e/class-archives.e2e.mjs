@@ -37,7 +37,7 @@ for (const subjectId of subjectIds) {
   classIds.push(r.insertId);
   await db.query("INSERT INTO class_enrollments (class_id, student_id) VALUES (?, ?)", [r.insertId, student]);
 }
-const [mod] = await db.query("INSERT INTO modules (class_id, title, description, lessons, position, grading_period, published, created_by) VALUES (?, 'Audit Module', '', '[]', 1, '1st Quarter', 1, ?)", [classIds[0], teacher]);
+const [mod] = await db.query("INSERT INTO modules (class_id, title, description, lessons, position, grading_period, published, created_by) VALUES (?, 'Audit Module', '', '[]', 1, '1st Term', 1, ?)", [classIds[0], teacher]);
 await agreeToPrivacy(db);
 await db.query("INSERT INTO app_settings (setting_key, setting_value) VALUES ('otp_channel', 'off') ON DUPLICATE KEY UPDATE setting_value = 'off'");
 const statusOf = async () => (await db.query("SELECT class_id, status, archived_via FROM classes WHERE class_id IN (?) ORDER BY class_id", [classIds]))[0].map((row) => `${row.status}:${row.archived_via ?? "-"}`).join(",");

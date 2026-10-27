@@ -30,6 +30,13 @@ hot days).
   printable attendance sheet
 - Class announcements, messages, approving the best Peer Learning answers
 
+**Schedule**
+- The school uses 3 terms (1st, 2nd and 3rd Term; the admin sets their dates in
+  Grading Periods). Sections are EDISON (Grade 11 STEM) and ARISTOTLE (Grade 12
+  STEM). Students and teachers have a My Schedule page (Monday to Friday) and
+  see their classes on the Calendar, repeating weekly within the 2nd Term. The
+  Term 2 schedule was loaded from the school's file (kept out of git).
+
 **Admin portal**
 - Accounts: create (one by one or from Excel), edit, archive, reset passwords,
   unlock, reset a student's or teacher's authenticator app. Names take letters

@@ -18,6 +18,7 @@ import TeacherDashboard from "./pages/teacher/Dashboard";
 import TeacherClasses from "./pages/teacher/Classes";
 import TeacherClassWorkspace from "./pages/teacher/ClassWorkspace";
 import TeacherCalendar from "./pages/teacher/Calendar";
+import MySchedule from "./pages/shared/MySchedule";
 import TeacherModules from "./pages/teacher/Modules";
 import TeacherStudents from "./pages/teacher/Students";
 import TeacherAssignments from "./pages/teacher/Assignments";
@@ -53,6 +54,7 @@ const rolePages = {
   student: new Set([
     "Dashboard",
     "Modules",
+    "My Schedule",
     "Calendar",
     "Messages",
     "Peer Learning",
@@ -66,6 +68,7 @@ const rolePages = {
     "Classes",
     "Class Workspace",
     "Modules",
+    "My Schedule",
     "Calendar",
     "Assignments",
     "Gradebook",
@@ -1044,6 +1047,8 @@ function App() {
             />
           ) : userRole === "teacher" && activePage === "Modules" ? (
             <TeacherModules onOpenClass={openTeacherClass} />
+          ) : userRole === "teacher" && activePage === "My Schedule" ? (
+            <MySchedule role="teacher" />
           ) : userRole === "teacher" && activePage === "Calendar" ? (
             <TeacherCalendar
               key={selectedDate ? `${selectedDate.year}-${selectedDate.monthIndex}-${selectedDate.day}` : "today"}
@@ -1069,6 +1074,8 @@ function App() {
             <TeacherHelpSupport onNavigate={goToPage} />
           ) : userRole === "teacher" ? (
             <NotFoundPage onReturn={() => goToPage("Dashboard")} />
+          ) : activePage === "My Schedule" ? (
+            <MySchedule role="student" />
           ) : activePage === "Calendar" ? (
             <CalendarPage
               initialSelectedDate={selectedDate}

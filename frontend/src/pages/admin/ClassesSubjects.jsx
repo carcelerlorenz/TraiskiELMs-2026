@@ -1,5 +1,5 @@
 import { Archive, BookOpen, Eye, Layers, MoreVertical, Pencil, Plus, School, UsersRound } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AdminEmptyState,
   AdminModal,
@@ -17,6 +17,7 @@ import SectionCreator from "./SectionCreator";
 import { plural } from "../../utils/plural";
 import FloatingMenu from "../../components/FloatingMenu";
 import { adminRequests, apiErrorMessage } from "../../utils/adminApi";
+import { loadSchedule, sectionLabel, useSchedule } from "../../utils/schedule";
 
 // The "⋮" on a row: Archive (more actions can join it later).
 function RowMenu({ label, archiveLabel, onArchive }) {
@@ -53,6 +54,9 @@ const newClass = { name: "", subjectId: "", teacherId: "", schedule: "", student
 
 function ClassesSubjects({ store }) {
   const [tab, setTab] = useState("Sections");
+  // Section names read "Grade 11 STEM · EDISON".
+  useSchedule();
+  useEffect(() => { loadSchedule(); }, []);
   // null, or { name } ("" for a new section) while creating or adding subjects.
   const [creatingSection, setCreatingSection] = useState(null);
   const [query, setQuery] = useState("");
@@ -224,7 +228,7 @@ function ClassesSubjects({ store }) {
                 const partial = [...section.students.values()].filter((count) => count < section.classes.length).length;
                 return (
                   <article key={section.name} className="grid grid-cols-1 gap-3 px-4 py-4 sm:px-5 xl:grid-cols-[minmax(150px,0.8fr)_minmax(240px,1.6fr)_minmax(150px,0.8fr)_250px] xl:items-center">
-                    <div><b className="block text-sm font-semibold text-stone-800">{section.name}</b><span className="text-xs text-stone-500">{section.classes.length} {section.classes.length === 1 ? "class" : "classes"}</span></div>
+                    <div><b className="block text-sm font-semibold text-stone-800">{sectionLabel(section.name)}</b><span className="text-xs text-stone-500">{section.classes.length} {section.classes.length === 1 ? "class" : "classes"}</span></div>
                     <p className="text-sm text-stone-600">{section.classes.map((item) => subjectName(item.subjectId)).filter(Boolean).sort().join(", ")}</p>
                     <div><b className="block text-sm font-semibold text-stone-800">{plural(section.students.size, "student")}</b>{partial > 0 && <span className="text-xs font-semibold text-amber-700">{partial} in only some classes</span>}</div>
                     <div className="flex flex-wrap gap-1.5 xl:justify-end"><button type="button" onClick={() => setCreatingSection({ name: section.name })} className="flex items-center gap-1.5 rounded-lg border border-stone-200 px-3 py-2 text-xs font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red"><Plus className="h-4 w-4" />Add subject</button><button type="button" onClick={() => setOpenSection(section.name)} className="flex items-center gap-1.5 rounded-lg border border-stone-200 px-3 py-2 text-xs font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red"><UsersRound className="h-4 w-4" />Manage students</button><RowMenu label={section.name} archiveLabel="Archive section" onArchive={() => setArchiving({ type: "Section", id: section.name, name: section.name })} /></div>

@@ -27,7 +27,7 @@ function TeacherModules({ onOpenClass }) {
   const [query, setQuery] = useRememberedState("modules.query", "");
   const [savedSubject, setSubjectFilter] = useRememberedState("modules.subject", allValue);
   const [savedSection, setSectionFilter] = useRememberedState("modules.section", allValue);
-  // Opens on today's quarter (the admin's dates); a period no longer in use falls back to it.
+  // Opens on today's term (the admin's dates); a period no longer in use falls back to it.
   const [savedPeriod, setPeriodFilter] = useRememberedState("modules.period", currentGradingPeriod());
   const periodFilter = savedPeriod === allValue || gradingPeriods.includes(savedPeriod) ? savedPeriod : currentGradingPeriod();
   const [statusFilter, setStatusFilter] = useRememberedState("modules.status", allValue);

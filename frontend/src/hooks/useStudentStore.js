@@ -7,6 +7,7 @@ import {
 } from "../utils/studentApi";
 import useVisibleInterval from "./useVisibleInterval";
 import { loadGradingPeriods } from "../utils/gradingPeriods";
+import { loadSchedule } from "../utils/schedule";
 
 // Errors thrown before a request is sent (e.g. a file that is too large)
 // already carry a message meant for the student.
@@ -26,7 +27,7 @@ export default function useStudentStore(sessionKey) {
   // The admin's grading periods arrive with the subjects (modules are grouped by them).
   const load = useCallback(
     () =>
-      Promise.all([studentRequests.overview(), loadGradingPeriods()]).then(
+      Promise.all([studentRequests.overview(), loadGradingPeriods(), loadSchedule()]).then(
         ([overview]) => setState({ key: sessionKey, overview, error: "" }),
         (error) =>
           setState((previous) => ({
@@ -40,8 +41,8 @@ export default function useStudentStore(sessionKey) {
 
   useEffect(() => {
     if (!sessionKey) return;
-    studentRequests.overview().then(
-      (overview) => setState({ key: sessionKey, overview, error: "" }),
+    Promise.all([studentRequests.overview(), loadGradingPeriods(), loadSchedule()]).then(
+      ([overview]) => setState({ key: sessionKey, overview, error: "" }),
       (error) => setState({ ...blank, key: sessionKey, error: apiErrorMessage(error, "Failed to load subjects.") }),
     );
   }, [sessionKey]);

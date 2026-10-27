@@ -10,7 +10,7 @@ export async function getGradingPeriods(req, res) {
     res.json({ success: true, data: { periods, current: currentGradingPeriod() } });
 }
 
-// GET /api/admin/grading-periods: the three quarters with their dates.
+// GET /api/admin/grading-periods: the three terms with their dates.
 export async function getAllGradingPeriods(req, res) {
     try {
         res.json({ success: true, data: await refreshGradingPeriods() });
@@ -22,7 +22,7 @@ export async function getAllGradingPeriods(req, res) {
 
 const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value ?? "")) && !Number.isNaN(new Date(value).getTime());
 
-// Checks the dates of the quarters, in their order. Returns
+// Checks the dates of the terms, in their order. Returns
 // { period_id, message } for the first problem, or null.
 export function datesProblem(periods) {
     for (const period of periods) {
@@ -42,7 +42,7 @@ export function datesProblem(periods) {
 }
 
 // PUT /api/admin/grading-periods  body: { periods: [{ period_id, starts_on, ends_on }] }
-// SRTVHS always has the same three quarters: only their dates change here.
+// SRTVHS always has the same three terms: only their dates change here.
 // Adding, removing, renaming, reordering or turning one off is refused.
 export async function saveGradingPeriods(req, res) {
     try {
@@ -58,9 +58,9 @@ export async function saveGradingPeriods(req, res) {
                     || (period.active !== undefined && Boolean(period.active) !== Boolean(row.active))
                     || (period.sort_order !== undefined && Number(period.sort_order) !== row.sort_order);
             });
-        if (changesMore) return res.status(400).json({ success: false, message: "Only the dates of the quarters can be changed." });
+        if (changesMore) return res.status(400).json({ success: false, message: "Only the dates of the terms can be changed." });
 
-        // In quarter order, with each quarter's name for the messages.
+        // In term order, with each term's name for the messages.
         const periods = rows.map((row) => {
             const period = sent.find((item) => Number(item.period_id) === row.period_id);
             return { period_id: row.period_id, name: row.name, starts_on: period.starts_on || null, ends_on: period.ends_on || null };
@@ -82,7 +82,7 @@ export async function saveGradingPeriods(req, res) {
             connection.release();
         }
         const saved = await refreshGradingPeriods();
-        await logActivity(req, "Quarter dates updated", periods.map((period) => `${period.name} ${period.starts_on} to ${period.ends_on}`).join("; "), "Class");
+        await logActivity(req, "Term dates updated", periods.map((period) => `${period.name} ${period.starts_on} to ${period.ends_on}`).join("; "), "Class");
         res.json({ success: true, message: "Dates saved.", data: saved });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;

@@ -11,6 +11,7 @@ import {
   Users,
   CalendarDays,
   CalendarRange,
+  CalendarClock,
   TableProperties,
   Target,
   UserCog,
@@ -34,6 +35,7 @@ import SubjectsFlyout from "./SubjectsFlyout";
 const navigation = [
   ["Dashboard", LayoutDashboard],
   ["Subjects", BookOpen],
+  ["My Schedule", CalendarClock],
   ["Messages", Mail],
   ["Peer Learning", UsersRound],
   ["School Mail", Inbox],
@@ -48,6 +50,7 @@ const teacherNavigation = [
   ["Gradebook", TableProperties, "Teaching"],
   ["Students", Users, "Learners"],
   ["Mastery", Target, "Learners"],
+  ["My Schedule", CalendarClock, "Schedule and messages"],
   ["Calendar", CalendarDays, "Schedule and messages"],
   ["Messages", Mail, "Schedule and messages"],
   ["Peer Learning", UsersRound, "Schedule and messages"],

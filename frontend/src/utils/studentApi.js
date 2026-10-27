@@ -2,6 +2,7 @@ import API from "./api";
 import { formatDate, getSchoolDateParts, parsePortalDate } from "./dateTime";
 import { eventKindLabels } from "./calendarEvents";
 import { enrolledSubjects as sampleSubjects } from "../data/courseData";
+import { sectionGrade, sectionLabel, schedule } from "./schedule";
 
 // Student portal <-> backend. `buildStudentData` turns /student/overview into
 // the shapes the student pages used to import from the mock data files
@@ -21,12 +22,16 @@ const fullName = (first, last) => `${first ?? ""} ${last ?? ""}`.trim();
 
 // "STEM 11-A" -> "Grade 11"
 function gradeFromSection(section) {
+  const known = sectionGrade(section);
+  if (known) return known;
   const match = /\b(11|12)\b/.exec(section ?? "");
   return match ? `Grade ${match[1]}` : "Senior High School";
 }
 
 // "STEM 12-Aristotle" -> "Grade 12 STEM"
 export function gradeAndStrand(section) {
+  // A known section reads "Grade 11 STEM · EDISON".
+  if (schedule.sections.some((item) => item.name === section)) return sectionLabel(section);
   const grade = gradeFromSection(section);
   const strand = /^([A-Za-z]+)\s*\d/.exec(section ?? "")?.[1];
   return strand && grade !== "Senior High School" ? `${grade} ${strand.toUpperCase()}` : grade;
@@ -213,7 +218,7 @@ export function buildStudentData(overview) {
         : lessons.length
           ? Math.round((lessonsDone / lessons.length) * 100)
           : assignments.length ? Math.round((done / assignments.length) * 100) : 0,
-      units: row.name,
+      units: sectionLabel(row.name),
       schedule: row.status === "active" ? days.trim() || "Schedule to be announced" : "Completed",
       fullSchedule: row.schedule ?? "",
       image: subjectImage(row.subject_id, row.subject_name),
