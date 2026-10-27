@@ -498,7 +498,11 @@ export function buildTeacherData(overview) {
     const overall = measured.length
       ? Math.round(measured.reduce((total, item) => total + item.percentage, 0) / measured.length)
       : null;
-    return { competencies, untagged, overall, students: students.map(({ id, name }) => ({ id, name })) };
+    // Students with at least one counted (graded or missing) competency activity.
+    const studentsWithGrades = new Set(
+      competencies.flatMap((item) => item.students.filter((row) => row.percentage !== null).map((row) => row.id)),
+    ).size;
+    return { competencies, untagged, overall, studentsWithGrades, students: students.map(({ id, name }) => ({ id, name })) };
   };
 
   // Learning competencies already used in each subject (by any teacher), one

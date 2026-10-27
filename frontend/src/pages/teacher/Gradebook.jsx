@@ -22,6 +22,7 @@ import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import ClassRecordExport from "./ClassRecordExport";
 import UserAvatar from "../../components/UserAvatar";
 import { plural } from "../../utils/plural";
+import InfoTip from "../../components/InfoTip";
 
 const summaryIcons = [UsersRound, ClipboardCheck, TrendingUp, CircleAlert];
 
@@ -117,7 +118,14 @@ function TeacherGradebook({ onOpenSubmission }) {
   const summaries = [
     [studentRecords.length, "Total students", "Enrolled in this section"],
     [`${fullyGraded} of ${assessments.length}`, "Activities fully graded", "Every student's work graded or missing"],
-    [classAverage === null ? "—" : `${classAverage}%`, "Class average", `Average of ${plural(measured.length, "student")} with counted work`],
+    [
+      classAverage === null ? "—" : `${classAverage}%`,
+      "Class average (all graded activities)",
+      measured.length < studentRecords.length
+        ? `Based on ${measured.length} of ${studentRecords.length} students with graded work`
+        : `Based on all ${plural(studentRecords.length, "student")}`,
+      "Every graded activity in this grading period counts by its points; missing work counts as 0; ungraded and not-yet-due work is left out. The class average is the average of the students' averages. It is different from Mastery, which uses only activities tagged with a competency and averages the competencies.",
+    ],
     [pendingGrades, pendingGrades === 1 ? "Pending grade" : "Pending grades", "Handed in, waiting for a grade"],
   ];
 
@@ -261,7 +269,7 @@ function TeacherGradebook({ onOpenSubmission }) {
       </section>
 
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {summaries.map(([value, label, hint], index) => {
+        {summaries.map(([value, label, hint, info], index) => {
           const Icon = summaryIcons[index];
           return (
             <article
@@ -273,7 +281,10 @@ function TeacherGradebook({ onOpenSubmission }) {
               </span>
               <div>
                 <p className="text-2xl font-bold text-stone-900">{value}</p>
-                <p className="text-sm font-semibold text-stone-600">{label}</p>
+                <p className="flex items-center gap-1 text-sm font-semibold text-stone-600">
+                  {label}
+                  {info && <InfoTip label={`What ${label.toLowerCase()} includes`}>{info}</InfoTip>}
+                </p>
                 <p className="text-xs text-stone-500">{hint}</p>
               </div>
             </article>

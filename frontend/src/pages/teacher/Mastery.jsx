@@ -9,6 +9,7 @@ import { byWeakest, levelRanges, masteryLevels, masteryRuleText, masteryThreshol
 import { plural } from "../../utils/plural";
 import { useTeacherData } from "../../contexts/teacherData";
 import { LevelBadge, MasteryBar } from "../../components/MasteryUI";
+import InfoTip from "../../components/InfoTip";
 
 function TeacherMastery({ onOpenClass }) {
   const { teacherSubjects } = useTeacherData();
@@ -46,7 +47,7 @@ function MasteryReport({ onOpenClass }) {
   const [showRule, setShowRule] = useState(false);
   const section =
     subject.sections.find((item) => item.id === sectionId) ?? subject.sections[0];
-  const { competencies, untagged, overall, students } = useMemo(
+  const { competencies, untagged, overall, studentsWithGrades, students } = useMemo(
     () => getMasteryData(subject, section, period),
     [getMasteryData, period, section, subject],
   );
@@ -119,7 +120,13 @@ function MasteryReport({ onOpenClass }) {
               {subject.name} · {section.name} · {period}
             </h2>
             <p className="mt-1 text-sm text-stone-600">
-              <b className="text-stone-800">Class mastery: {overall === null ? "no grades yet" : `${overall}%`}</b>
+              <b className="text-stone-800">Class mastery (competency-tagged activities only): {overall === null ? "no grades yet" : `${overall}%`}</b>{" "}
+              <InfoTip label="What class mastery includes">
+                Only activities tagged with a competency count. Each competency is a student's points earned ÷ possible on its activities (missing work counts as 0; ungraded and not-yet-due work is left out), and class mastery averages the competencies, each counting once. That is why it can differ from the Gradebook's class average, which uses every graded activity.
+              </InfoTip>
+              {overall !== null && studentsWithGrades < students.length && (
+                <>{" · "}Based on {studentsWithGrades} of {students.length} students with graded work</>
+              )}
               {competencies.length > 0 && (
                 <>
                   {" · "}
