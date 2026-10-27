@@ -46,7 +46,7 @@ try {
   await db.query("DELETE FROM login_failures WHERE bucket LIKE '%zz.audit.own%' OR bucket = ?", [`login-user:${owner}`]);
   for (let i = 0; i < 2; i++) await post("/auth/login", { username: "zz.audit.owner", password: pw });
   let last; for (let i = 0; i < 3; i++) last = await post("/auth/owner-login", { username: "zz.audit.owner", password: "Wrong!Pass2026xy" });
-  check("5 tries across both forms lock the account (15 minutes)", /Too many attempts\. Try again in 15 minutes\./.test(last.json.message), last.json.message);
+  check("5 tries across both forms lock the account (5 minutes)", /Too many attempts\. Try again in 5 minutes\./.test(last.json.message), last.json.message);
   x = await post("/auth/owner-login", { username: "zz.audit.owner", password: pw });
   check("locked: the right password through the pop-up is refused", x.status === 429, String(x.status));
   const [logs] = await db.query("SELECT action FROM activity_logs WHERE created_at >= ? AND target LIKE '%zz.audit.owner%'", [startedAt]);

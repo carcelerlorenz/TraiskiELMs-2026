@@ -71,11 +71,11 @@ export async function finishAuthenticatorLink(res, tokenUser) {
 // for students and teachers. The Super Admin (System Owner) and admins log in
 // with the password alone (utils/adminLogin.js), decided here after the
 // password is checked; nothing the page sends can change it.
-// Instead: a 12-character password, a lock after 5 wrong passwords (15
-// minutes for the Super Admin), an audit log entry for every login and failed
+// Instead: a 12-character password, a lock after 5 wrong passwords (5
+// minutes, the Super Admin too), an audit log entry for every login and failed
 // login, a School Mail notice for a new device (the Super Admin: every
 // login), and one session per account (SINGLE_SESSION).
-const superAdminLockMinutes = 15;
+const superAdminLockMinutes = 5;
 async function isSuperAdmin(userId) {
     const [[profile]] = await pool.query("SELECT is_owner FROM user_profiles WHERE user_id = ?", [userId]);
     return Boolean(profile?.is_owner);

@@ -107,8 +107,8 @@ export const writeLimit = (req, res, next) => (isWrite(req) && !isLogin(req) ? w
 // "Can't access your account?" or an admin password reset unlocks it.
 export const loginMaxTries = 5;
 export const loginLockMinutes = 5;
-// The longest lock (the Super Admin's), for the wait shown while locked.
-const longestLockMinutes = 15;
+// The longest account lock, for the wait shown while locked.
+const longestLockMinutes = 5;
 const waitText = (resetAt) => {
     // Capped: the database clock can run a few seconds ahead of this server's.
     const minutes = Math.min(longestLockMinutes, Math.max(1, Math.ceil((new Date(resetAt).getTime() - Date.now()) / minute)));
@@ -201,7 +201,7 @@ export async function loginLimit(req, res, next) {
             return null;
         }
     };
-    // A longer lock for this account (the Super Admin: 15 minutes).
+    // A different lock length for this account (the Super Admin pop-up).
     req.extendLoginLock = async (userId, minutes) => {
         const buckets = [...keys.filter((key) => !key.startsWith("login-ip:")), userKey(userId)];
         try {
