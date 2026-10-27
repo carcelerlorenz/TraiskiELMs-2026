@@ -15,7 +15,8 @@ import { authenticateToken } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
 import { usageSnapshot } from "../utils/usageMonitor.js";
 import { requireOwner } from "../middleware/owner.middleware.js";
-import { getSystemSettings, updateOtpChannel } from "../controllers/system.controller.js";
+import { extendSettingsUnlock, getSystemSettings, lockSystemSettings, settingsLockStatus, unlockSettings, updateOtpChannel } from "../controllers/system.controller.js";
+import { requireSettingsUnlock } from "../utils/settingsLock.js";
 import { reviewDiscussion } from "../controllers/discussion.controller.js";
 import { endActiveSession, exportLoginActivity, getActiveSessions, getLoginActivity } from "../controllers/loginActivity.controller.js";
 import { getArchivedAccounts, getArchivedSubjects, restoreAccount, restoreSubject } from "../controllers/archive.controller.js";
@@ -27,8 +28,13 @@ router.use(authenticateToken, requireRole("admin"));
 // Last hour of API traffic and the alert thresholds (see utils/usageMonitor.js).
 router.get("/usage", (req, res) => res.json({ success: true, data: usageSnapshot() }));
 // System Owner only: SMS and billing, security settings.
-router.get("/system", requireOwner, getSystemSettings);
-router.put("/system/otp-channel", requireOwner, updateOtpChannel);
+// Locked until unlocked with the password and an authenticator code (5 minutes, extended by activity).
+router.get("/system/lock", requireOwner, settingsLockStatus);
+router.post("/system/unlock", requireOwner, unlockSettings);
+router.post("/system/unlock/extend", requireOwner, requireSettingsUnlock, extendSettingsUnlock);
+router.post("/system/lock", requireOwner, lockSystemSettings);
+router.get("/system", requireOwner, requireSettingsUnlock, getSystemSettings);
+router.put("/system/otp-channel", requireOwner, requireSettingsUnlock, updateOtpChannel);
 // Login Activity (Reports & Logs): System Owner only.
 router.get("/login-activity", requireOwner, getLoginActivity);
 router.get("/login-activity/export", requireOwner, exportLoginActivity);

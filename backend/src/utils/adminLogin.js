@@ -6,7 +6,7 @@ import "dotenv/config";
 // ADMIN_REQUIRE_OTP=true in .env (default false) put them under OTP_CHANNEL
 // too. Always decided on the server from the account's role.
 const envTrue = (name) => String(process.env[name] ?? "false").trim().toLowerCase() === "true";
-const superAdminRequiresCode = envTrue("SUPERADMIN_REQUIRE_OTP");
-const adminRequiresCode = envTrue("ADMIN_REQUIRE_OTP");
+export const superAdminRequiresCode = envTrue("SUPERADMIN_REQUIRE_OTP");
+export const adminRequiresCode = envTrue("ADMIN_REQUIRE_OTP");
 
 export const passwordOnly = (role, isOwner) => role === "admin" && !(isOwner ? superAdminRequiresCode : adminRequiresCode);

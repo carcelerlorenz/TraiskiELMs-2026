@@ -4,6 +4,7 @@ import { AdminPageHeader, AdminStatusBadge } from "../../components/admin/AdminU
 import { FeedbackBanner } from "../../components/UIFeedback";
 import API from "../../utils/api";
 import { apiErrorMessage } from "../../utils/adminApi";
+import SettingsLockGate from "./SettingsLockGate";
 
 const peso = (value) => `₱${value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -64,7 +65,7 @@ function OtpChannelRow({ security, onSaved }) {
   );
 }
 
-export default function SystemSettings() {
+function SettingsContent() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -151,6 +152,7 @@ export default function SystemSettings() {
             <dl>
               <OtpChannelRow security={security} onSaved={fetchSettings} />
               <Row label="Super Admin login code">{security.superAdminRequiresCode ? "Required" : "Not required (password only)"}</Row>
+              <Row label="Admin login code">{security.adminRequiresCode ? "Required" : "Not required (password only)"}</Row>
               <Row label="Wrong passwords before lock">{security.triesBeforeLock}</Row>
               <Row label="Lock time">{security.lockMinutes} minutes</Row>
               <Row label="Remember this device">{security.rememberDeviceDays ? `${security.rememberDeviceDays} days` : "Off (code every login)"}</Row>
@@ -165,5 +167,14 @@ export default function SystemSettings() {
       )}
       {!data && !error && <p className="text-sm text-stone-500">Loading...</p>}
     </div>
+  );
+}
+
+// Locked until the Super Admin verifies (SettingsLockGate.jsx).
+export default function SystemSettings() {
+  return (
+    <SettingsLockGate>
+      <SettingsContent />
+    </SettingsLockGate>
   );
 }

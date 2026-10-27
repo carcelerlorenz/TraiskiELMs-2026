@@ -1,4 +1,9 @@
-import { loginLockMinutes, loginMaxTries } from "../middleware/rateLimit.js";
+import bcrypt from "bcrypt";
+import pool from "../config/database.js";
+import { accountLock, loginLockMinutes, loginMaxTries, recordAccountFailure } from "../middleware/rateLimit.js";
+import { issueSettingsUnlock, lockSettings, settingsUnlocked, settingsUnlockMinutes } from "../utils/settingsLock.js";
+import { matchingStep } from "../utils/totp.js";
+import { adminRequiresCode, superAdminRequiresCode } from "../utils/adminLogin.js";
 import { smsDemoMode, smsProviderNames } from "../utils/sms.js";
 import { envOtpChannel, getOtpChannel, otpChannels, setOtpChannel } from "../utils/otpChannel.js";
 import { logActivity } from "../utils/activityLog.js";
@@ -60,11 +65,12 @@ export async function getSystemSettings(req, res) {
                 security: {
                     otpChannel: await getOtpChannel(),
                     otpChannelFromEnv: envOtpChannel,
-                    superAdminRequiresCode: String(process.env.SUPERADMIN_REQUIRE_OTP ?? "true").trim().toLowerCase() !== "false",
+                    superAdminRequiresCode,
+                    adminRequiresCode,
                     triesBeforeLock: loginMaxTries,
                     lockMinutes: loginLockMinutes,
                     rememberDeviceDays: trustDays,
-                    passwordRule: "8+ characters with a capital letter, a small letter, a number and a special character, and no easy word (password, 12345, the school's name)",
+                    passwordRule: "8+ characters (12+ for admins and the Super Admin) with a capital letter, a small letter, a number and a special character, and no easy word (password, 12345, the school's name)",
                 },
             },
         });
@@ -88,4 +94,62 @@ export async function updateOtpChannel(req, res) {
         console.error("OTP channel error:", error);
         res.status(500).json({ success: false, message: "Failed to save the setting." });
     }
+}
+
+// System Settings lock (utils/settingsLock.js). The Super Admin unlocks it
+// with their password and a code from their authenticator app; wrong tries
+// count toward the account lock and are in the audit log.
+
+// GET /admin/system/lock -> { unlocked, minutes, authenticatorLinked }
+export async function settingsLockStatus(req, res) {
+    const [[profile]] = await pool.query("SELECT totp_secret FROM user_profiles WHERE user_id = ?", [req.user.user_id]);
+    res.json({ success: true, data: { unlocked: settingsUnlocked(req), minutes: settingsUnlockMinutes, authenticatorLinked: Boolean(profile?.totp_secret) } });
+}
+
+// POST /admin/system/unlock  body: { password, code }
+export async function unlockSettings(req, res) {
+    try {
+        const [[user]] = await pool.query(
+            `SELECT u.user_id, u.username, u.email, u.first_name, u.last_name, u.password, p.totp_secret, p.totp_last_step
+             FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ?`,
+            [req.user.user_id]
+        );
+        // This page needs a second check: an authenticator app must be linked first.
+        if (!user.totp_secret) {
+            return res.status(409).json({ success: false, code: "LINK_REQUIRED", message: "Link an authenticator app first." });
+        }
+        const locked = await accountLock(user);
+        if (locked) return res.status(429).json({ success: false, message: locked });
+        const passwordOk = await bcrypt.compare(String(req.body.password ?? ""), user.password).catch(() => false);
+        const step = matchingStep(user.totp_secret, req.body.code);
+        // A code works once (the same 30-second code cannot be replayed).
+        const codeOk = step !== null && (user.totp_last_step === null || step > Number(user.totp_last_step));
+        if (!passwordOk || !codeOk) {
+            const left = await recordAccountFailure(user, 15);
+            await logActivity(req, "System Settings unlock failed", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+            return res.status(left === 0 ? 429 : 401).json({
+                success: false,
+                message: left === 0 ? "Too many attempts. Try again in 15 minutes." : "Incorrect password or code.",
+            });
+        }
+        await pool.query("UPDATE user_profiles SET totp_last_step = ? WHERE user_id = ?", [step, user.user_id]);
+        const until = issueSettingsUnlock(req, res);
+        await logActivity(req, "System Settings unlocked", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
+        res.json({ success: true, message: "System Settings unlocked.", data: { unlockedUntil: until, minutes: settingsUnlockMinutes } });
+    } catch (error) {
+        console.error("Unlock settings error:", error);
+        res.status(500).json({ success: false, message: "Failed to unlock System Settings." });
+    }
+}
+
+// POST /admin/system/unlock/extend: activity on the page keeps it unlocked
+// (requireSettingsUnlock already extended it).
+export function extendSettingsUnlock(req, res) {
+    res.json({ success: true, data: { unlockedUntil: res.locals.settingsUnlockedUntil, minutes: settingsUnlockMinutes } });
+}
+
+// POST /admin/system/lock: leaving the page locks it again.
+export function lockSystemSettings(req, res) {
+    lockSettings(res);
+    res.json({ success: true, message: "System Settings locked." });
 }

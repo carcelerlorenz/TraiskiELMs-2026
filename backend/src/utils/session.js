@@ -63,6 +63,17 @@ export function setSessionCookie(res, token, remember) {
 
 export function clearSessionCookie(res) {
     res.clearCookie(sessionCookieName, cookieOptions());
+    // Logging out locks System Settings again too.
+    clearSettingsCookie(res);
+}
+
+// System Settings unlock (utils/settingsLock.js): a short-lived cookie.
+export const settingsCookieName = "traiski_settings";
+export function setSettingsCookie(res, token, maxAgeMs) {
+    res.cookie(settingsCookieName, token, { ...cookieOptions(), maxAge: maxAgeMs });
+}
+export function clearSettingsCookie(res) {
+    res.clearCookie(settingsCookieName, cookieOptions());
 }
 
 // "Trust this device" (see SIGN_IN_TRUST_DAYS): a separate cookie that only

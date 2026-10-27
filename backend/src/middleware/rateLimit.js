@@ -213,6 +213,29 @@ export async function loginLimit(req, res, next) {
     next();
 }
 
+// The same lock outside the login (System Settings unlock): a wrong try
+// counts like a wrong password. user is { user_id, username, email }.
+const accountBuckets = (user) => [accountKey(user.username), accountKey(user.email), userKey(user.user_id)];
+export async function accountLock(user) {
+    const { locked } = await lockedRow(accountBuckets(user), loginMaxTries);
+    return locked ? lockedMessage(waitText(locked.reset_at)) : "";
+}
+// Returns how many tries are left; at 0 the account is locked for `minutes`.
+export async function recordAccountFailure(user, minutes = loginLockMinutes) {
+    const buckets = accountBuckets(user);
+    await pool.query(
+        `INSERT INTO login_failures (bucket, failures, reset_at) VALUES ?
+         ON DUPLICATE KEY UPDATE
+            failures = IF(reset_at <= NOW(), 1, failures + 1),
+            reset_at = IF(reset_at <= NOW(), NOW() + INTERVAL ${loginLockMinutes} MINUTE, reset_at)`,
+        [buckets.map((key) => [key, 1, new Date(Date.now() + loginLockMinutes * minute)])]
+    );
+    const [[row]] = await pool.query("SELECT MAX(failures) AS failures FROM login_failures WHERE bucket IN (?) AND reset_at > NOW()", [buckets]);
+    const left = Math.max(0, loginMaxTries - Number(row?.failures ?? 0));
+    if (left === 0) await pool.query(`UPDATE login_failures SET reset_at = NOW() + INTERVAL ${Number(minutes)} MINUTE WHERE bucket IN (?)`, [buckets]);
+    return left;
+}
+
 // Unlocks an account at once (new password via "Can't access your account?"
 // or an admin reset): user is { user_id, username, email }.
 export async function clearLoginLock(user) {
