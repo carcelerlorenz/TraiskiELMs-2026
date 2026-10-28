@@ -58,8 +58,9 @@ export default function PrivacyConsentPage({ account, onDone, onOpenLegal, onLog
     setBusy(true);
     setError("");
     try {
-      await API.post("/auth/privacy/accept", { agree: true });
-      onDone();
+      // The answer says which login step follows, or that the portal opens.
+      const response = await API.post("/auth/privacy/accept", { agree: true });
+      onDone(response.data?.data ?? null);
     } catch (problem) {
       setError(problem.response?.data?.message || messages.connection);
       setBusy(false);

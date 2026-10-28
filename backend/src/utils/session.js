@@ -47,11 +47,13 @@ export function readCookie(req, name) {
     return null;
 }
 
-// The token on this request and where it came from.
+// The token on this request and where it came from. A login still on its
+// steps has no session cookie, only the pending one (utils/pendingLogin.js),
+// so that is read when there is no session.
 export function requestToken(req) {
     const bearer = req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7).trim() : null;
     if (bearer) return { token: bearer, fromCookie: false };
-    const cookie = readCookie(req, sessionCookieName);
+    const cookie = readCookie(req, sessionCookieName) || readCookie(req, pendingCookieName);
     return { token: cookie || null, fromCookie: Boolean(cookie) };
 }
 
@@ -59,12 +61,29 @@ export function requestToken(req) {
 // the browser closes.
 export function setSessionCookie(res, token, remember) {
     res.cookie(sessionCookieName, token, { ...cookieOptions(), ...(remember ? { maxAge: dayMs } : {}) });
+    // The login is finished: the pending token has nothing left to allow.
+    clearPendingCookie(res);
 }
 
 export function clearSessionCookie(res) {
     res.clearCookie(sessionCookieName, cookieOptions());
+    // Logging out, or closing a step, drops a half-finished login too.
+    clearPendingCookie(res);
     // Logging out locks System Settings again too.
     clearSettingsCookie(res);
+}
+
+// A login waiting on its remaining steps (utils/pendingLogin.js): a separate,
+// short-lived cookie, so the session cookie never holds a token that has not
+// finished logging in. It always expires with the token, remembered or not.
+export const pendingCookieName = "traiski_pending";
+
+export function setPendingCookie(res, token, maxAgeMs) {
+    res.cookie(pendingCookieName, token, { ...cookieOptions(), maxAge: maxAgeMs });
+}
+
+export function clearPendingCookie(res) {
+    res.clearCookie(pendingCookieName, cookieOptions());
 }
 
 // System Settings unlock (utils/settingsLock.js): a short-lived cookie.

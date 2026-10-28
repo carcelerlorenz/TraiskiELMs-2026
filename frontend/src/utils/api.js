@@ -30,6 +30,11 @@ const API = axios.create({
 export const sessionEndedEvent = 'traiski:session-ended';
 // The server asks for agreement to the Privacy Notice and Terms of Use first.
 export const privacyRequiredEvent = 'traiski:privacy-required';
+// The password was right but the login is not finished (a temporary password
+// to change, the Privacy Notice to agree to, an authenticator app to link).
+// The server refuses everything but those steps, so the app goes back to the
+// open one instead of showing a portal it cannot load.
+export const pendingLoginEvent = 'traiski:pending-login';
 
 // Why this tab was logged out, shown once on the login page.
 const signOutNoticeKey = 'traiski-signout-notice';
@@ -72,6 +77,9 @@ API.interceptors.response.use(
     }
     if (error.response?.data?.code === 'PRIVACY_REQUIRED' && localStorage.getItem('user')) {
       window.dispatchEvent(new Event(privacyRequiredEvent));
+    }
+    if (error.response?.data?.code === 'PENDING_LOGIN' && localStorage.getItem('user')) {
+      window.dispatchEvent(new Event(pendingLoginEvent));
     }
     return Promise.reject(error);
   }

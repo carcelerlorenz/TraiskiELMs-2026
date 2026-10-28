@@ -47,6 +47,8 @@ const onTouchDevice = () => typeof window !== "undefined" && window.matchMedia?.
 // Steps 1-3: the QR code (or the setup key behind "Can't scan?"), then the
 // first code. onLinked(backupCodes) after the server accepts the code.
 // afterCode: shown under the code field (the login's "Use another method").
+// onLinked(backupCodes, answer): the codes to show, and, during a login,
+// the server's answer saying which step follows.
 export function LinkSteps({ onLinked, submitLabel = "Link app", extraButtons = null, tone = "portal", afterCode = null }) {
   const look = tones[tone];
   const [setup, setSetup] = useState(null);
@@ -82,7 +84,8 @@ export function LinkSteps({ onLinked, submitLabel = "Link app", extraButtons = n
     setError("");
     try {
       const response = await API.post("/auth/authenticator/confirm", { code: value });
-      onLinked(response.data.data?.backup_codes ?? []);
+      // During a login the answer also says what follows (a step, or the portal).
+      onLinked(response.data.data?.backup_codes ?? [], response.data?.data ?? null);
     } catch (problem) {
       setError(errorText(problem, "Failed to link the app."));
       setCode("");

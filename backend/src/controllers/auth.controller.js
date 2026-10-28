@@ -8,7 +8,8 @@ import jwt from "jsonwebtoken";
 import { recordFailedLogin } from "../utils/usageMonitor.js";
 import { loginLockMinutes } from "../middleware/rateLimit.js";
 import { describeDevice, requestIp } from "../utils/device.js";
-import { clearSessionCookie, deviceCookieName, oneSessionOnly, readCookie, setDeviceCookie, setSessionCookie } from "../utils/session.js";
+import { clearPendingCookie, clearSessionCookie, deviceCookieName, oneSessionOnly, readCookie, setDeviceCookie, setPendingCookie, setSessionCookie } from "../utils/session.js";
+import { issuePendingToken, pendingLifetimeMinutes, pendingLifetimeMs, pendingStep } from "../utils/pendingLogin.js";
 import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsError } from "../utils/sms.js";
 import { messages } from "../utils/messages.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
@@ -26,17 +27,15 @@ import { endSessionRecord, loginRole, openSession, recordLogin } from "../utils/
 const unknownUserHash = bcrypt.hashSync(crypto.randomUUID(), 10);
 
 // A login token valid for one day. Its id (jti) lets sign-out cancel it.
-// link: the person must link an authenticator app first; until then the
-// server allows only the setup (auth.middleware.js). rm: "Remember me", kept
-// for the full session that follows.
-export function issueToken(user, { link = false, remember = false } = {}) {
+// It is only ever issued once every login step is done (utils/pendingLogin.js):
+// a login still on its steps holds a pending token instead.
+export function issueToken(user) {
     return jwt.sign(
         {
             user_id: user.user_id,
             username: user.username,
             email: user.email,
-            role: user.role,
-            ...(link ? { link: true, rm: remember } : {})
+            role: user.role
         },
         process.env.JWT_SECRET,
         { expiresIn: "1d", jwtid: crypto.randomUUID() }
@@ -47,8 +46,8 @@ export function issueToken(user, { link = false, remember = false } = {}) {
 // an account is logged in on one device at a time: the newest login becomes
 // the only valid one, which signs out any older device (auth.middleware.js).
 // Each session is recorded for Login Activity's "Active sessions".
-async function startSession(res, user, remember, { link = false } = {}) {
-    const token = issueToken(user, { link, remember });
+async function startSession(res, user, remember) {
+    const token = issueToken(user);
     const { jti, exp } = jwt.decode(token);
     const single = oneSessionOnly(user.role);
     if (single) {
@@ -62,10 +61,7 @@ async function startSession(res, user, remember, { link = false } = {}) {
     setSessionCookie(res, token, remember);
 }
 
-// After the authenticator app is linked: the full session replaces the setup-only one.
-export async function finishAuthenticatorLink(res, tokenUser) {
-    await startSession(res, tokenUser, Boolean(tokenUser.rm));
-}
+
 
 // The second step after the password follows OTP_CHANNEL (utils/otpChannel.js)
 // for students and teachers. The Super Admin (System Owner) and admins log in
@@ -449,7 +445,7 @@ async function verifyAppSignIn(req, res) {
 // POST /auth/authenticator/alt/send  body: { method: "sms" | "email", challenge? }
 export async function sendLinkAlternativeCode(req, res) {
     try {
-        if (!req.user.link) return notAvailable(res);
+        if (!req.user.pending || req.user.step !== "authenticator") return notAvailable(res);
         const method = req.body.method === "email" ? "email" : "sms";
         const available = await otpMethodsFor(req.user.user_id, await getOtpChannel());
         if (!available.hints[method]) return notAvailable(res);
@@ -471,7 +467,7 @@ export async function sendLinkAlternativeCode(req, res) {
 // The right code opens the portal without linking an app.
 export async function verifyLinkAlternativeCode(req, res) {
     try {
-        if (!req.user.link) return notAvailable(res);
+        if (!req.user.pending || req.user.step !== "authenticator") return notAvailable(res);
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || challenge.user_id !== req.user.user_id) return challengeExpired(res);
         const codeMethod = challenge.phone ? "sms" : "email";
@@ -480,11 +476,12 @@ export async function verifyLinkAlternativeCode(req, res) {
             if (problem.status !== 410) await recordLogin(req, { userId: challenge.user_id, result: "failed", reason: "wrong_code", method: codeMethod });
             return res.status(problem.status).json(problem.body);
         }
-        await recordLogin(req, { userId: challenge.user_id, result: "success", method: codeMethod });
         await pool.query("DELETE FROM sign_in_challenges WHERE challenge_id = ?", [challenge.challenge_id]);
         await logActivity(req, challenge.phone ? "Logged in with a text code" : "Logged in with an email code", req.user.username, "Security");
-        await finishAuthenticatorLink(res, req.user);
-        res.json({ success: true, message: "Code accepted." });
+        // A code sent instead of the app proves this login; the app may be
+        // linked another time, and the "Set up later" allowance is untouched.
+        // Any step still open comes next, and only then does the portal open.
+        return await advanceLogin(req, res, { method: codeMethod, satisfied: ["authenticator"] });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Link alternative verify error:", error);
@@ -492,27 +489,93 @@ export async function verifyLinkAlternativeCode(req, res) {
     }
 }
 
-// Signs the user in on this device and answers with their account.
-// link: the account must link an authenticator app before anything else
-// (alternatives: the text/email hints offered instead). method: how the login
-// was proven, for Login Activity (recorded when the portal opens; a
-// setup-only start is recorded when the setup ends).
-async function finishSignIn(res, user, remember, { link = false, alternatives = null, method = "password" } = {}) {
-    const [profiles] = await pool.query(
-        "SELECT must_change_password, is_owner, last_login_device, privacy_version FROM user_profiles WHERE user_id = ?",
-        [user.user_id]
+// What this login still has to do before the portal opens, read from the
+// account itself every time (never from the page or the token): change a
+// temporary password, agree to the Privacy Notice and Terms of Use, link an
+// authenticator app. The authenticator step is the same test the password
+// step makes: no app linked, and no code that could be delivered instead.
+async function loginRequirements(userId, role, superAdmin) {
+    const [[profile]] = await pool.query(
+        "SELECT must_change_password, privacy_version FROM user_profiles WHERE user_id = ?",
+        [userId]
     );
-    const mustChangePassword = Boolean(profiles[0]?.must_change_password);
+    const requirements = {
+        mustChangePassword: Boolean(profile?.must_change_password),
+        mustAcceptPrivacy: profile?.privacy_version !== privacyVersion,
+        mustLinkAuthenticator: false,
+        alternatives: null
+    };
+    // Admins and the Super Admin log in with the password alone
+    // (utils/adminLogin.js), and OTP_CHANNEL=off asks nobody for a code:
+    // neither has an authenticator app to link.
+    if (!passwordOnly(role, superAdmin)) {
+        const channel = await getOtpChannel();
+        if (channel !== "off") {
+            const { hints } = await otpMethodsFor(userId, channel);
+            if ((channel === "authenticator" && !hints.app) || (!hints.app && !hints.sms && !hints.email && !smsAvailable(channel))) {
+                requirements.mustLinkAuthenticator = true;
+                requirements.alternatives = { sms: hints.sms, email: hints.email };
+            }
+        }
+    }
+    return requirements;
+}
 
+// The account as the login pages read it, plus which step is open.
+async function loginAnswer(user, { superAdmin, requirements, step }) {
+    return {
+        user_id: user.user_id,
+        first_name: user.first_name,
+        last_name: user.last_name,
+        email: user.email,
+        username: user.username,
+        role: user.role,
+        isOwner: superAdmin,
+        pendingStep: step,
+        mustChangePassword: requirements.mustChangePassword,
+        mustAcceptPrivacy: requirements.mustAcceptPrivacy,
+        mustLinkAuthenticator: requirements.mustLinkAuthenticator,
+        // "Set up later" left (null when the app does not have to be linked now).
+        authenticatorGrace: requirements.mustLinkAuthenticator ? await setupGrace(user.user_id) : null,
+        authenticatorAlternatives: requirements.mustLinkAuthenticator ? requirements.alternatives ?? { sms: null, email: null } : null
+    };
+}
+
+// A login with a step still open: a pending token in its own short-lived
+// cookie (utils/pendingLogin.js) and nothing more. No session, no Login
+// Activity entry, no "last login": the portal has not opened. A refresh asks
+// GET /auth/pending and comes back to this same step.
+async function pendingAnswer(res, user, remember, { superAdmin, requirements, step, method, extra = null }) {
+    const token = issuePendingToken({ ...user, m: method }, { step, remember });
+    setPendingCookie(res, token, pendingLifetimeMs);
+    return res.status(200).json({
+        success: true,
+        message: "Password accepted.",
+        data: {
+            ...extra,
+            pending: true,
+            step,
+            expires_minutes: pendingLifetimeMinutes,
+            user: await loginAnswer(user, { superAdmin, requirements, step })
+        }
+    });
+}
+
+// Every step is done: the session starts and the portal opens. This is the
+// only place a full session is issued, and where the login is recorded.
+async function openPortal(res, user, remember, { superAdmin, requirements, method, extra = null }) {
     const ip = requestIp(res.req);
     const device = describeDevice(res.req.headers["user-agent"]);
+    const [[profile]] = await pool.query(
+        "SELECT last_login_device FROM user_profiles WHERE user_id = ?",
+        [user.user_id]
+    );
     await pool.query(
         `INSERT INTO user_profiles (user_id, last_login_at, last_login_ip, last_login_device)
          VALUES (?, NOW(), ?, ?)
          ON DUPLICATE KEY UPDATE last_login_at = NOW(), last_login_ip = VALUES(last_login_ip), last_login_device = VALUES(last_login_device)`,
         [user.user_id, ip, device]
     );
-    const superAdmin = Boolean(profiles[0]?.is_owner);
     const admin = user.role === "admin";
     // An admin on a device never used for their logins before.
     let newDevice = false;
@@ -524,40 +587,95 @@ async function finishSignIn(res, user, remember, { link = false, alternatives = 
         newDevice = Number(seen.logins) === 0;
     }
     await logActivity(res.req, superAdmin ? "Super Admin logged in" : admin ? "Admin logged in" : "Logged in", `${user.first_name} ${user.last_name} (${user.username})`, "Security", user.user_id);
-    if (!link) await recordLogin(res.req, { userId: user.user_id, role: loginRole(user.role, superAdmin), result: "success", method });
+    await recordLogin(res.req, { userId: user.user_id, role: loginRole(user.role, superAdmin), result: "success", method });
     // A login from another kind of device than last time (not the first
     // login); for an admin, a new device; for the Super Admin, every login.
-    const previousDevice = profiles[0]?.last_login_device;
+    const previousDevice = profile?.last_login_device;
     if (superAdmin || newDevice || (previousDevice && device && previousDevice !== device)) {
         await notifyBySchoolMail(user.user_id, schoolMailNotices.newLogin(device, ip));
     }
 
     // The token goes in an httpOnly cookie (utils/session.js), never to
-    // the page's scripts.
-    await startSession(res, user, remember, { link });
+    // the page's scripts. Setting it drops the pending cookie.
+    await startSession(res, user, remember);
 
     return res.status(200).json({
         success: true,
         message: "Logged in.",
-        data: {
-            user: {
-                user_id: user.user_id,
-                first_name: user.first_name,
-                last_name: user.last_name,
-                email: user.email,
-                username: user.username,
-                role: user.role,
-                isOwner: Boolean(profiles[0]?.is_owner),
-                mustChangePassword,
-                mustLinkAuthenticator: link,
-                // Not yet agreed to this version of the Privacy Notice and Terms of Use.
-                mustAcceptPrivacy: profiles[0]?.privacy_version !== privacyVersion,
-                // "Set up later" left (null when the app does not have to be linked now).
-                authenticatorGrace: link ? await setupGrace(user.user_id) : null,
-                authenticatorAlternatives: link ? alternatives ?? { sms: null, email: null } : null
-            }
-        }
+        data: { ...extra, user: await loginAnswer(user, { superAdmin, requirements, step: null }) }
     });
+}
+
+// The password (and the login code, where one is asked) are done. Either a
+// step is still open — then only a pending token goes out — or the portal
+// opens. method: how the login was proven, for Login Activity.
+async function finishSignIn(res, user, remember, { method = "password" } = {}) {
+    const superAdmin = await isSuperAdmin(user.user_id);
+    const requirements = await loginRequirements(user.user_id, user.role, superAdmin);
+    const step = pendingStep(requirements);
+    if (step) return await pendingAnswer(res, user, remember, { superAdmin, requirements, step, method });
+    return await openPortal(res, user, remember, { superAdmin, requirements, method });
+}
+
+// A step has just been completed, with the pending token on the request
+// (req.user). What is left is read from the account again, so finishing one
+// step can never open the portal while another is still required.
+// satisfied: steps this request has just met another way, which the account
+// alone does not show — a text or email code accepted instead of the app
+// ("Use another method"), or "Set up later" within the grace period. Both
+// leave the app unlinked, so without this the same step would be asked again.
+export async function advanceLogin(req, res, { method = null, satisfied = [], extra = null } = {}) {
+    const [[user]] = await pool.query(
+        "SELECT user_id, first_name, last_name, email, username, role FROM users WHERE user_id = ?",
+        [req.user.user_id]
+    );
+    const remember = Boolean(req.user.rm);
+    const superAdmin = await isSuperAdmin(user.user_id);
+    const requirements = await loginRequirements(user.user_id, user.role, superAdmin);
+    if (satisfied.includes("authenticator")) requirements.mustLinkAuthenticator = false;
+    const step = pendingStep(requirements);
+    const how = method ?? req.user.m ?? "password";
+    if (step) return await pendingAnswer(res, user, remember, { superAdmin, requirements, step, method: how, extra });
+    return await openPortal(res, user, remember, { superAdmin, requirements, method: how, extra });
+}
+
+// GET /auth/pending: which login step is open, for a page that was refreshed
+// or opened again. Answers 401 (middleware/auth.middleware.js) when the
+// pending token has expired or the login is finished, so the page returns to
+// the login screen rather than guessing from what the browser saved.
+export async function getPendingLogin(req, res) {
+    try {
+        if (!req.user.pending) {
+            return res.status(401).json({ success: false, code: "PENDING_LOGIN", message: "Finish logging in first." });
+        }
+        const [[user]] = await pool.query(
+            "SELECT user_id, first_name, last_name, email, username, role FROM users WHERE user_id = ?",
+            [req.user.user_id]
+        );
+        if (!user) return res.status(401).json({ success: false, code: "PENDING_LOGIN", message: "Finish logging in first." });
+        const superAdmin = await isSuperAdmin(user.user_id);
+        const requirements = await loginRequirements(user.user_id, user.role, superAdmin);
+        const step = pendingStep(requirements);
+        // Nothing left to do, yet no session: the step was finished
+        // elsewhere. The pending token is spent; log in again.
+        if (!step) {
+            clearPendingCookie(res);
+            return res.status(401).json({ success: false, code: "PENDING_LOGIN", message: messages.sessionExpired });
+        }
+        res.json({
+            success: true,
+            data: {
+                pending: true,
+                step,
+                expires_minutes: pendingLifetimeMinutes,
+                user: await loginAnswer(user, { superAdmin, requirements, step })
+            }
+        });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Pending login error:", error);
+        res.status(500).json({ success: false, message: messages.connection });
+    }
 }
 
 // The same message for a wrong password and an unknown account, so it does
@@ -710,8 +828,9 @@ async function loginWith(req, res, { ownerForm }) {
         if ((channel === "authenticator" && !hints.app) || (!hints.app && !hints.sms && !hints.email && !smsAvailable(channel))) {
             // No app yet (new accounts and older ones): link one now, before
             // the portal, or "Use another method" (a text or email code, or
-            // "Set up later").
-            return await finishSignIn(res, user, remember, { link: true, alternatives: { sms: hints.sms, email: hints.email } });
+            // "Set up later"). finishSignIn finds the same thing and hands
+            // out a pending token for the setup, never a session.
+            return await finishSignIn(res, user, remember);
         }
         if (await isTrustedDevice(req, user.user_id)) return await finishSignIn(res, user, remember);
         return await startCodeStep(res, user, remember, channel);
@@ -778,8 +897,18 @@ export async function changePassword(req, res) {
         );
         await forgetTrustedDevices(userId);
         await notifyBySchoolMail(userId, schoolMailNotices.passwordChanged());
-        // Keep "remember me" as it was: a cookie with an expiry was remembered.
-        await startSession(res, req.user, req.body.remember === true, { link: Boolean(req.user.link) });
+
+        // During a login (a temporary password): this step is done, so the
+        // next one follows, or the portal opens. Nothing here can open it
+        // while another step is still required.
+        if (req.user.pending) {
+            if (req.body.remember === true) req.user.rm = true;
+            return await advanceLogin(req, res);
+        }
+
+        // Changing it from inside the portal: older logins stop working, so
+        // this one gets a fresh session. Keep "remember me" as it was.
+        await startSession(res, req.user, req.body.remember === true);
 
         return res.status(200).json({
             success: true,
@@ -992,6 +1121,8 @@ export async function acceptPrivacy(req, res) {
             [req.user.user_id, privacyVersion]
         );
         await logActivity(req, "Privacy Notice accepted", `${req.user.username} (version ${privacyVersion})`, "Security");
+        // During a login: the next step, or the portal.
+        if (req.user.pending) return await advanceLogin(req, res);
         res.json({ success: true, message: "Agreement saved.", data: { version: privacyVersion } });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;

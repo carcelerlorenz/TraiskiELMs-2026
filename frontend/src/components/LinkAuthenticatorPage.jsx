@@ -12,9 +12,12 @@ import { BackupCodes, LinkSteps } from "./AuthenticatorSetup";
 // "Use another method": a code by text or email (only where one can really be
 // delivered: account.authenticatorAlternatives), or "Set up later" while the
 // grace lasts (7 days or 5 logins). Hidden when there are none.
-// onDone() opens the portal; onLogout() goes back to the login page.
+// onDone(answer) moves on to whatever the server says follows this step (the
+// portal, usually); onLogout() goes back to the login page.
 export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
   const [codes, setCodes] = useState(null);
+  // The server's answer to the step, used once the backup codes are saved.
+  const [answer, setAnswer] = useState(null);
   const [showOthers, setShowOthers] = useState(false);
   const [grace, setGrace] = useState(account?.authenticatorGrace ?? null);
   const [error, setError] = useState("");
@@ -62,7 +65,8 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
       setError("Code is required.");
       return;
     }
-    if (await request("/auth/authenticator/alt/verify", { challenge: alt.challenge, code: altCode })) onDone();
+    const accepted = await request("/auth/authenticator/alt/verify", { challenge: alt.challenge, code: altCode });
+    if (accepted) onDone(accepted.data ?? null);
   };
 
   // "Set up later": the password only, while the grace lasts.
@@ -70,8 +74,8 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
     setBusy(true);
     setError("");
     try {
-      await API.post("/auth/authenticator/skip");
-      onDone();
+      const response = await API.post("/auth/authenticator/skip");
+      onDone(response.data?.data ?? null);
     } catch (problem) {
       const data = problem.response?.data;
       if (data?.data) setGrace(data.data);
@@ -183,7 +187,7 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
               {altPanel ? altPanel : codes ? (
                 <div className="space-y-5">
                   <BackupCodes codes={codes} username={account?.account} tone="login" />
-                  <button type="button" onClick={onDone} className="w-full rounded-xl bg-school-red px-4 py-3 text-sm font-semibold text-[#ffffff] hover:bg-school-red-dark">I saved my backup codes</button>
+                  <button type="button" onClick={() => onDone(answer)} className="w-full rounded-xl bg-school-red px-4 py-3 text-sm font-semibold text-[#ffffff] hover:bg-school-red-dark">I saved my backup codes</button>
                 </div>
               ) : (
                 <LinkSteps
@@ -191,7 +195,10 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
                   afterCode={anotherMethod}
                   submitLabel="Link app"
                   extraButtons={<button type="button" onClick={onLogout} className="rounded-xl border border-[#a8a29e] bg-[#ffffff] px-4 py-2.5 text-sm font-semibold text-[#292524] hover:bg-[#f5f5f4]">Log out</button>}
-                  onLinked={setCodes}
+                  onLinked={(backupCodes, stepAnswer) => {
+                    setAnswer(stepAnswer);
+                    setCodes(backupCodes);
+                  }}
                 />
               )}
             </div>

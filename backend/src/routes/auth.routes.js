@@ -2,6 +2,7 @@ import express from "express";
 import {
     changePassword,
     getMe,
+    getPendingLogin,
     login,
     logout,
     ownerLogin,
@@ -46,6 +47,9 @@ router.get("/login-method", authenticateToken, getLoginMethod);
 router.post("/login-method", authenticateToken, setLoginMethod);
 router.post("/authenticator/alt/send", authenticateToken, sendLinkAlternativeCode);
 router.post("/authenticator/alt/verify", authenticateToken, verifyLinkAlternativeCode);
+// Which login step is open (a pending token only): lets a refreshed page
+// come back to its step instead of trusting what the browser saved.
+router.get("/pending", authenticateToken, getPendingLogin);
 router.post("/logout", authenticateToken, logout);
 router.get("/me", authenticateToken, getMe);
 router.put("/me", authenticateToken, updateMe);
