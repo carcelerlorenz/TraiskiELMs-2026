@@ -157,6 +157,9 @@ try {
     ], local.DB_PASSWORD, { stdin: fs.createReadStream(dumpFile) });
 
     const files = await copyStoredFiles(live, local);
+    // The code here may be ahead of live (pulled but not deployed yet): bring
+    // the copied database up to this code's migrations, as live will be.
+    await run(process.execPath, [path.join(backendDir, "src", "scripts", "migrate.js")], local.DB_PASSWORD);
     log(`OK: ${live.DB_NAME} on ${live.DB_HOST} copied to ${local.DB_NAME} on ${local.DB_HOST} (${(size / 1024).toFixed(0)} KB; files: ${files.added} new, ${files.removed} removed).`);
 } catch (error) {
     fail(error.message);
