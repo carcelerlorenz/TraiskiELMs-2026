@@ -6,7 +6,7 @@ import { getClassStudentIds, notifyUsers } from "../utils/notify.js";
 import { taughtBy } from "../utils/classAccess.js";
 import { syncLessonRows } from "../utils/lessons.js";
 import { currentGradingPeriod, gradingPeriods } from "../utils/gradingPeriods.js";
-import { removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
+import { removeUpload, resolveUpload, saveUpload, UploadError, uploadOnDisk } from "../utils/files.js";
 import { saveCoverImage } from "../utils/images.js";
 import { syncActivityPoints } from "../utils/rubric.js";
 import { rejectInappropriate } from "../utils/profanity.js";
@@ -165,7 +165,7 @@ export async function getOverview(req, res) {
         for (const row of submissions) {
             if (!row.file_path || row.file_size !== null) continue;
             const fullPath = resolveUpload(row.file_path);
-            const stat = fullPath ? await fs.stat(fullPath).catch(() => null) : null;
+            const stat = (await uploadOnDisk(fullPath)) ? await fs.stat(fullPath).catch(() => null) : null;
             if (!stat) continue;
             row.file_size = stat.size;
             await pool.query("UPDATE submissions SET file_size = ? WHERE submission_id = ?", [stat.size, row.submission_id]);
