@@ -135,8 +135,8 @@ try {
   const tabText = async () =>
     (await page.locator('button[aria-pressed]').allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
   const tabs = await tabText();
-  check("each filter tab carries a count badge", tabs.length >= 3 && tabs.every((t) => /\d+$/.test(t)), JSON.stringify(tabs));
-  check("the counts are right to start with", tabs.includes("All 3") && tabs.includes("Unread 3") && tabs.includes("Course 2"), JSON.stringify(tabs));
+  check("the tabs are All, Unread and (once used) Archive, each with a count", tabs.length === 2 && tabs.every((t) => /\d+$/.test(t)), JSON.stringify(tabs));
+  check("the counts are right to start with", tabs.includes("All 3") && tabs.includes("Unread 3"), JSON.stringify(tabs));
   check("there is no Archive tab while the Archive is empty", !tabs.some((t) => t.startsWith("Archive")), JSON.stringify(tabs));
 
   // The trash icon asks first, and Cancel changes nothing.

@@ -1,13 +1,14 @@
 // Browser test: handing work in clears it from the To-do at once.
 // Run from tests/e2e (see README).
 //
-// The dashboard To-do counts pending work only (nothing handed in, nothing
-// graded) and says so: "7 pending · 4 subjects". A subject's badge is the
+// The dashboard To-do counts pending work still within its deadline only
+// (nothing handed in, nothing graded) and says so: "7 pending · 4 subjects". A subject's badge is the
 // number of pending assignments in its own Assignments tab. Submitting one
 // drops it out of the To-do, out of both its views and out of the subject's
 // count, with no page reload, and the Assignments tab changes to Submitted.
 import { createRequire } from "module";
 import { fileURLToPath } from "url";
+import { addOpenAssignments, removeAssignments } from "./helpers.mjs";
 import { chromium } from "playwright-core";
 const backend = process.argv[2] ?? fileURLToPath(new URL("../../backend", import.meta.url));
 const require = createRequire(backend + "/package.json");
@@ -17,8 +18,13 @@ const db = await mysql.createConnection({ host: process.env.DB_HOST, user: proce
 let pass = 0, total = 0;
 const check = (n, ok, x = "") => { total++; if (ok) pass++; console.log(ok ? "PASS" : "FAIL", n, x); };
 
+// A row of the Assignments tab is [title, status, start, due, score]. The
+// To-do counts only work still within its deadline: anything past it is the
+// teacher's to open again, so it is left out.
+const stillOpenRows = (rows) =>
+  rows.filter((r) => r.includes("Not submitted") && new Date(r[3]).getTime() >= Date.now());
 const username = "zz.audit.todo";
-let userId = null; let browser = null;
+let userId = null; let browser = null; let posted = [];
 try {
   await db.query("DELETE FROM users WHERE username = ?", [username]);
   const [made] = await db.query(
@@ -39,6 +45,10 @@ try {
       [row.class_id, userId]
     );
   }
+  // The seeded work is all past its deadline, and the To-do leaves that to the
+  // teacher: this test posts its own so there is something pending.
+  posted = await addOpenAssignments(db, "EDISON", ["Audit Todo A", "Audit Todo B"]);
+
   const token = jwt.sign(
     { user_id: userId, username, email: `${username}@srtvhs.edu.ph`, role: "student" },
     process.env.JWT_SECRET,
@@ -107,7 +117,7 @@ try {
       els.map((el) => el.innerText.split("\n").map((t) => t.trim()).filter(Boolean)),
     );
   const before = await tabRows();
-  const pendingBefore = before.filter((r) => r.some((t) => t === "Overdue" || t === "Not submitted"));
+  const pendingBefore = stillOpenRows(before);
   check(`${target.subject}: the badge equals its pending rows`, pendingBefore.length === target.count, `tab ${pendingBefore.length} vs badge ${target.count}`);
   check("the tab lists every assignment, pending or not", before.length >= pendingBefore.length, `${before.length} rows, ${pendingBefore.length} pending`);
 
@@ -150,7 +160,7 @@ try {
   const changed = after.find((r) => r[0] === title);
   check("the Assignments tab now reads Submitted", changed && /^Submitted/.test(changed[1] ?? ""), JSON.stringify(changed));
   check("past its deadline it reads Submitted late", !row.late || changed[1] === "Submitted late", JSON.stringify(changed?.[1]));
-  const pendingAfter = after.filter((r) => r.some((t) => t === "Overdue" || t === "Not submitted"));
+  const pendingAfter = stillOpenRows(after);
   check("one fewer pending row in the tab", pendingAfter.length === pendingBefore.length - 1, `${pendingAfter.length} vs ${pendingBefore.length}`);
 
   // --- the dashboard To-do, reached without a page reload ---
@@ -176,6 +186,7 @@ try {
   check("no page errors", errors.length === 0, errors.join(" | "));
 } finally {
   if (browser) await browser.close();
+  await removeAssignments(db, posted);
   if (userId) {
     await db.query("DELETE FROM submissions WHERE student_id = ?", [userId]);
     await db.query("DELETE FROM class_enrollments WHERE student_id = ?", [userId]);

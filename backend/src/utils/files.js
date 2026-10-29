@@ -36,6 +36,10 @@ const contentTypes = {
 };
 const allowedExtensions = new Set(Object.keys(contentTypes));
 
+// What a teacher may hand to a class: slides, a PDF or a Word file. Pictures,
+// spreadsheets and ZIPs stay allowed elsewhere (a student's submission).
+export const handoutExtensions = [".pdf", ".doc", ".docx", ".ppt", ".pptx"];
+
 // The type a stored file is served as, from its name.
 export function contentTypeFor(fileName) {
     return contentTypes[path.extname(String(fileName ?? "")).toLowerCase()] ?? "application/octet-stream";
@@ -99,15 +103,18 @@ function scanFile(fullPath) {
 
 // Saves a file sent as { name, type, data } where data is base64 (with or
 // without a data: URL prefix). Returns what to store in the database.
-export async function saveUpload(folder, file) {
+// `allow` narrows the types for one upload (the teacher's handouts); without
+// it every type above is accepted.
+export async function saveUpload(folder, file, { allow } = {}) {
     if (!file?.name || typeof file.data !== "string") {
         throw new UploadError("File is required.");
     }
 
+    const accepted = allow ? new Set(allow) : allowedExtensions;
     const originalName = path.basename(String(file.name)).slice(0, 200);
     const extension = path.extname(originalName).toLowerCase();
-    if (!allowedExtensions.has(extension)) {
-        throw new UploadError(messages.fileType);
+    if (!allowedExtensions.has(extension) || !accepted.has(extension)) {
+        throw new UploadError(allow ? messages.handoutFileType : messages.fileType);
     }
 
     const base64 = file.data.includes(",") ? file.data.slice(file.data.indexOf(",") + 1) : file.data;

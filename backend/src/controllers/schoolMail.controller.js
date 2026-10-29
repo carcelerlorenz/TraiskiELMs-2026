@@ -29,11 +29,30 @@ export async function getSchoolMail(req, res) {
     }
 }
 
-// GET /api/school-mail/unread -> { unread } (for the menu badge)
+// GET /api/school-mail/unread -> { unread, recent }: the badge's count and
+// the newest few messages, short enough for the header's School Mail panel to
+// poll without pulling the whole inbox.
 export async function getSchoolMailUnread(req, res) {
     try {
         const [[row]] = await pool.query("SELECT COUNT(*) AS unread FROM school_mail WHERE user_id = ? AND read_at IS NULL", [req.user.user_id]);
-        res.json({ success: true, data: { unread: Number(row.unread) } });
+        const [recent] = await pool.query(
+            `SELECT mail_id, subject, LEFT(body, 120) AS preview, created_at, read_at IS NOT NULL AS is_read
+             FROM school_mail WHERE user_id = ? ORDER BY created_at DESC, mail_id DESC LIMIT 6`,
+            [req.user.user_id]
+        );
+        res.json({
+            success: true,
+            data: {
+                unread: Number(row.unread),
+                recent: recent.map((mail) => ({
+                    id: mail.mail_id,
+                    subject: mail.subject,
+                    preview: mail.preview,
+                    created_at: mail.created_at,
+                    read: Boolean(mail.is_read),
+                })),
+            },
+        });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         res.status(500).json({ success: false, message: messages.connection });

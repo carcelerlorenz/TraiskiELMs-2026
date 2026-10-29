@@ -23,7 +23,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
-import { assignmentStatusLabel, isOverdueAssignment, maxAttempts } from "../../utils/studentApi";
+import { assignmentStatusLabel, maxAttempts } from "../../utils/studentApi";
 import { downloadFile, messageRequests, moduleHandoutPath, moduleMaterialPath } from "../../utils/sharedApi";
 import { apiErrorMessage } from "../../utils/adminApi";
 import SubmissionFileViewer from "../../components/SubmissionFileViewer";
@@ -848,13 +848,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                           <span className="block truncate font-bold text-stone-900">
                             {assignment.title}
                           </span>
-                          <span
-                            className={`mt-1 block text-xs font-semibold ${
-                              !savedSubmission && isOverdueAssignment(assignment)
-                                ? "text-school-red"
-                                : "text-stone-500"
-                            }`}
-                          >
+                          <span className="mt-1 block text-xs font-semibold text-stone-500">
                             {assignmentStatusLabel(assignment, savedSubmission)}
                           </span>
                         </span>

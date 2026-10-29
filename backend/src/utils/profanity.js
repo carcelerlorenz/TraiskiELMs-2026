@@ -1,6 +1,7 @@
 import pool from "../config/database.js";
 import { builtInBlockedWords, safeWords } from "./blockedWordList.js";
 import { logActivity } from "./activityLog.js";
+import { checkWithApis } from "./profanityApis.js";
 
 // Inappropriate words: the built-in list (utils/blockedWordList.js) and the
 // words admins add (table blocked_words; see migrations/010_blocked_words.sql
@@ -161,18 +162,37 @@ export async function maskRows(rows, fields) {
 }
 
 export const inappropriateMessage = "Message contains inappropriate language.";
+// The outside services (utils/profanityApis.js) are off unless PROFANITY_APIS
+// is on. While they are on, text they could not check is not saved: a service
+// that failed is not proof that the text is clean.
+export const moderationUnavailableMessage = "Cannot check the message right now. Try again.";
 
 export async function hasInappropriate(...texts) {
     const { regex, nearMisses } = await matcher();
     return texts.some((text) => containsBlocked(regex, nearMisses, typeof text === "string" ? text : ""));
 }
 
+// The word list first; only text it allows costs an API request.
+// -> null when the text may be saved, otherwise the message to show.
+export async function moderationProblem(...texts) {
+    if (await hasInappropriate(...texts)) return inappropriateMessage;
+    const verdict = await checkWithApis(texts);
+    if (verdict.blocked) return inappropriateMessage;
+    return verdict.unavailable ? moderationUnavailableMessage : null;
+}
+
 // Refuses new text with an inappropriate word: answers 400 without saying
 // which word, and logs the attempt (who, when, where) for the admins in
-// Reports & Logs. Returns true when it answered. `where`: e.g. "Peer Learning post".
+// Reports & Logs. Text the moderation services could not check is refused
+// too, with 503 and no log: nobody did anything wrong. Returns true when it
+// answered. `where`: e.g. "Peer Learning post".
 export async function rejectInappropriate(req, res, where, ...texts) {
-    const { regex, nearMisses } = await matcher();
-    if (!texts.some((text) => containsBlocked(regex, nearMisses, typeof text === "string" ? text : ""))) return false;
+    const problem = await moderationProblem(...texts);
+    if (!problem) return false;
+    if (problem === moderationUnavailableMessage) {
+        res.status(503).json({ success: false, code: "MODERATION_UNAVAILABLE", message: problem });
+        return true;
+    }
     await logActivity(req, "Blocked inappropriate language", where, "Moderation").catch(() => {});
     res.status(400).json({ success: false, code: "INAPPROPRIATE", message: inappropriateMessage });
     return true;

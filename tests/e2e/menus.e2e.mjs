@@ -44,11 +44,15 @@ const login = async (ctx, name = "zz.audit.menua") => {
   await db.query("DELETE FROM school_mail WHERE user_id = ? AND subject LIKE 'New login:%'", [uid]);
   return p;
 };
+const openSchoolMail = async (page) => {
+  await page.getByRole("button", { name: /^School Mail/ }).click(); await page.waitForTimeout(500);
+  await page.getByRole("button", { name: /See all school mail/ }).click();
+};
 await agreeToPrivacy(db);
 try {
   const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } });
   const p = await login(ctx);
-  await p.locator("aside").getByRole("button", { name: /School Mail/ }).click(); await p.waitForTimeout(1500);
+  await openSchoolMail(p); await p.waitForTimeout(1500);
   await p.getByRole("tab", { name: "Read", exact: true }).click(); await p.waitForTimeout(300);
   const card = await p.locator("section").filter({ hasText: "Inbox" }).first().boundingBox();
   check("inbox card has a minimum height with 1 message", card.height >= 440, String(Math.round(card.height)));
@@ -89,8 +93,7 @@ try {
   const m = await b.newContext({ viewport: { width: 390, height: 844 } });
   await m.addInitScript(() => localStorage.setItem("traiski-theme", "dark"));
   const mp = await login(m);
-  await mp.getByRole("button", { name: /^Open navigation/ }).click(); await mp.waitForTimeout(500);
-  await mp.getByRole("button", { name: /School Mail/ }).first().click(); await mp.waitForTimeout(1500);
+  await openSchoolMail(mp); await mp.waitForTimeout(1500);
   await mp.getByRole("button", { name: /More for Your password was changed/ }).click(); await mp.waitForTimeout(300);
   shown = await fullyShown(mp);
   check("phone: menu fully on screen", shown.ok, JSON.stringify(shown));

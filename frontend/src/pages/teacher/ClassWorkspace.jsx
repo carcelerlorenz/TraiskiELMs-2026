@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArrowLeft,
@@ -25,13 +25,14 @@ import {
   Send,
   Trash2,
   Upload,
+  X,
   UsersRound,
 } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
 import { currentGradingPeriod, gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { formatDateTime } from "../../utils/dateTime";
 import { gradeTotals, gradingRuleText, workStatus } from "../../utils/grading";
-import { apiErrorMessage, downloadSubmissionFile, maxUploadBytes, openModuleHandout, openModuleMaterial, submissionAttemptLimit, submissionParts, submissionTypeLabels } from "../../utils/sharedApi";
+import { apiErrorMessage, downloadSubmissionFile, formatFileSize, maxUploadBytes, openModuleHandout, openModuleMaterial, submissionAttemptLimit, submissionParts, submissionTypeLabels } from "../../utils/sharedApi";
 import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import { lessonIcons } from "../student/lessonIcons";
 import TeacherLessonView from "./TeacherLessonView";
@@ -752,6 +753,34 @@ function AddMaterialDialog({ module, onClose, onSave }) {
   const [file, setFile] = useState(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  // The file field is this button alone: a plain file input opens the picker
+  // from anywhere on it, including the "No file chosen" text.
+  const fileInput = useRef(null);
+  // The title the file filled in by itself, so removing the file takes it
+  // back out again while a title the teacher typed stays.
+  const [filledTitle, setFilledTitle] = useState("");
+  const chooseFile = (chosen) => {
+    if (chosen && !isHandoutType(chosen)) {
+      setFile(null);
+      setError(handoutTypeMessage);
+      return;
+    }
+    setFile(chosen);
+    setError("");
+    if (chosen && !title) {
+      const fromName = chosen.name.replace(/\.[^.]+$/, "");
+      setTitle(fromName);
+      setFilledTitle(fromName);
+    }
+  };
+  const removeFile = () => {
+    setFile(null);
+    setError("");
+    if (title === filledTitle) setTitle("");
+    setFilledTitle("");
+    // Clearing the input lets the same file be chosen again right after.
+    if (fileInput.current) fileInput.current.value = "";
+  };
   const save = async () => {
     if (!file) {
       setError("File is required.");
@@ -782,22 +811,42 @@ function AddMaterialDialog({ module, onClose, onSave }) {
       }
     >
       <div className="space-y-4">
-        <label htmlFor="material-file" className="block text-sm font-semibold text-stone-700">
+        <div className="block text-sm font-semibold text-stone-700">
           File
           <input
             id="material-file"
+            ref={fileInput}
             type="file"
             accept={handoutTypes}
-            onChange={(event) => {
-              const chosen = event.target.files?.[0] ?? null;
-              setFile(chosen);
-              setError("");
-              if (chosen && !title) setTitle(chosen.name.replace(/\.[^.]+$/, ""));
-            }}
-            className={`${adminFieldClass} file:mr-3 file:rounded-lg file:border-0 file:bg-school-red file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white`}
+            aria-label="File"
+            className="sr-only"
+            onChange={(event) => chooseFile(event.target.files?.[0] ?? null)}
           />
-          <span className="mt-1 block text-xs font-normal text-stone-500">PowerPoint, PDF, Word, Excel, images or ZIP, up to 10 MB.</span>
-        </label>
+          <div className="mt-2 flex items-center gap-3 rounded-xl border border-stone-200 px-3 py-2">
+            <button
+              type="button"
+              onClick={() => fileInput.current?.click()}
+              className="shrink-0 rounded-lg bg-school-red px-3 py-1.5 text-sm font-semibold text-white hover:bg-school-red-dark"
+            >
+              Choose file
+            </button>
+            <span className="min-w-0 flex-1 truncate font-normal text-stone-500">
+              {file ? `${file.name} · ${formatFileSize(file.size)}` : "No file chosen"}
+            </span>
+            {file && (
+              <button
+                type="button"
+                onClick={removeFile}
+                aria-label={`Remove ${file.name}`}
+                title="Remove this file"
+                className="shrink-0 rounded-lg p-1.5 text-stone-400 hover:bg-red-50 hover:text-school-red"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <span className="mt-1 block text-xs font-normal text-stone-500">PowerPoint, PDF or Word, up to 10 MB.</span>
+        </div>
         <label htmlFor="material-title" className="block text-sm font-semibold text-stone-700">
           Title students will see
           <input
@@ -815,7 +864,11 @@ function AddMaterialDialog({ module, onClose, onSave }) {
   );
 }
 
-const handoutTypes = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.gif,.webp,.zip";
+// What a teacher may hand to a class. The server checks the same list.
+const handoutTypes = ".pdf,.doc,.docx,.ppt,.pptx";
+const handoutTypeMessage = "PowerPoint, PDF or Word only.";
+const isHandoutType = (file) =>
+  handoutTypes.split(",").some((extension) => file.name.toLowerCase().endsWith(extension));
 
 function ModulesPanel({ modules, subject, section, actions, classOptions, modulesFor, onOpenAssignment, initialModuleId = null, openLessonId, onOpenLesson, onCloseLesson }) {
   const { isTermHidden, getModuleProgress, getClassArchivedModules } = useTeacherData();
@@ -882,6 +935,11 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    if (!isHandoutType(file)) {
+      setNotice("");
+      setErrorNotice(handoutTypeMessage);
+      return;
+    }
     if (file.size > maxUploadBytes) {
       setNotice("");
       setErrorNotice(messages.fileTooLarge);

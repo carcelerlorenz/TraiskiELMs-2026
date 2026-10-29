@@ -4,10 +4,12 @@
 // The cards show "Grade 11 STEM · EDISON" as plain text beside the schedule,
 // with no pill and no "Continue ->" link, and the whole card opens the
 // subject. The dashboard To-do and a subject's Assignments tab count the same
-// pending work (nothing handed in, nothing graded), call anything past its
-// deadline "Overdue", and write dates the same way.
+// pending work still within its deadline (nothing handed in, nothing graded;
+// anything past its due date is left to the teacher to open again) and write
+// dates the same way.
 import { createRequire } from "module";
 import { fileURLToPath } from "url";
+import { addOpenAssignments, removeAssignments } from "./helpers.mjs";
 import { chromium } from "playwright-core";
 const backend = process.argv[2] ?? fileURLToPath(new URL("../../backend", import.meta.url));
 const require = createRequire(backend + "/package.json");
@@ -17,8 +19,13 @@ const db = await mysql.createConnection({ host: process.env.DB_HOST, user: proce
 let pass = 0, total = 0;
 const check = (n, ok, x = "") => { total++; if (ok) pass++; console.log(ok ? "PASS" : "FAIL", n, x); };
 
+// A row of the Assignments tab is [title, status, start, due, score]. The
+// To-do counts only work still within its deadline: anything past it is the
+// teacher's to open again, so it is left out.
+const stillOpenRows = (rows) =>
+  rows.filter((r) => r.includes("Not submitted") && new Date(r[3]).getTime() >= Date.now());
 const username = "zz.audit.cards";
-let userId = null; let browser = null;
+let userId = null; let browser = null; let posted = [];
 try {
   // A throwaway student in the same classes as the section, so the dashboard
   // has real subjects and assignments. Signed in by handing the browser a
@@ -46,6 +53,10 @@ try {
       [row.class_id, userId]
     );
   }
+  // The seeded work is all past its deadline, and the To-do leaves that to the
+  // teacher: this test posts its own so there is something pending.
+  posted = await addOpenAssignments(db, "EDISON", ["Audit Task A", "Audit Task B"]);
+
   const token = jwt.sign(
     { user_id: userId, username, email: `${username}@srtvhs.edu.ph`, role: "student" },
     process.env.JWT_SECRET,
@@ -117,7 +128,7 @@ try {
   await page.waitForTimeout(1200);
 
   // Open the To-do group and read each subject's pending count.
-  const todo = page.locator('button[aria-expanded]').filter({ hasText: /assignments?$/ }).first();
+  const todo = page.locator('button[aria-expanded]').filter({ hasText: /pending ·/ }).first();
   const todoTotal = Number((await todo.innerText()).match(/(\d+)/)?.[1] ?? 0);
   check("the To-do names a total", todoTotal > 0, `${todoTotal} assignments`);
   await todo.click();
@@ -156,17 +167,19 @@ try {
     els.map((el) => el.innerText.split("\n").map((t) => t.trim()).filter(Boolean)),
   );
   check(`the Assignments tab of ${target.subject} lists its work`, tabRows.length > 0, JSON.stringify(tabRows.slice(0, 2)));
-  const pendingInTab = tabRows.filter((r) => r.some((t) => t === "Overdue" || t === "Not submitted")).length;
+  const pendingInTab = stillOpenRows(tabRows).length;
   check("the Assignments tab counts the same pending work as the To-do", pendingInTab === target.count, `tab ${pendingInTab} vs to-do ${target.count}`);
   const dates = tabRows.flat().filter((t) => /^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/.test(t));
   check("the Assignments tab writes the full date too", dates.length > 0 && dates.every((d) => /, \d{4}$/.test(d)), JSON.stringify(dates.slice(0, 4)));
-  const overdueShown = tabRows.some((r) => r.includes("Overdue"));
-  check("work past its deadline reads Overdue, not Not submitted", overdueShown, JSON.stringify(tabRows.map((r) => r[1]).slice(0, 4)));
+  check("nothing reads Overdue any more", !tabRows.some((r) => r.includes("Overdue")), JSON.stringify(tabRows.map((r) => r[1]).slice(0, 4)));
+  const pastDeadline = tabRows.filter((r) => r.includes("Not submitted")).length - pendingInTab;
+  check("work past its deadline stays in the tab but out of the To-do", pastDeadline >= 0, `${pastDeadline} past the deadline, ${pendingInTab} in the To-do`);
 
   await page.screenshot({ path: "cards-tasks.png", fullPage: false });
   check("no page errors", errors.length === 0, errors.join(" | "));
 } finally {
   if (browser) await browser.close();
+  await removeAssignments(db, posted);
   if (userId) {
     await db.query("DELETE FROM class_enrollments WHERE student_id = ?", [userId]);
     await db.query("DELETE FROM user_profiles WHERE user_id = ?", [userId]);

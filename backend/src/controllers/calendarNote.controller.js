@@ -1,6 +1,6 @@
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
-import { hasInappropriate, inappropriateMessage } from "../utils/profanity.js";
+import { moderationProblem } from "../utils/profanity.js";
 
 // Personal calendar notes (teachers and students). Every query is limited to
 // the signed-in user's own notes, so another user's note is simply "not found".
@@ -29,7 +29,8 @@ async function readNote(body) {
     if (time && !timePattern.test(time)) return { problem: "Choose a valid time, or leave it empty." };
     if (!tags.includes(tag)) return { problem: "Choose Reminder, Meeting or To-do." };
 
-    if (await hasInappropriate(title, description)) return { problem: inappropriateMessage };
+    const problem = await moderationProblem(title, description);
+    if (problem) return { problem };
     return {
         note: {
             title,

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Bell,
+  Inbox,
   KeyRound,
   CheckCheck,
   ChevronDown,
@@ -16,7 +17,7 @@ import {
 import useCurrentTime from "../hooks/useCurrentTime";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import AuthenticatorSetup from "./AuthenticatorSetup";
-import { formatRelativeTime } from "../utils/dateTime";
+import { formatDateTime, formatRelativeTime } from "../utils/dateTime";
 import { savedUserIsOwner, savedUserName } from "../utils/savedUser";
 
 function Header({
@@ -33,6 +34,12 @@ function Header({
   notifications,
   setNotifications,
   onArchiveNotification,
+  // School Mail lives beside the bell: the newest few messages, the unread
+  // count for the badge, and what to do when one is opened.
+  schoolMail = [],
+  unreadSchoolMail = 0,
+  onOpenSchoolMail,
+  onMarkAllSchoolMailRead,
   identity,
 }) {
   const isTeacher = role === "teacher";
@@ -51,6 +58,7 @@ function Header({
     .toUpperCase();
   const displayAvatar = isAdmin ? "" : avatar;
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [mailOpen, setMailOpen] = useState(false);
   const currentTime = useCurrentTime();
   const [isScrolled, setIsScrolled] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -64,6 +72,7 @@ function Header({
     return () => window.clearTimeout(timer);
   }, [toast]);
   const notificationsRef = useRef(null);
+  const mailRef = useRef(null);
   const profileRef = useRef(null);
   const unreadCount = notifications.filter((item) => item.unread).length;
 
@@ -73,18 +82,16 @@ function Header({
         return;
       }
 
-      if (
-        event.type === "mousedown" &&
-        notificationsRef.current?.contains(event.target)
-      ) {
+      const inside = (ref) =>
+        event.type === "mousedown" && ref.current?.contains(event.target);
+
+      if (inside(notificationsRef) || inside(mailRef)) {
         return;
       }
 
       setNotificationsOpen(false);
-      if (
-        event.type !== "mousedown" ||
-        !profileRef.current?.contains(event.target)
-      ) {
+      setMailOpen(false);
+      if (!inside(profileRef)) {
         setProfileOpen(false);
       }
     };
@@ -117,6 +124,21 @@ function Header({
   // the trash icon on the Notifications page; it is never deleted here.
   const dismissNotification = (id) => {
     onArchiveNotification?.(id);
+  };
+
+  const toggleNotifications = () => {
+    setMailOpen(false);
+    setNotificationsOpen((current) => !current);
+  };
+
+  const toggleMail = () => {
+    setNotificationsOpen(false);
+    setMailOpen((current) => !current);
+  };
+
+  const openMail = (mail) => {
+    setMailOpen(false);
+    onOpenSchoolMail?.(mail.id);
   };
 
   const openNotification = (notification) => {
@@ -175,11 +197,113 @@ function Header({
 
       {/* RIGHT SIDE */}
       <div className="portal-header-right flex shrink-0 items-center gap-2 sm:gap-3 lg:gap-4">
+        {/* School Mail */}
+        <div ref={mailRef} className="relative">
+          <button
+            type="button"
+            onClick={toggleMail}
+            className={`portal-header-icon-button relative grid h-9 w-9 place-items-center rounded-lg transition md:h-10 md:w-10 md:rounded-xl lg:h-12 lg:w-12 ${
+              mailOpen
+                ? "bg-amber-50 text-school-red"
+                : "text-stone-600 hover:bg-amber-50 hover:text-school-red"
+            }`}
+            aria-label={`School Mail${unreadSchoolMail ? `, ${unreadSchoolMail} unread` : ""}`}
+            aria-expanded={mailOpen}
+            aria-haspopup="true"
+          >
+            <Inbox className="h-5 w-5 md:h-6 md:w-6 lg:h-7 lg:w-7" strokeWidth={2.2} />
+
+            {unreadSchoolMail > 0 && (
+              <span className="absolute -right-1 -top-1 grid h-6 min-w-6 place-items-center rounded-full bg-school-red px-1 text-xs font-bold leading-none text-white shadow-md ring-2 ring-white lg:h-7 lg:min-w-7 lg:px-1.5 lg:text-sm lg:ring-[3px]">
+                {unreadSchoolMail}
+              </span>
+            )}
+          </button>
+
+          {mailOpen && (
+            <section className="portal-notification-popover fixed right-2 top-[3.75rem] z-50 w-[min(380px,calc(100vw-1rem))] sm:right-4 md:top-[4.25rem] lg:right-8 lg:top-[5.25rem] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl">
+              <div className="portal-notification-header flex items-center justify-between border-b border-stone-100 px-4 py-3.5">
+                <div>
+                  <h2 className="text-base font-semibold text-stone-900">School Mail</h2>
+                  <p className="portal-notification-subtitle mt-0.5 text-xs text-stone-500">
+                    {unreadSchoolMail
+                      ? `${unreadSchoolMail} unread message${unreadSchoolMail === 1 ? "" : "s"}`
+                      : "You're all caught up"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onMarkAllSchoolMailRead?.()}
+                  disabled={unreadSchoolMail === 0}
+                  className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-bold text-school-red transition hover:bg-red-50 disabled:cursor-default disabled:text-stone-300 disabled:hover:bg-transparent"
+                >
+                  <CheckCheck className="h-4 w-4" />
+                  Mark all read
+                </button>
+              </div>
+
+              <div className="portal-notification-list max-h-[420px] divide-y divide-stone-100 overflow-y-auto">
+                {schoolMail.length ? (
+                  schoolMail.map((mailItem) => (
+                    <article
+                      key={mailItem.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => openMail(mailItem)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") openMail(mailItem);
+                      }}
+                      className={`portal-notification-item flex cursor-pointer gap-3 px-4 py-3.5 ${
+                        mailItem.read ? "bg-white hover:bg-stone-50" : "bg-amber-50/70 hover:bg-amber-50"
+                      }`}
+                    >
+                      <span
+                        className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
+                          mailItem.read ? "bg-stone-300" : "bg-school-red"
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-stone-900">
+                          {mailItem.subject}
+                        </p>
+                        <p className="mt-0.5 truncate text-sm leading-5 text-stone-600">
+                          {mailItem.preview.replace(/\s+/g, " ")}
+                        </p>
+                        <p className="mt-1 text-xs font-medium text-stone-400">
+                          {formatDateTime(mailItem.created_at)}
+                        </p>
+                      </div>
+                    </article>
+                  ))
+                ) : (
+                  <div className="px-6 py-10 text-center">
+                    <Inbox className="mx-auto h-8 w-8 text-stone-300" />
+                    <p className="mt-3 text-sm font-semibold text-stone-500">
+                      No school mail yet.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMailOpen(false);
+                  onNavigate("School Mail");
+                }}
+                className="portal-notification-footer w-full border-t border-stone-100 px-4 py-3 text-center text-sm font-bold text-school-red transition hover:bg-red-50"
+              >
+                See all school mail →
+              </button>
+            </section>
+          )}
+        </div>
+
         {/* Notification */}
         <div ref={notificationsRef} className="relative">
           <button
             type="button"
-            onClick={() => setNotificationsOpen((current) => !current)}
+            onClick={toggleNotifications}
             className={`portal-header-icon-button relative grid h-9 w-9 place-items-center rounded-lg transition md:h-10 md:w-10 md:rounded-xl lg:h-12 lg:w-12 ${
               notificationsOpen
                 ? "bg-amber-50 text-school-red"
@@ -202,7 +326,7 @@ function Header({
           </button>
 
           {notificationsOpen && (
-            <section className="portal-notification-popover absolute right-0 top-14 z-50 w-[min(380px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl">
+            <section className="portal-notification-popover fixed right-2 top-[3.75rem] z-50 w-[min(380px,calc(100vw-1rem))] sm:right-4 md:top-[4.25rem] lg:right-8 lg:top-[5.25rem] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl">
               <div className="portal-notification-header flex items-center justify-between border-b border-stone-100 px-4 py-3.5">
                 <div>
                   <h2 className="text-base font-semibold text-stone-900">

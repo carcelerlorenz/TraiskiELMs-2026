@@ -1,7 +1,6 @@
 import express from 'express';
 import {
   clearConversation,
-  createGroupConversation,
   deleteMessage,
   getConversationMessages,
   listContacts,
@@ -20,7 +19,6 @@ router.use(authenticateToken, requireRole('student', 'teacher'));
 router.get('/contacts', listContacts);
 router.get('/conversations', listConversations);
 router.post('/conversations/direct', startDirectConversation);
-router.post('/conversations/group', requireRole('teacher'), createGroupConversation);
 router.get('/conversations/:id/messages', getConversationMessages);
 router.post('/conversations/:id/messages', sendMessage);
 router.patch('/conversations/:id/settings', updateConversationSettings);

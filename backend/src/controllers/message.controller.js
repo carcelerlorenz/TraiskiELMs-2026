@@ -86,6 +86,10 @@ export const listConversations = async (req, res) => {
       `SELECT
          cv.conversation_id, cv.type, cv.name, cv.created_at,
          me.muted, me.priority, me.blocked, me.cleared_at,
+         (cv.type = 'direct' AND EXISTS (
+            SELECT 1 FROM conversation_members o
+            WHERE o.conversation_id = cv.conversation_id AND o.user_id <> me.user_id AND o.blocked = 1
+          )) AS blocked_by_other,
          (SELECT COUNT(*) FROM conversation_members m WHERE m.conversation_id = cv.conversation_id) AS member_count,
          other.user_id AS other_user_id,
          CONCAT_WS(' ', ou.first_name, ou.middle_name, ou.last_name, ou.suffix) AS other_name,
@@ -233,48 +237,6 @@ export const startDirectConversation = async (req, res) => {
   }
 };
 
-// Teachers create class groups from their own students.
-export const createGroupConversation = async (req, res) => {
-  const connection = await pool.getConnection();
-  try {
-    const name = String(req.body.name ?? '').trim();
-    const memberIds = [...new Set((req.body.member_ids ?? []).map(Number))];
-    if (!name) return res.status(400).json({ success: false, message: 'Group name is required.' });
-    if (memberIds.length === 0) return res.status(400).json({ success: false, message: 'Member is required.' });
-
-    const allowed = new Set((await getContacts(req.user)).filter((c) => c.role === 'student').map((c) => c.user_id));
-    if (memberIds.some((id) => !allowed.has(id))) {
-      return res.status(403).json({ success: false, message: messages.accessDenied });
-    }
-
-    await connection.beginTransaction();
-    const [result] = await connection.query(
-      "INSERT INTO conversations (type, name, created_by) VALUES ('group', ?, ?)",
-      [name.slice(0, 150), req.user.user_id]
-    );
-    await connection.query(
-      'INSERT INTO conversation_members (conversation_id, user_id) VALUES ?',
-      [[req.user.user_id, ...memberIds].map((id) => [result.insertId, id])]
-    );
-    await connection.query(
-      'INSERT INTO chat_messages (conversation_id, sender_id, body) VALUES (?, ?, ?)',
-      [result.insertId, req.user.user_id, `Welcome to ${name}!`]
-    );
-    await connection.commit();
-
-    await notifyUsers(memberIds, { title: name, message: 'You were added to a class group', category: 'Message', page: 'Messages' });
-
-    res.status(201).json({ success: true, data: { conversation_id: result.insertId } });
-  } catch (error) {
-    await connection.rollback();
-    if (dbErrorResponse(res, error)) return;
-    console.error('Create group error:', error);
-    res.status(500).json({ success: false, message: 'Failed to create group.' });
-  } finally {
-    connection.release();
-  }
-};
-
 export const sendMessage = async (req, res) => {
   try {
     // The same check as Peer Learning: a message with an inappropriate word is not sent.
@@ -286,6 +248,18 @@ export const sendMessage = async (req, res) => {
     const membership = await findMembership(req.params.id, req.user.user_id);
     if (!membership) return res.status(404).json({ success: false, message: 'Conversation not found.' });
     if (membership.blocked) return res.status(403).json({ success: false, message: 'Conversation blocked.' });
+    // The other person blocked this conversation: a block that only stopped
+    // the one who blocked would let the other keep writing to them.
+    const [[blockedByOther]] = await pool.query(
+      `SELECT 1 AS blocked FROM conversation_members cm
+       JOIN conversations cv ON cv.conversation_id = cm.conversation_id
+       WHERE cm.conversation_id = ? AND cm.user_id <> ? AND cm.blocked = 1 AND cv.type = 'direct'
+       LIMIT 1`,
+      [req.params.id, req.user.user_id]
+    );
+    if (blockedByOther) {
+      return res.status(403).json({ success: false, message: 'This person is not accepting messages right now.' });
+    }
 
     const [result] = await pool.query(
       'INSERT INTO chat_messages (conversation_id, sender_id, body) VALUES (?, ?, ?)',

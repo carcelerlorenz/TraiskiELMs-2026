@@ -103,7 +103,6 @@ app.post("/api/auth/recover/gmail", recoveryLimit);
 app.post("/api/auth/recover/verify", recoveryLimit);
 app.post("/api/messages/conversations/:id/messages", messageLimit);
 app.post("/api/messages/conversations/direct", newConversationLimit);
-app.post("/api/messages/conversations/group", newConversationLimit);
 app.post("/api/discussions", peerPostLimit);
 app.post("/api/discussions/reports", peerPostLimit);
 app.post("/api/discussions/:id/replies", peerPostLimit);

@@ -36,7 +36,7 @@ function toNotification(row) {
 // good have their own actions, so a list the page filters is never mistaken
 // for one of them.
 export default function usePortalActivity(sessionKey, { withMessages = true } = {}) {
-  const empty = { key: sessionKey, notifications: [], unreadMessages: 0, peerNewPosts: 0, unreadSchoolMail: 0 };
+  const empty = { key: sessionKey, notifications: [], unreadMessages: 0, peerNewPosts: 0, unreadSchoolMail: 0, schoolMail: [] };
   const [state, setState] = useState({ ...empty, key: null });
   const current = state.key === sessionKey ? state : empty;
   // What the bell, the sidebar and the notification list see, and what the
@@ -55,7 +55,7 @@ export default function usePortalActivity(sessionKey, { withMessages = true } = 
       notificationRequests.list(),
       withMessages ? messageRequests.conversations() : Promise.resolve([]),
       withMessages ? discussionRequests.activity() : Promise.resolve({ newPosts: 0 }),
-      schoolMailRequests.unread(),
+      schoolMailRequests.summary(),
     ]).then(
       ([notifications, conversations, peer, schoolMail]) =>
         setState((previous) => ({
@@ -74,8 +74,13 @@ export default function usePortalActivity(sessionKey, { withMessages = true } = 
               : previous.key === sessionKey ? previous.peerNewPosts : 0,
           unreadSchoolMail:
             schoolMail.status === "fulfilled"
-              ? schoolMail.value
+              ? schoolMail.value.unread
               : previous.key === sessionKey ? previous.unreadSchoolMail : 0,
+          // The newest few, for the header's School Mail panel.
+          schoolMail:
+            schoolMail.status === "fulfilled"
+              ? schoolMail.value.recent
+              : previous.key === sessionKey ? previous.schoolMail : [],
         })),
     );
   }, [sessionKey, withMessages]);
@@ -160,6 +165,7 @@ export default function usePortalActivity(sessionKey, { withMessages = true } = 
     deleteNotification,
     unreadMessages: current.unreadMessages,
     unreadSchoolMail: current.unreadSchoolMail,
+    schoolMail: current.schoolMail,
     // A dot on Peer Learning: unread Peer Learning notifications (replies,
     // approvals...) or new posts in the user's subjects.
     peerHasNew:

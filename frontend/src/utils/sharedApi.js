@@ -18,7 +18,8 @@ export const notificationRequests = {
 // School Mail: the signed-in person's own inbox (read-only, apart from read / unread).
 export const schoolMailRequests = {
   list: () => API.get("/school-mail").then((response) => response.data.data),
-  unread: () => API.get("/school-mail/unread").then((response) => response.data.data.unread),
+  // { unread, recent }: the header badge's count and the newest few messages.
+  summary: () => API.get("/school-mail/unread").then((response) => response.data.data),
   open: (id) => API.get(`/school-mail/${id}`).then((response) => response.data.data),
   setRead: (id, read) => API.patch(`/school-mail/${id}/read`, { read }).then((response) => response.data.data),
   markAllRead: () => API.patch("/school-mail/read-all").then((response) => response.data.data),
@@ -31,8 +32,6 @@ export const messageRequests = {
     API.get(`/messages/conversations/${conversationId}/messages`).then((response) => response.data.data),
   startDirect: (userId) =>
     API.post("/messages/conversations/direct", { user_id: userId }).then((response) => response.data.data.conversation_id),
-  createGroup: (name, memberIds) =>
-    API.post("/messages/conversations/group", { name, member_ids: memberIds }).then((response) => response.data.data.conversation_id),
   send: (conversationId, body) =>
     API.post(`/messages/conversations/${conversationId}/messages`, { body }).then((response) => response.data.data),
   updateSettings: (conversationId, settings) => API.patch(`/messages/conversations/${conversationId}/settings`, settings),

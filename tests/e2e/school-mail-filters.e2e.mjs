@@ -24,6 +24,10 @@ const ids = [uid, other];
 const put = (category, subject, body, daysAgo, read) => db.query(
   "INSERT INTO school_mail (user_id, to_address, category, subject, body, created_at, read_at) VALUES (?, 'zz.audit.mailf@srtvhs.edu.ph', ?, ?, ?, NOW() - INTERVAL ? DAY, ?)",
   [uid, category, subject, body, daysAgo, read ? new Date() : null]);
+const openSchoolMail = async (page) => {
+  await page.getByRole("button", { name: /^School Mail/ }).click(); await page.waitForTimeout(500);
+  await page.getByRole("button", { name: /See all school mail/ }).click();
+};
 const b = await chromium.launch(); const errors = [];
 await agreeToPrivacy(db);
 try {
@@ -54,8 +58,8 @@ try {
   // notices made during this test (new logins, the password change): out
   await db.query("DELETE FROM school_mail WHERE user_id = ? AND created_at >= ? AND (subject LIKE 'New login:%Oct 27%' OR subject LIKE 'New login: %, 20__, %' OR subject = 'Your password was changed.') AND subject <> 'New login: Desktop · Chrome on Windows, Oct 20.'", [uid, startedAt]);
   await p.reload(); await p.waitForTimeout(3000);
-  const badge = async () => (await p.locator("aside").getByRole("button", { name: /School Mail/ }).innerText()).replace(/\D/g, "");
-  await p.locator("aside").getByRole("button", { name: /School Mail/ }).click(); await p.waitForTimeout(1500);
+  const badge = async () => (await p.getByRole("button", { name: /^School Mail/ }).innerText()).replace(/\D/g, "");
+  await openSchoolMail(p); await p.waitForTimeout(1500);
   const count = async () => (await p.locator("p[aria-live=polite]").innerText()).trim();
   const body = () => p.locator("main").innerText();
   check("5 messages, '3 unread', badge 3", (await count()) === "5 messages" && await p.getByRole("button", { name: "3 unread", exact: true }).isVisible() && (await badge()) === "3", `${await count()} badge ${await badge()}`);
@@ -88,7 +92,7 @@ try {
   // leaving the page resets the filters
   await p.getByLabel("Category").selectOption("password");
   await p.locator("aside").getByRole("button", { name: "Dashboard", exact: true }).click(); await p.waitForTimeout(800);
-  await p.locator("aside").getByRole("button", { name: /School Mail/ }).click(); await p.waitForTimeout(1200);
+  await openSchoolMail(p); await p.waitForTimeout(1200);
   check("leaving the page resets the filters", await p.getByLabel("Category").inputValue() === "all");
   await p.screenshot({ path: "mail-desktop.png" });
   await ctx.close();
@@ -101,8 +105,7 @@ try {
   await mp.getByLabel(/Email or username/i).fill("zz.audit.mailf"); await mp.locator("input[type=password]").fill(pw2);
   await mp.getByRole("button", { name: "Log in", exact: true }).click(); await mp.waitForTimeout(3500);
   await db.query("DELETE FROM school_mail WHERE user_id = ? AND created_at >= ? AND (subject LIKE 'New login:%Oct 27%' OR subject LIKE 'New login: %, 20__, %' OR subject = 'Your password was changed.') AND subject <> 'New login: Desktop · Chrome on Windows, Oct 20.'", [uid, startedAt]);
-  await mp.getByRole("button", { name: /^Open navigation/ }).click(); await mp.waitForTimeout(500);
-  await mp.getByRole("button", { name: /School Mail/ }).first().click(); await mp.waitForTimeout(1500);
+  await openSchoolMail(mp); await mp.waitForTimeout(1500);
   check("phone: filters folded behind 'Filter'", !(await mp.getByLabel("Category").isVisible()) && await mp.getByRole("button", { name: "Filter" }).isVisible());
   await mp.getByRole("button", { name: "Filter" }).click(); await mp.waitForTimeout(300);
   check("phone: 'Filter' opens them", await mp.getByLabel("Category").isVisible());

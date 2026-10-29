@@ -46,6 +46,15 @@ try {
   check("breaks and asynchronous slots shown", text.includes("Break") && text.includes("Asynchronous"));
   
   await p.screenshot({ path: "screenshots/my-schedule.png", fullPage: true });
+  // Dark mode: the week grid follows the theme instead of staying cream.
+  await p.evaluate(() => localStorage.setItem("traiski-theme", "dark"));
+  await p.reload(); await p.waitForTimeout(2500);
+  await p.locator("aside").getByRole("button", { name: "My Schedule", exact: true }).click(); await p.waitForTimeout(1500);
+  const weekBg = await p.locator('section[aria-label="Weekly timetable"]').evaluate((el) => getComputedStyle(el).backgroundColor);
+  check("dark mode: the week grid is dark", weekBg !== "rgb(255, 250, 242)", weekBg);
+  await p.screenshot({ path: "screenshots/my-schedule-dark.png", fullPage: true });
+  await p.evaluate(() => localStorage.setItem("traiski-theme", "light"));
+  await p.reload(); await p.waitForTimeout(2500);
   await p.locator("aside").getByRole("button", { name: "Dashboard", exact: true }).click(); await p.waitForTimeout(1500);
   check("subject cards: 'Grade 11 STEM · EDISON'", (await p.locator("main").first().innerText()).includes("Grade 11 STEM · EDISON"));
   await ctx.close();
@@ -58,7 +67,9 @@ try {
   await m.getByRole("button", { name: /Open navigation|menu/i }).first().tap().catch(() => {}); await m.waitForTimeout(400);
   await m.locator("aside").getByRole("button", { name: "My Schedule", exact: true }).tap(); await m.waitForTimeout(1500);
   const overflow = await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-  check("phone: the days stack, no sideways scroll", !overflow && (await m.locator("main").first().innerText()).includes("Friday"));
+  const dayTabs = await m.getByRole("tab").allInnerTexts();
+  check("phone: one day at a time behind Mon-Fri tabs, no sideways scroll", !overflow && ["Mon", "Tue", "Wed", "Thu", "Fri"].every((d) => dayTabs.includes(d)), JSON.stringify(dayTabs));
+  check("phone: the open day lists its classes", (await m.locator("main").first().innerText()).includes("Biology 2"));
   await m.screenshot({ path: "screenshots/my-schedule-phone.png" });
   await phone.close();
 } finally {

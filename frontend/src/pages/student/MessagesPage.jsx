@@ -10,7 +10,6 @@ import {
   Clock3,
   Info,
   MoreVertical,
-  Plus,
   Search,
   Send,
   Star,
@@ -86,7 +85,14 @@ function toConversation(row, contactsById) {
     preview,
     time: shortTime(lastAt),
     createdAt: new Date(lastAt).getTime(),
-    settings: { muted: Boolean(row.muted), priority: Boolean(row.priority), blocked: Boolean(row.blocked) },
+    settings: {
+      muted: Boolean(row.muted),
+      priority: Boolean(row.priority),
+      blocked: Boolean(row.blocked),
+      // The other person blocked this conversation: nothing can be sent
+      // either way, and only they can lift it.
+      blockedByOther: Boolean(row.blocked_by_other),
+    },
   };
 }
 
@@ -113,21 +119,13 @@ function MessagesPage({ role = "student", onActivity }) {
   const [dndEnabled, setDndEnabled] = useState(false);
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
   const chatMenuButton = useRef(null);
-  const [groupModalOpen, setGroupModalOpen] = useState(false);
-  const [groupName, setGroupName] = useState("");
-  const [selectedMembers, setSelectedMembers] = useState([]);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [contactSearch, setContactSearch] = useState("");
   const [mobileView, setMobileView] = useState(initialConversationId ? "chat" : "list");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorNotice, setErrorNotice] = useState("");
-  useUnsavedChanges(
-    Boolean(
-      draft.trim() ||
-        (groupModalOpen && (groupName.trim() || selectedMembers.length)),
-    ),
-  );
+  useUnsavedChanges(Boolean(draft.trim()));
   const currentTime = useCurrentTime();
   const selectedIdRef = useRef(selectedId);
 
@@ -280,10 +278,8 @@ function MessagesPage({ role = "student", onActivity }) {
     muted: false,
     priority: false,
     blocked: false,
+    blockedByOther: false,
   };
-  const groupMembers = contacts
-    .filter((contact) => contact.role === "student")
-    .map((contact) => ({ id: contact.user_id, name: contact.name, detail: contact.detail.replace("Student • ", "") }));
   const visibleContacts = contacts.filter((contact) =>
     `${contact.name} ${contact.detail}`.toLowerCase().includes(contactSearch.trim().toLowerCase()),
   );
@@ -385,7 +381,7 @@ function MessagesPage({ role = "student", onActivity }) {
   // the bubble appeared a second or two after the send, so people pressed
   // send again. A message that fails to save is marked, not silently lost.
   const sendMessage = async () => {
-    if (selectedSettings.blocked || !selectedConversation) return;
+    if (selectedSettings.blocked || selectedSettings.blockedByOther || !selectedConversation) return;
     const text = draft.trim();
     if (!text) return;
     const isGroup = selectedConversation.type === "group";
@@ -454,32 +450,6 @@ function MessagesPage({ role = "student", onActivity }) {
     }
   };
 
-  const toggleMember = (memberId) => {
-    setSelectedMembers((current) =>
-      current.includes(memberId)
-        ? current.filter((id) => id !== memberId)
-        : [...current, memberId],
-    );
-  };
-
-  const createGroup = async () => {
-    const name = groupName.trim();
-    if (!name || selectedMembers.length === 0) return;
-    try {
-      const conversationId = await messageRequests.createGroup(name, selectedMembers);
-      setGroupName("");
-      setSelectedMembers([]);
-      setGroupModalOpen(false);
-      await refresh();
-      recordConversation(conversationId);
-      setSelectedId(conversationId);
-      loadMessages(conversationId, true);
-      setNotice(`${name} was created.`);
-    } catch (error) {
-      showError(error);
-    }
-  };
-
   return (
     <div className="space-y-5">
       <section className="flex flex-col justify-between gap-4 rounded-2xl border border-stone-200 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center">
@@ -501,16 +471,6 @@ function MessagesPage({ role = "student", onActivity }) {
             <Send className="h-5 w-5" />
             New message
           </button>
-          {role === "teacher" && (
-            <button
-              type="button"
-              onClick={() => setGroupModalOpen(true)}
-              className="flex items-center gap-2 rounded-xl bg-school-red px-4 py-3 text-sm font-black text-white shadow-sm transition hover:bg-school-red-dark"
-            >
-              <Plus className="h-5 w-5" />
-              Create group
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setDndEnabled((current) => !current)}
@@ -541,7 +501,7 @@ function MessagesPage({ role = "student", onActivity }) {
           <EmptyState
             icon={Send}
             title="No conversations yet"
-            description={role === "teacher" ? "Start a chat with a student or create a class group." : "Start a chat with one of your teachers or classmates."}
+            description={role === "teacher" ? "Start a chat with one of your students or fellow teachers." : "Start a chat with one of your teachers or classmates."}
             action={<button type="button" onClick={() => setNewChatOpen(true)} className="rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white">New message</button>}
           />
         </div>
@@ -576,103 +536,6 @@ function MessagesPage({ role = "student", onActivity }) {
               )}
             </div>
           </section>
-        </div>
-      )}
-
-      {role === "teacher" && groupModalOpen && (
-        <div
-          className="fixed inset-0 z-[70] grid place-items-center bg-stone-950/45 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="create-group-title"
-        >
-          <div className="w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4">
-              <div>
-                <p className="text-xs font-black uppercase tracking-wider text-school-red">
-                  Teacher tools
-                </p>
-                <h2
-                  id="create-group-title"
-                  className="mt-1 text-xl font-black text-stone-900"
-                >
-                  Create a class group
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setGroupModalOpen(false)}
-                aria-label="Close create group"
-                className="grid h-9 w-9 place-items-center rounded-lg text-stone-500 hover:bg-stone-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="space-y-5 p-5">
-              <label className="block">
-                <span className="text-sm font-bold text-stone-700">
-                  Group name
-                </span>
-                <input maxLength={60}
-                  value={groupName}
-                  onChange={(event) => setGroupName(event.target.value)}
-                  placeholder="e.g. Effective Communication — EDISON"
-                  className="mt-2 w-full rounded-xl border border-stone-200 px-4 py-3 text-sm text-stone-900 outline-none focus:border-school-red"
-                />
-              </label>
-              <fieldset>
-                <legend className="text-sm font-bold text-stone-700">
-                  Add students
-                </legend>
-                <div className="mt-2 divide-y divide-stone-100 rounded-xl border border-stone-200">
-                  {groupMembers.map((member) => (
-                    <label
-                      key={member.id}
-                      className="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-amber-50"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedMembers.includes(member.id)}
-                        onChange={() => toggleMember(member.id)}
-                        className="h-4 w-4 accent-school-red"
-                      />
-                      <span className="grid h-9 w-9 place-items-center rounded-full bg-school-red text-xs font-black text-white">
-                        {member.name
-                          .split(" ")
-                          .map((word) => word[0])
-                          .join("")}
-                      </span>
-                      <span>
-                        <span className="block text-sm font-black text-stone-800">
-                          {member.name}
-                        </span>
-                        <span className="block text-xs text-stone-500">
-                          {member.detail}
-                        </span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            </div>
-            <div className="flex justify-end gap-2 border-t border-stone-100 bg-stone-50 px-5 py-4">
-              <button
-                type="button"
-                onClick={() => setGroupModalOpen(false)}
-                className="rounded-xl px-4 py-2.5 text-sm font-bold text-stone-600 hover:bg-stone-200"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!groupName.trim() || selectedMembers.length === 0}
-                onClick={createGroup}
-                className="rounded-xl bg-school-red px-4 py-2.5 text-sm font-black text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300"
-              >
-                Create group
-              </button>
-            </div>
-          </div>
         </div>
       )}
 
@@ -864,10 +727,12 @@ function MessagesPage({ role = "student", onActivity }) {
               <p className="text-center text-xs font-semibold text-stone-400">
                 Today
               </p>
-              {selectedSettings.blocked && (
+              {(selectedSettings.blocked || selectedSettings.blockedByOther) && (
                 <div className="mx-auto flex max-w-md items-center justify-center gap-2 rounded-xl border border-red-200 bg-white/90 px-4 py-3 text-sm font-semibold text-red-700 shadow-sm">
                   <Ban className="h-4 w-4" />
-                  You blocked this conversation.
+                  {selectedSettings.blocked
+                    ? "You blocked this conversation."
+                    : "This person is not accepting messages right now."}
                 </div>
               )}
               {(messages[selectedId] ?? []).map((message) => (
@@ -933,7 +798,7 @@ function MessagesPage({ role = "student", onActivity }) {
               <textarea maxLength={2000}
                 aria-label="Message"
                 value={draft}
-                disabled={selectedSettings.blocked}
+                disabled={selectedSettings.blocked || selectedSettings.blockedByOther}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey) {
@@ -945,13 +810,15 @@ function MessagesPage({ role = "student", onActivity }) {
                 placeholder={
                   selectedSettings.blocked
                     ? "Unblock this conversation to send messages"
-                    : "Write a message..."
+                    : selectedSettings.blockedByOther
+                      ? "This person is not accepting messages"
+                      : "Write a message..."
                 }
                 className="max-h-28 min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-sm outline-none disabled:cursor-not-allowed"
               />
               <button
                 type="button"
-                disabled={selectedSettings.blocked}
+                disabled={selectedSettings.blocked || selectedSettings.blockedByOther}
                 onClick={sendMessage}
                 aria-label="Send message"
                 className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-school-red text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300"

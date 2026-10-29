@@ -33,7 +33,7 @@ const readable = (parts) =>
   new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" })
     .format(new Date(parts.year, parts.monthIndex, parts.day));
 
-export default function DateField({ id, value, onChange, min = "2000-01-01", max = "2100-12-31", disabled = false, allowClear = true }) {
+export default function DateField({ id, value, onChange, min = "2000-01-01", max = "2100-12-31", disabled = false, allowClear = true, invalid = false }) {
   const [open, setOpen] = useState(false);
   const [spot, setSpot] = useState({ top: 0, left: 0, width: 0 });
   const wrapRef = useRef(null);
@@ -148,7 +148,7 @@ export default function DateField({ id, value, onChange, min = "2000-01-01", max
         aria-expanded={open}
         onClick={toggle}
         className={`mt-1.5 flex w-full items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left text-sm font-semibold outline-none transition disabled:cursor-not-allowed disabled:opacity-60 ${
-          open ? "border-school-red ring-2 ring-school-red/10" : "border-stone-200 hover:border-school-red"
+          open ? "border-school-red ring-2 ring-school-red/10" : invalid ? "border-school-red" : "border-stone-200 hover:border-school-red"
         } bg-white text-stone-800`}
       >
         <span className={selected ? "" : "font-normal text-stone-400"}>{selected ? readable(selected) : "Pick a date"}</span>

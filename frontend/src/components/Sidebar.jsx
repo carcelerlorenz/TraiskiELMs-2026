@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import {
   LayoutDashboard,
   BookOpen,
-  Inbox,
   Mail,
   UsersRound,
   CircleHelp,
@@ -38,7 +37,6 @@ const navigation = [
   ["My Schedule", CalendarClock],
   ["Messages", Mail],
   ["Peer Learning", UsersRound],
-  ["School Mail", Inbox],
 ];
 
 // The teacher's pages in groups, like the admin's.
@@ -54,7 +52,6 @@ const teacherNavigation = [
   ["Calendar", CalendarDays, "Schedule and messages"],
   ["Messages", Mail, "Schedule and messages"],
   ["Peer Learning", UsersRound, "Schedule and messages"],
-  ["School Mail", Inbox, "Schedule and messages"],
 ];
 
 // The admin's pages in groups, so it is clear what belongs together.
@@ -69,7 +66,6 @@ const adminNavigation = [
   ["Peer Moderation", ShieldAlert, "Learning content"],
   ["Help & Support", CircleHelp, "Support and records"],
   ["Reports", BarChart3, "Support and records"],
-  ["School Mail", Inbox, "Support and records"],
   // System Owner only (the server refuses everyone else too).
   ["System Settings", Settings2, "Support and records", "owner"],
   // Nothing is deleted: archived sections, classes, subjects and accounts wait here to be restored.

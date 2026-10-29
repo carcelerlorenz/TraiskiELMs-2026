@@ -11,6 +11,24 @@ import { messages } from '../utils/messages.js';
 // comments. Blocked words are hidden as "****" when posted and when shown.
 
 const discussionTypes = ['Question', 'Study Tip', 'Resource', 'Idea'];
+// Who a post is for. Only a teacher chooses; a student's post is always
+// 'all'. 'section' goes with the class_id of one of the teacher's sections.
+const audiences = ['all', 'students', 'teachers', 'section'];
+
+// The teacher's own active classes (main or co-teacher), which are the
+// sections they may address a post to.
+async function teacherSections(teacherId) {
+  const [rows] = await pool.query(
+    `SELECT c.class_id, c.subject_id, c.name
+     FROM classes c
+     LEFT JOIN class_co_teachers ct ON ct.class_id = c.class_id
+     WHERE c.status = 'active' AND (c.teacher_id = ? OR ct.teacher_id = ?)
+     GROUP BY c.class_id, c.subject_id, c.name
+     ORDER BY c.name`,
+    [teacherId, teacherId]
+  );
+  return rows;
+}
 // Different students reporting the same post or comment hide it until reviewed.
 const autoHideReports = 10;
 
@@ -132,9 +150,18 @@ export const getDiscussions = async (req, res) => {
     );
     const allowedSubjects = subjects.map((subject) => subject.subject_id);
 
+    // A student only sees a post meant for them: one for everyone, one for
+    // students, one addressed to a section they are in, or their own.
+    const audienceFilter = isStudent
+      ? `AND (d.created_by = ? OR d.audience IN ('all', 'students')
+             OR (d.audience = 'section' AND EXISTS (
+                   SELECT 1 FROM class_enrollments e
+                   WHERE e.class_id = d.audience_class_id AND e.student_id = ?)))`
+      : '';
+
     const [discussions] = await pool.query(
       `SELECT d.discussion_id, d.subject_id, s.subject_name, d.created_by, d.title, d.content, d.type, d.tags, d.created_at,
-              d.status, d.review_note,
+              d.status, d.review_note, d.audience, ac.name AS audience_section,
               CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS author_name, u.role AS author_role, ${authorSection} AS author_section,
               (SELECT COUNT(*) FROM discussion_likes l WHERE l.discussion_id = d.discussion_id) AS helpful_count,
               EXISTS (SELECT 1 FROM discussion_likes l WHERE l.discussion_id = d.discussion_id AND l.user_id = ?) AS liked,
@@ -143,11 +170,13 @@ export const getDiscussions = async (req, res) => {
        FROM discussions d
        JOIN subjects s ON s.subject_id = d.subject_id
        JOIN users u ON u.user_id = d.created_by
+       LEFT JOIN classes ac ON ac.class_id = d.audience_class_id
        WHERE (d.status = 'active' OR (d.created_by = ? AND d.status IN ('pending', 'rejected')))
          AND d.subject_id IN (?)
+         ${audienceFilter}
        ORDER BY d.created_at DESC
        LIMIT 200`,
-      [userId, userId, userId, allowedSubjects.length ? allowedSubjects : [0]]
+      [userId, userId, userId, allowedSubjects.length ? allowedSubjects : [0], ...(isStudent ? [userId, userId] : [])]
     );
 
     const ids = discussions.map((item) => item.discussion_id);
@@ -189,6 +218,8 @@ export const getDiscussions = async (req, res) => {
       data: {
         subjects: subjects.map((subject) => ({ ...subject, mine: Boolean(subject.mine) })),
         types: discussionTypes,
+        // Only a teacher picks an audience, so only a teacher is sent one.
+        sections: isTeacher ? await teacherSections(userId) : [],
         reportReasons,
         discussions: discussions.map(({ status, review_note, ...discussion }) => ({
           ...discussion,
@@ -231,11 +262,29 @@ export const createDiscussion = async (req, res) => {
     );
     if (!subject) return res.status(400).json({ success: false, message: 'Subject is required.' });
 
+    // Who the post is for. A student's post is for everyone, as before; a
+    // teacher may narrow it, and a section must be one of their own in this
+    // subject, so nobody can address another teacher's class.
+    const isTeacher = req.user.role === 'teacher';
+    const wanted = String(req.body.audience ?? 'all');
+    const audience = isTeacher && audiences.includes(wanted) ? wanted : 'all';
+    let audienceClassId = null;
+    if (audience === 'section') {
+      const sections = await teacherSections(req.user.user_id);
+      const section = sections.find(
+        (row) => row.class_id === Number(req.body.audience_class_id) && row.subject_id === subject.subject_id
+      );
+      if (!section) {
+        return res.status(400).json({ success: false, message: 'Choose one of your own sections in this subject.' });
+      }
+      audienceClassId = section.class_id;
+    }
+
     // A student's post waits for an admin; teachers' posts go up at once.
-    const needsApproval = req.user.role === 'student';
+    const needsApproval = !isTeacher;
     const [result] = await pool.query(
-      'INSERT INTO discussions (subject_id, created_by, title, content, type, tags, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [subject.subject_id, req.user.user_id, title.text, content.text, type, tags.text || null, needsApproval ? 'pending' : 'active']
+      'INSERT INTO discussions (subject_id, created_by, title, content, type, tags, status, audience, audience_class_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [subject.subject_id, req.user.user_id, title.text, content.text, type, tags.text || null, needsApproval ? 'pending' : 'active', audience, audienceClassId]
     );
 
 

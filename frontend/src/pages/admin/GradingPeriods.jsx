@@ -1,9 +1,9 @@
-import { CalendarDays, CalendarRange } from "lucide-react";
+import { CalendarRange } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import DateField from "../../components/DateField";
 import { AdminPageHeader, adminPrimaryButton } from "../../components/admin/AdminUI";
 import { FeedbackBanner } from "../../components/UIFeedback";
 import { adminRequests } from "../../utils/adminApi";
-import { formatDate } from "../../utils/dateTime";
 import { loadGradingPeriods } from "../../utils/gradingPeriods";
 import { messages } from "../../utils/messages";
 
@@ -35,29 +35,6 @@ function statusOf(row, now) {
   if (now < row.starts_on) return "Upcoming";
   if (now > row.ends_on) return "Ended";
   return "Current";
-}
-
-// A date shown as "Oct 27, 2026" that opens the browser's date picker.
-function DateField({ label, ariaLabel, value, min, max, invalid, onChange }) {
-  return (
-    <label className="block text-sm font-semibold text-stone-700">
-      {label}
-      <span className={`relative mt-1.5 flex h-11 items-center gap-2 rounded-xl border bg-white px-3 text-sm font-normal focus-within:ring-2 focus-within:ring-school-red/30 ${invalid ? "border-school-red" : "border-stone-200"}`}>
-        <CalendarDays className="h-4 w-4 shrink-0 text-stone-400" />
-        <span className={value ? "text-stone-800" : "text-stone-400"}>{value ? formatDate(value) : "Choose a date"}</span>
-        <input
-          type="date"
-          value={value}
-          min={min || undefined}
-          max={max || undefined}
-          aria-label={ariaLabel}
-          onChange={(event) => onChange(event.target.value)}
-          onClick={(event) => event.currentTarget.showPicker?.()}
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-        />
-      </span>
-    </label>
-  );
 }
 
 // People and classes > Grading Periods: SRTVHS's three terms. Only their
@@ -127,8 +104,26 @@ function GradingPeriods() {
                     </p>
                     {error && <p role="alert" className="mt-1 text-xs font-semibold text-school-red">{error}</p>}
                   </div>
-                  <DateField label="Start date" ariaLabel={`${row.name} start date`} value={row.starts_on} max={row.ends_on} invalid={Boolean(error)} onChange={(value) => change(row.period_id, "starts_on", value)} />
-                  <DateField label="End date" ariaLabel={`${row.name} end date`} value={row.ends_on} min={row.starts_on} invalid={Boolean(error)} onChange={(value) => change(row.period_id, "ends_on", value)} />
+                  <div className="block text-sm font-semibold text-stone-700">
+                    <label htmlFor={`period-${row.period_id}-start`}>Start date</label>
+                    <DateField
+                      id={`period-${row.period_id}-start`}
+                      value={row.starts_on}
+                      max={row.ends_on}
+                      invalid={Boolean(error)}
+                      onChange={(value) => change(row.period_id, "starts_on", value)}
+                    />
+                  </div>
+                  <div className="block text-sm font-semibold text-stone-700">
+                    <label htmlFor={`period-${row.period_id}-end`}>End date</label>
+                    <DateField
+                      id={`period-${row.period_id}-end`}
+                      value={row.ends_on}
+                      min={row.starts_on}
+                      invalid={Boolean(error)}
+                      onChange={(value) => change(row.period_id, "ends_on", value)}
+                    />
+                  </div>
                 </div>
               );
             })}

@@ -27,10 +27,12 @@ const dayMs = 24 * 60 * 60 * 1000;
 const schoolDay = (value) => formatSchoolDate(new Date(value), { year: "numeric", month: "2-digit", day: "2-digit" });
 const selectClass = "w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-700 md:w-auto";
 
-export default function SchoolMailPage({ onRead }) {
+// openMessageId: the message the header's School Mail panel asked for; it is
+// opened once the page is on screen.
+export default function SchoolMailPage({ onRead, openMessageId = null }) {
   const [mail, setMail] = useState(null);
   const [error, setError] = useState("");
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId] = useState(openMessageId);
   const [message, setMessage] = useState(null);
   const [opening, setOpening] = useState(false);
   const [filters, setFilters] = useState(noFilters);
@@ -49,7 +51,10 @@ export default function SchoolMailPage({ onRead }) {
   }, []);
   useEffect(load, [load]);
 
-  const markLocally = (ids, read) => setMail((current) => current?.map((item) => (ids.includes(item.id) ? { ...item, read } : item)));
+  const markLocally = useCallback(
+    (ids, read) => setMail((current) => current?.map((item) => (ids.includes(item.id) ? { ...item, read } : item))),
+    [],
+  );
 
   const open = async (id) => {
     setOpenId(id);
@@ -66,6 +71,26 @@ export default function SchoolMailPage({ onRead }) {
       setOpening(false);
     }
   };
+
+  // The message the header's panel asked for: already selected in the list
+  // (openId starts as that message), so only its text is fetched here.
+  useEffect(() => {
+    if (!openMessageId) return undefined;
+    let active = true;
+    schoolMailRequests.open(openMessageId).then(
+      (data) => {
+        if (!active) return;
+        setOpenId(openMessageId);
+        setMessage(data);
+        markLocally([openMessageId], true);
+        onRead?.();
+      },
+      () => active && setError(messages.connection),
+    );
+    return () => {
+      active = false;
+    };
+  }, [openMessageId, markLocally, onRead]);
 
   const setRead = async (id, read) => {
     setMenuFor(null);

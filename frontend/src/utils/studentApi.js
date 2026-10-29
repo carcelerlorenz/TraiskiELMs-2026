@@ -47,20 +47,22 @@ export const isPendingAssignment = (assignment) =>
 // Handed in (on time or late) or already graded: never in the To-do.
 export const isDoneAssignment = (assignment) => !isPendingAssignment(assignment);
 
-export const isOverdueAssignment = (assignment) => assignment?.status === "Missing";
+// Past its deadline with nothing handed in: left out of the To-do.
+const isOverdueAssignment = (assignment) => assignment?.status === "Missing";
 
-// Every pending assignment of a subject, soonest deadline first.
+// Every assignment of a subject the student can still act on, soonest
+// deadline first: the To-do leaves out the ones past their deadline, which
+// are the teacher's to open again.
 export const pendingAssignments = (assignments = []) =>
   assignments
-    .filter(isPendingAssignment)
+    .filter((assignment) => isPendingAssignment(assignment) && !isOverdueAssignment(assignment))
     .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
 
-// What a student reads for an assignment's status. Past its deadline with
-// nothing handed in reads "Overdue", so the dashboard and the Assignments tab
-// say the same thing about the same assignment.
+// What a student reads for an assignment's status. Nothing handed in reads
+// "Not submitted" whether or not the deadline has passed, so the dashboard
+// and the Assignments tab say the same thing about the same assignment.
 export function studentStatusLabel(status) {
-  if (status === "Missing") return "Overdue";
-  return status === "To submit" ? "Not submitted" : status;
+  return status === "To submit" || status === "Missing" ? "Not submitted" : status;
 }
 
 // What the Assignments tab prints for one assignment. The assignment's own

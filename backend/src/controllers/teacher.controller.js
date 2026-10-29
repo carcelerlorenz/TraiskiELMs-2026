@@ -6,7 +6,7 @@ import { getClassStudentIds, notifyUsers } from "../utils/notify.js";
 import { taughtBy } from "../utils/classAccess.js";
 import { syncLessonRows } from "../utils/lessons.js";
 import { currentGradingPeriod, gradingPeriods } from "../utils/gradingPeriods.js";
-import { removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
+import { handoutExtensions, removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
 import { saveCoverImage } from "../utils/images.js";
 import { syncActivityPoints } from "../utils/rubric.js";
 import { rejectInappropriate } from "../utils/profanity.js";
@@ -975,7 +975,7 @@ export async function saveModuleHandout(req, res) {
         const module = await findOwnModule(req.user.user_id, req.params.id);
         if (!module) return notFound(res, "Module not found.");
 
-        const saved = await saveUpload("modules", req.body.file);
+        const saved = await saveUpload("modules", req.body.file, { allow: handoutExtensions });
         const [[old]] = await pool.query("SELECT handout_path FROM modules WHERE module_id = ?", [module.module_id]);
         await pool.query(
             "UPDATE modules SET handout_name = ?, handout_path = ?, handout_type = ?, handout_size = ? WHERE module_id = ?",
@@ -1232,7 +1232,7 @@ export async function addModuleMaterial(req, res) {
         if (!module) return notFound(res, "Module not found.");
         const title = String(req.body.title ?? "").trim().slice(0, 200);
 
-        const saved = await saveUpload("modules", req.body.file);
+        const saved = await saveUpload("modules", req.body.file, { allow: handoutExtensions });
         const [result] = await pool.query(
             `INSERT INTO module_materials (module_id, title, file_name, file_path, file_type, file_size, uploaded_by)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,

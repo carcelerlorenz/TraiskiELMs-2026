@@ -8,7 +8,7 @@ import {
   Search,
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
-import { isOverdueAssignment, pendingAssignments } from "../../utils/studentApi";
+import { pendingAssignments } from "../../utils/studentApi";
 import { savedUserFirstName } from "../../utils/savedUser";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import useMediaQuery from "../../hooks/useMediaQuery";
@@ -154,7 +154,7 @@ function Dashboard({
                 </div>
 
                 <h1 className="student-welcome-title text-2xl font-bold text-white sm:text-4xl">
-                  {getGreeting(currentTime)}, {identity.firstName || savedUserFirstName() || "there"}! 👋
+                  {getGreeting(currentTime)}, {identity.firstName || savedUserFirstName() || "there"}!
                 </h1>
 
                 <p className="student-welcome-copy mt-2 max-w-xl text-sm leading-6 text-red-100">
@@ -175,12 +175,7 @@ function Dashboard({
                   })}
                 </p>
                 <p className="mt-1 text-xs text-red-100">
-                  {formatSchoolDate(currentTime, {
-                    hour: "numeric",
-                    minute: "2-digit",
-                    second: "2-digit",
-                  })}{" "}
-                  • {academicContext.semester}
+                  {academicContext.semester}
                 </p>
               </div>
             </div>
@@ -515,11 +510,7 @@ function Dashboard({
                                 {subject.name}
                               </span>
                               <span className="block truncate text-xs text-stone-500">
-                                {next.title} ·{" "}
-                                {isOverdueAssignment(next) && (
-                                  <span className="font-semibold text-school-red">Overdue · </span>
-                                )}
-                                due {next.due}
+                                {next.title} · due {next.due}
                               </span>
                             </span>
                             <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-stone-200 px-1.5 text-xs font-bold text-stone-700">

@@ -15,10 +15,6 @@ import useCurrentTime from "../../hooks/useCurrentTime";
 import { formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState } from "../../components/UIFeedback";
 
-// Filter order for the kinds of notification the server sends; any other
-// kind is listed after these.
-const categoryOrder = ["Assignment", "Grade", "Course", "Announcement", "Community"];
-
 const categoryIcons = {
   Assignment: ClipboardList,
   Course: Bell,
@@ -55,25 +51,17 @@ function NotificationsPage({
   const unread = notifications.filter((item) => item.unread).length;
 
   // Every tab with how many it holds, so the badge and the list can never
-  // disagree. Only the kinds this user actually has are offered (students,
-  // teachers and admins get different ones); Archive appears once there is
-  // something in it.
-  const tabs = useMemo(() => {
-    const present = [...new Set(notifications.map((item) => item.category).filter(Boolean))];
-    const rank = (category) => (categoryOrder.includes(category) ? categoryOrder.indexOf(category) : categoryOrder.length);
-    const categories = present.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-    return [
+  // disagree. Archive appears once there is something in it.
+  const tabs = useMemo(
+    () => [
       { name: "All", count: notifications.length },
       { name: "Unread", count: unread },
-      ...categories.map((category) => ({
-        name: category,
-        count: notifications.filter((item) => item.category === category).length,
-      })),
       ...(archivedNotifications.length
         ? [{ name: "Archive", count: archivedNotifications.length }]
         : []),
-    ];
-  }, [notifications, archivedNotifications, unread]);
+    ],
+    [notifications, archivedNotifications, unread],
+  );
 
   // A tab whose notifications all went falls back to All.
   const activeFilter = tabs.some((tab) => tab.name === filter) ? filter : "All";
@@ -82,9 +70,7 @@ function NotificationsPage({
   const visible = useMemo(() => {
     if (inArchive) return archivedNotifications;
     return notifications.filter(
-      (item) =>
-        activeFilter === "All" ||
-        (activeFilter === "Unread" ? item.unread : item.category === activeFilter),
+      (item) => activeFilter === "All" || item.unread,
     );
   }, [activeFilter, inArchive, notifications, archivedNotifications]);
 

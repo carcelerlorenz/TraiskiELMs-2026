@@ -50,6 +50,12 @@ export function clock(hhmm) {
   return `${hours % 12 || 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
 }
 
+// "13:30" -> 810 (minutes since midnight), for laying a day out to scale.
+export function toMinutes(hhmm) {
+  const [hours, minutes] = hhmm.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
 // Is this calendar date (local year, month index, day) inside the dates
 // weekly classes repeat between (the 2nd Term)?
 export function inClassRange(year, monthIndex, day) {

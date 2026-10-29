@@ -73,7 +73,7 @@ function TeacherAssignments({ onOpenClass }) {
           {visibleAssignments.map((assignment) => {
             const given = assignment.submissions.length;
             return (
-              <button key={assignment.id} type="button" onClick={() => onOpenClass(assignment.subject, assignment.section, "Assignments", assignment.id)} className="group grid w-full grid-cols-1 gap-3 px-5 py-4 text-left hover:bg-amber-50 md:grid-cols-[minmax(0,1fr)_160px_210px_28px] md:items-center">
+              <button key={assignment.id} type="button" onClick={() => onOpenClass(assignment.subject, assignment.section, "Assignments", assignment.id)} className="group grid w-full grid-cols-1 gap-3 px-5 py-4 text-left hover:bg-amber-50 md:grid-cols-[minmax(0,1fr)_200px_210px_28px] md:items-center">
                 <span className="flex min-w-0 items-center gap-3">
                   <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-red-50 text-school-red"><ClipboardList className="h-5 w-5" /></span>
                   <span className="min-w-0">
@@ -81,7 +81,7 @@ function TeacherAssignments({ onOpenClass }) {
                     <span className="text-xs text-stone-500">{assignment.subject.name} • {assignment.section.name}</span>
                   </span>
                 </span>
-                <span className="flex items-center gap-1 text-sm text-stone-500"><Clock3 className="h-4 w-4" />{assignment.gradingPeriod} • Due {assignment.due}</span>
+                <span className="flex min-w-0 items-center gap-1 text-sm text-stone-500"><Clock3 className="h-4 w-4 shrink-0" /><span className="truncate">{assignment.gradingPeriod} • Due {assignment.due}</span></span>
                 <span>
                   <b className="block text-sm text-stone-800">{assignment.submitted} of {given} handed in</b>
                   <span className="mt-1 flex flex-wrap gap-1.5">
