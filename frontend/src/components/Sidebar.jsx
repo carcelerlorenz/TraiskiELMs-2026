@@ -1,46 +1,57 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   LayoutDashboard,
   BookOpen,
   Mail,
   UsersRound,
-  LogOut,
   CircleHelp,
   ClipboardList,
   Presentation,
   Users,
   CalendarDays,
+  CalendarRange,
+  CalendarClock,
   TableProperties,
   Target,
   UserCog,
   School,
   FileSearch,
   Megaphone,
+  Settings2,
+  GalleryHorizontal,
   ShieldAlert,
   ScrollText,
+  Archive,
+  BarChart3,
+  UserX,
   X,
 } from "lucide-react";
 import schoollogo from "../../PHOTO/optimized/logo.webp";
 import { useOptionalStudentData } from "../contexts/studentData";
+import { savedUserIsOwner } from "../utils/savedUser";
+import SubjectsFlyout from "./SubjectsFlyout";
 
 const navigation = [
   ["Dashboard", LayoutDashboard],
   ["Subjects", BookOpen],
+  ["My Schedule", CalendarClock],
   ["Messages", Mail],
   ["Peer Learning", UsersRound],
 ];
 
+// The teacher's pages in groups, like the admin's.
 const teacherNavigation = [
   ["Dashboard", LayoutDashboard],
-  ["Classes", Presentation],
-  ["Modules", BookOpen],
-  ["Calendar", CalendarDays],
-  ["Assignments", ClipboardList],
-  ["Gradebook", TableProperties],
-  ["Mastery", Target],
-  ["Students", Users],
-  ["Messages", Mail],
-  ["Peer Learning", UsersRound],
+  ["Classes", Presentation, "Teaching"],
+  ["Modules", BookOpen, "Teaching"],
+  ["Assignments", ClipboardList, "Teaching"],
+  ["Gradebook", TableProperties, "Teaching"],
+  ["Students", Users, "Learners"],
+  ["Mastery", Target, "Learners"],
+  ["My Schedule", CalendarClock, "Schedule and messages"],
+  ["Calendar", CalendarDays, "Schedule and messages"],
+  ["Messages", Mail, "Schedule and messages"],
+  ["Peer Learning", UsersRound, "Schedule and messages"],
 ];
 
 // The admin's pages in groups, so it is clear what belongs together.
@@ -48,11 +59,19 @@ const adminNavigation = [
   ["Dashboard", LayoutDashboard],
   ["User Management", UserCog, "People and classes"],
   ["Classes & Subjects", School, "People and classes"],
+  ["Grading Periods", CalendarRange, "People and classes"],
   ["Content Monitoring", FileSearch, "Learning content"],
   ["Announcements", Megaphone, "Learning content"],
+  ["Dashboard Slides", GalleryHorizontal, "Learning content"],
   ["Peer Moderation", ShieldAlert, "Learning content"],
   ["Help & Support", CircleHelp, "Support and records"],
-  ["Reports & Logs", ScrollText, "Support and records"],
+  ["Reports", BarChart3, "Support and records"],
+  // System Owner only (the server refuses everyone else too).
+  ["System Settings", Settings2, "Support and records", "owner"],
+  // Nothing is deleted: archived sections, classes, subjects and accounts wait here to be restored.
+  ["Audit Logs", ScrollText, "Records"],
+  ["Archived Classes & Subjects", Archive, "Records"],
+  ["Archived Accounts", UserX, "Records"],
 ];
 
 function Sidebar({
@@ -60,17 +79,63 @@ function Sidebar({
   isOpen,
   onClose,
   onNavigate,
-  onLogout,
   role = "student",
+  // New activity per menu item: a number (shown as a count, "9+" above 9)
+  // or true (shown as a dot). E.g. { Messages: 3, "Peer Learning": true }.
+  badges = {},
 }) {
   const enrolledSubjects = useOptionalStudentData()?.enrolledSubjects ?? [];
   const menuItems =
     role === "admin"
-      ? adminNavigation
+      ? adminNavigation.filter((item) => item[3] !== "owner" || savedUserIsOwner())
       : role === "teacher"
         ? teacherNavigation
         : navigation;
-  const [subjectsOpen, setSubjectsOpen] = useState(false);
+  // The Subjects pop-out (students): opens while the pointer is on the item or
+  // the pop-out and closes 200 ms after it leaves; opens on keyboard focus,
+  // Enter, Space or Down (which also moves into the list). A click or tap on
+  // Subjects opens the Subjects page instead.
+  const subjectsRef = useRef(null);
+  const closeTimer = useRef(null);
+  const skipFocusOpen = useRef(false);
+  const [flyout, setFlyout] = useState(null);
+  const cancelClose = () => clearTimeout(closeTimer.current);
+  const openSubjects = (focusFirst = false) => {
+    cancelClose();
+    setFlyout((current) => (current && !focusFirst ? current : { focusRequest: (current?.focusRequest ?? 0) + (focusFirst ? 1 : 0) }));
+  };
+  const closeSubjectsSoon = () => {
+    cancelClose();
+    closeTimer.current = setTimeout(() => setFlyout(null), 200);
+  };
+  const closeSubjects = (refocus = false) => {
+    cancelClose();
+    setFlyout(null);
+    if (!refocus) return;
+    skipFocusOpen.current = true;
+    subjectsRef.current?.focus();
+    skipFocusOpen.current = false;
+  };
+  const canHover = () => window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const subjectsHandlers = {
+    ref: subjectsRef,
+    onMouseEnter: () => canHover() && openSubjects(),
+    onMouseLeave: closeSubjectsSoon,
+    onFocus: (event) => {
+      if (!skipFocusOpen.current && event.currentTarget.matches(":focus-visible")) openSubjects();
+    },
+    onBlur: (event) => {
+      if (event.relatedTarget && !document.getElementById("subjects-flyout")?.contains(event.relatedTarget)) closeSubjects();
+    },
+    onKeyDown: (event) => {
+      if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown") {
+        event.preventDefault();
+        openSubjects(true);
+      } else if (event.key === "Escape" || event.key === "Tab") {
+        closeSubjects();
+      }
+    },
+  };
 
   return (
     <>
@@ -113,44 +178,54 @@ function Sidebar({
 
         {/* Navigation */}
         <nav
-          className={`portal-sidebar-nav min-h-0 flex-1 space-y-1.5 px-3 pb-4 pt-2 ${
-            role !== "student"
-              ? "overflow-x-hidden overflow-y-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              : "overflow-visible"
-          }`}
+          className="portal-sidebar-nav portal-sidebar-scroll min-h-0 flex-1 space-y-1.5 overflow-x-hidden overflow-y-auto px-3 pb-4 pt-2"
         >
           {menuItems.map(([label, Icon, group], index) => {
             const hasCourseFlyout = label === "Subjects";
             const startsGroup = group && group !== menuItems[index - 1]?.[2];
+            const badge = badges[label];
+            const count = typeof badge === "number" ? badge : 0;
+            const badgeLabel = count
+              ? `${count} unread ${count === 1 ? "message" : "messages"}`
+              : badge === true
+                ? "new activity"
+                : "";
+            // Subjects is the student's subject pages (Modules), nothing else.
+            const active = activePage === label || (hasCourseFlyout && activePage === "Modules");
 
             return (
-              <div
-                key={label}
-                className={hasCourseFlyout ? "group/subjects relative" : ""}
-              >
+              <div key={label}>
                 {startsGroup && (
-                  <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                  <p className="px-3 pb-1 pt-3 text-xs font-semibold uppercase tracking-wider text-stone-400">
                     {group}
                   </p>
                 )}
                 <button
                   type="button"
-                  onClick={
-                    hasCourseFlyout
-                      ? () => setSubjectsOpen((current) => !current)
-                      : () => onNavigate(label)
-                  }
+                  {...(hasCourseFlyout ? subjectsHandlers : {})}
+                  onClick={() => {
+                    if (hasCourseFlyout) {
+                      closeSubjects();
+                      onNavigate("Modules");
+                      onClose();
+                    } else {
+                      onNavigate(label);
+                    }
+                  }}
+                  aria-label={badgeLabel ? `${label}, ${badgeLabel}` : undefined}
                   aria-haspopup={hasCourseFlyout ? "menu" : undefined}
-                  aria-expanded={hasCourseFlyout ? subjectsOpen : undefined}
+                  aria-expanded={hasCourseFlyout ? Boolean(flyout) : undefined}
+                  aria-controls={hasCourseFlyout && flyout ? "subjects-flyout" : undefined}
+                  aria-current={active ? "page" : undefined}
                   className={`group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium transition-all duration-200 ${
-                    activePage === label
+                    active
                       ? "bg-school-red text-white shadow-sm"
                       : "text-stone-600 hover:bg-school-gold/10 hover:text-school-red"
                   }`}
                 >
                   <span
                     className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-base transition ${
-                      activePage === label
+                      active
                         ? "bg-white/15 text-white"
                         : "bg-amber-50 text-school-red group-hover:bg-school-gold/20"
                     }`}
@@ -160,92 +235,45 @@ function Sidebar({
                   </span>
 
                   <span>{label}</span>
+                  {count > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className={`ml-auto min-w-6 rounded-full px-1.5 py-0.5 text-center text-xs font-bold ${active ? "bg-white text-school-red" : "bg-school-red text-white"}`}
+                    >
+                      {count > 9 ? "9+" : count}
+                    </span>
+                  )}
+                  {badge === true && (
+                    <span
+                      aria-hidden="true"
+                      className={`ml-auto h-2.5 w-2.5 rounded-full ${active ? "bg-white" : "bg-school-red ring-2 ring-white"}`}
+                    />
+                  )}
                 </button>
 
-                {hasCourseFlyout && (
-                  <div className="pointer-events-none invisible absolute left-full top-0 z-50 hidden w-96 translate-x-2 rounded-2xl border border-stone-200 bg-white p-3 opacity-0 shadow-2xl transition duration-200 group-hover/subjects:pointer-events-auto group-hover/subjects:visible group-hover/subjects:translate-x-0 group-hover/subjects:opacity-100 group-focus-within/subjects:pointer-events-auto group-focus-within/subjects:visible group-focus-within/subjects:translate-x-0 group-focus-within/subjects:opacity-100 min-[1801px]:block">
-                    <div className="border-b border-stone-100 px-2 pb-3 pt-1">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-                        Enrolled
-                      </p>
-                      <p className="mt-1 text-sm font-normal text-stone-500">
-                        {enrolledSubjects.length} {enrolledSubjects.length === 1 ? "subject" : "subjects"}
-                      </p>
-                    </div>
-
-                    <div className="mt-2 max-h-[430px] space-y-1 overflow-y-auto">
-                      {enrolledSubjects.map((subject) => (
-                        <button
-                          key={subject.name}
-                          type="button"
-                          onClick={() => onNavigate("Modules", subject)}
-                          className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition hover:bg-amber-50 focus:bg-amber-50 focus:outline-none"
-                        >
-                          <img
-                            src={subject.image}
-                            alt=""
-                            className="h-12 w-16 shrink-0 rounded-lg object-cover"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold text-stone-800">
-                              {subject.name}
-                            </p>
-                            <div className="mt-1.5 flex items-center gap-2">
-                              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-200">
-                                <div
-                                  className="h-full rounded-full bg-school-gold"
-                                  style={{ width: `${subject.progress}%` }}
-                                />
-                              </div>
-                              <span className="text-xs font-semibold text-school-red">
-                                {subject.progress}%
-                              </span>
-                            </div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {hasCourseFlyout && subjectsOpen && (
-                  <div className="mt-1 space-y-1 rounded-xl border border-stone-200 bg-[#fffaf2] p-2 shadow-sm min-[1801px]:hidden">
-                    <div className="px-2 pb-1 pt-0.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-school-red">
-                        Enrolled subjects
-                      </p>
-                    </div>
-                    {enrolledSubjects.map((subject) => (
-                      <button
-                        key={subject.name}
-                        type="button"
-                        onClick={() => {
-                          setSubjectsOpen(false);
-                          onNavigate("Modules", subject);
-                          onClose();
-                        }}
-                        className="flex w-full items-center gap-2 rounded-lg p-2 text-left transition hover:bg-amber-50 focus:bg-amber-50 focus:outline-none"
-                      >
-                        <img
-                          src={subject.image}
-                          alt=""
-                          className="h-9 w-12 shrink-0 rounded-md object-cover"
-                        />
-                        <span className="min-w-0 flex-1 truncate text-xs font-semibold text-stone-800">
-                          {subject.name}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+                {hasCourseFlyout && flyout && (
+                  <SubjectsFlyout
+                    anchorRef={subjectsRef}
+                    subjects={enrolledSubjects}
+                    focusRequest={flyout.focusRequest}
+                    onPointerEnter={cancelClose}
+                    onPointerLeave={closeSubjectsSoon}
+                    onClose={closeSubjects}
+                    onChoose={(subject) => {
+                      closeSubjects();
+                      onNavigate("Modules", subject);
+                      onClose();
+                    }}
+                  />
                 )}
               </div>
             );
           })}
         </nav>
 
-        {/* Logout */}
-        <div className="portal-sidebar-footer shrink-0 border-t border-stone-100 p-3">
-          {role !== "admin" && (
+        {/* Admins have Help & Support in their menu. Log out is in the profile menu. */}
+        {role !== "admin" && (
+          <div className="portal-sidebar-footer shrink-0 border-t border-stone-100 p-3">
             <button
               type="button"
               onClick={() => onNavigate("Help & Support")}
@@ -259,22 +287,8 @@ function Sidebar({
               </span>
               <span>Help & Support</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onLogout}
-            className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-stone-500 transition hover:bg-red-50 hover:text-school-red"
-          >
-            <span
-              className="grid h-9 w-9 place-items-center rounded-lg bg-stone-100 text-base"
-              aria-hidden="true"
-            >
-              <LogOut className="h-5 w-5" />
-            </span>
-
-            <span>Log out</span>
-          </button>
-        </div>
+          </div>
+        )}
       </aside>
     </>
   );

@@ -15,8 +15,13 @@ Run these in `backend/` (the main README has the full first-time steps):
    rubrics and handouts. Safe to run as often as you like.
 5. `npm run dev`: starts the API on port 4000.
 
-Demo logins: `admin`, `teacher123`, `student123`, `teacher456`, `student456`
-(password `12345` outside production).
+Demo logins: `npm run setup` creates `admin`, `teacher123`, `student123`,
+`teacher456` and `student456` with the password in `SEED_EXAMPLE_PASSWORD`
+(default `Srtvhs@2026`, refused when `NODE_ENV=production`). Admin passwords
+must have 12 characters and no easy word, so `admin` is asked to choose a new
+password at its first login. Passwords of the defense demo accounts are kept
+in `DEMO_ACCOUNTS.local.md` at the project root, which git ignores
+(`*.local.md`); never put real passwords in a README.
 
 ## How the code is organized
 

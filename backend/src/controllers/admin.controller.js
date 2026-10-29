@@ -1,8 +1,12 @@
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
-import { clearBlockedWords } from "../utils/profanity.js";
 import { notifyUsers } from "../utils/notify.js";
+import { clearBlockedWords } from "../utils/profanity.js";
+import { messages } from "../utils/messages.js";
+import { isOwner } from "../middleware/owner.middleware.js";
+import { loginLogActions } from "../utils/loginEvents.js";
+import { personName } from "../utils/ownerPrivacy.js";
 
 const contentTables = {
     assignments: { table: "assignments", key: "assignment_id", label: "Assignment" },
@@ -14,8 +18,11 @@ const contentStatus = ["visible", "hidden", "archived"];
 
 // CONTENT MONITORING: every assignment and learning material, with its subject,
 // author, the sections taking that subject, and (for assignments) submission progress.
+// The subject is the class's CURRENT subject (content moved to another subject
+// shows under the new one); archived subjects and classes are left out.
 export async function getContent(req, res) {
     try {
+        const owner = await isOwner(req.user.user_id);
         const [rows] = await pool.query(
             `SELECT
                 'assignments' AS source,
@@ -27,7 +34,7 @@ export async function getContent(req, res) {
                     (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
                        FROM classes c WHERE c.subject_id = a.subject_id)
                 ) AS class_names,
-                CONCAT(u.first_name, ' ', u.last_name) AS author_name,
+                ${personName("u", owner)} AS author_name,
                 a.status,
                 a.updated_at,
                 ROUND(100 * (SELECT COUNT(DISTINCT sub.student_id) FROM submissions sub
@@ -37,9 +44,10 @@ export async function getContent(req, res) {
                               WHERE (a.class_id IS NOT NULL AND c.class_id = a.class_id)
                                  OR (a.class_id IS NULL AND c.subject_id = a.subject_id)), 0)) AS progress
              FROM assignments a
-             JOIN subjects s ON s.subject_id = a.subject_id
+             LEFT JOIN classes ac ON ac.class_id = a.class_id
+             JOIN subjects s ON s.subject_id = COALESCE(ac.subject_id, a.subject_id)
              LEFT JOIN users u ON u.user_id = a.created_by
-             WHERE a.assigned_at IS NOT NULL
+             WHERE a.assigned_at IS NOT NULL AND s.status = 'active' AND (ac.class_id IS NULL OR ac.status = 'active')
              UNION ALL
              SELECT
                 'modules',
@@ -47,7 +55,7 @@ export async function getContent(req, res) {
                 m.title,
                 s.subject_name,
                 c.name,
-                CONCAT(u.first_name, ' ', u.last_name),
+                ${personName("u", owner)},
                 m.status,
                 m.updated_at,
                 NULL
@@ -55,6 +63,7 @@ export async function getContent(req, res) {
              JOIN classes c ON c.class_id = m.class_id
              JOIN subjects s ON s.subject_id = c.subject_id
              LEFT JOIN users u ON u.user_id = m.created_by
+             WHERE c.status = 'active' AND s.status = 'active'
              UNION ALL
              SELECT
                 'materials',
@@ -63,13 +72,14 @@ export async function getContent(req, res) {
                 s.subject_name,
                 (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
                    FROM classes c WHERE c.subject_id = m.subject_id),
-                CONCAT(u.first_name, ' ', u.last_name),
+                ${personName("u", owner)},
                 m.status,
                 m.updated_at,
                 NULL
              FROM materials m
              JOIN subjects s ON s.subject_id = m.subject_id
              LEFT JOIN users u ON u.user_id = m.uploaded_by
+             WHERE s.status = 'active'
              ORDER BY updated_at DESC`
         );
 
@@ -89,7 +99,7 @@ export async function getContent(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve learning content."
+            message: "Failed to load learning content."
         });
     }
 }
@@ -105,14 +115,14 @@ export async function updateContentStatus(req, res) {
         if (!target) {
             return res.status(400).json({
                 success: false,
-                message: "Content type must be assignments or materials."
+                message: "Invalid content type."
             });
         }
 
         if (!contentStatus.includes(status)) {
             return res.status(400).json({
                 success: false,
-                message: "Status must be visible, hidden, or archived."
+                message: messages.invalidStatus
             });
         }
 
@@ -137,7 +147,7 @@ export async function updateContentStatus(req, res) {
 
         res.status(200).json({
             success: true,
-            message: "Content status updated."
+            message: "Status updated."
         });
 
     } catch (error) {
@@ -155,15 +165,17 @@ export async function updateContentStatus(req, res) {
 // PEER MODERATION: discussions with their replies and reports.
 export async function getDiscussionsForModeration(req, res) {
     try {
+        const owner = await isOwner(req.user.user_id);
         const [discussions] = await pool.query(
             `SELECT
                 d.discussion_id,
                 d.title,
                 d.content,
                 d.status,
+                d.review_note,
                 d.created_at,
                 s.subject_name,
-                CONCAT(u.first_name, ' ', u.last_name) AS author_name
+                ${personName("u", owner)} AS author_name
              FROM discussions d
              JOIN subjects s ON s.subject_id = d.subject_id
              LEFT JOIN users u ON u.user_id = d.created_by
@@ -177,8 +189,8 @@ export async function getDiscussionsForModeration(req, res) {
                 r.content,
                 r.status,
                 r.created_at,
-                CONCAT(u.first_name, ' ', u.last_name) AS author_name,
-                CONCAT(ab.first_name, ' ', ab.last_name) AS approved_by_name
+                ${personName("u", owner)} AS author_name,
+                ${personName("ab", owner)} AS approved_by_name
              FROM discussion_replies r
              LEFT JOIN users u ON u.user_id = r.user_id
              LEFT JOIN users ab ON ab.user_id = r.approved_by
@@ -194,7 +206,7 @@ export async function getDiscussionsForModeration(req, res) {
                 rp.details,
                 rp.status,
                 rp.created_at,
-                CONCAT(u.first_name, ' ', u.last_name) AS reporter_name
+                ${personName("u", owner)} AS reporter_name
              FROM discussion_reports rp
              LEFT JOIN users u ON u.user_id = rp.reported_by
              ORDER BY rp.created_at`
@@ -224,15 +236,54 @@ export async function getDiscussionsForModeration(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve discussions."
+            message: "Failed to load discussions."
         });
     }
 }
 
 
+// After a moderation decision, the people who reported it hear the outcome
+// (never who else reported it), and the author hears when their post or
+// comment is hidden or archived, and why. Notifications open Peer Learning.
+const peerNote = (userIds, title, message) =>
+    notifyUsers(userIds, { title, message, category: "Community", page: "Peer Learning" });
+const shortTitle = (text, max = 60) => `"${text.length > max ? `${text.slice(0, max - 1)}…` : text}"`;
+
+async function openReports(where, params) {
+    const [rows] = await pool.query(
+        `SELECT reported_by, reason FROM discussion_reports WHERE ${where} AND status <> 'resolved'`,
+        params
+    );
+    return { reporters: [...new Set(rows.map((row) => row.reported_by))], reasons: [...new Set(rows.map((row) => row.reason))] };
+}
+
+async function tellOutcome({ reporters, reasons }, { what, title, authorId, status, wasRemoved }) {
+    const removed = status === "hidden" || status === "archived";
+    if (reporters.length) {
+        await peerNote(
+            reporters,
+            "Your report was reviewed",
+            removed
+                ? `Thank you. We reviewed your report in ${shortTitle(title)} and removed the ${what} from Peer Learning.`
+                : `Thank you. We reviewed your report in ${shortTitle(title)}. It follows the Peer Learning rules, so it stays visible.`
+        );
+    }
+    if (authorId && removed) {
+        await peerNote(
+            [authorId],
+            `Your ${what} was hidden`,
+            `Your ${what} in ${shortTitle(title)} was hidden by the school's moderator${reasons.length ? ` after it was reported for: ${reasons.join(", ").toLowerCase()}` : ""}. Please follow the Peer Learning rules.`
+        );
+    }
+    if (authorId && status === "visible" && wasRemoved) {
+        await peerNote([authorId], `Your ${what} is visible again`, `Your ${what} in ${shortTitle(title)} was reviewed and is visible again.`);
+    }
+}
+
 // MODERATE A DISCUSSION
-// visible: restore and resolve its reports; hidden/archived: change visibility;
-// resolved: close its reports without changing visibility.
+// visible: restore and resolve its reports; hidden/archived: change visibility
+// and close its reports (action taken); resolved: close the reports on the
+// post and its comments without changing visibility.
 export async function moderateDiscussion(req, res) {
     try {
         const { id } = req.params;
@@ -241,11 +292,11 @@ export async function moderateDiscussion(req, res) {
         if (!["visible", "hidden", "archived", "resolved"].includes(status)) {
             return res.status(400).json({
                 success: false,
-                message: "Status must be visible, hidden, archived, or resolved."
+                message: messages.invalidStatus
             });
         }
 
-        const [rows] = await pool.query("SELECT title FROM discussions WHERE discussion_id = ?", [id]);
+        const [rows] = await pool.query("SELECT title, created_by, status FROM discussions WHERE discussion_id = ?", [id]);
 
         if (rows.length === 0) {
             return res.status(404).json({
@@ -253,6 +304,12 @@ export async function moderateDiscussion(req, res) {
                 message: "Discussion not found."
             });
         }
+        // "Resolve all reports" also covers the reports on the post's comments.
+        const reportScope = status === "resolved"
+            ? "(discussion_id = ? OR reply_id IN (SELECT reply_id FROM discussion_replies WHERE discussion_id = ?))"
+            : "discussion_id = ? AND reply_id IS NULL";
+        const scopeParams = status === "resolved" ? [id, id] : [id];
+        const reports = await openReports(reportScope, scopeParams);
 
         if (status !== "resolved") {
             await pool.query(
@@ -261,13 +318,11 @@ export async function moderateDiscussion(req, res) {
             );
         }
 
-        if (status === "visible" || status === "resolved") {
-            await pool.query(
-                `UPDATE discussion_reports SET status = 'resolved'
-                 WHERE discussion_id = ? AND reply_id IS NULL AND status <> 'resolved'`,
-                [id]
-            );
-        }
+        await pool.query(
+            `UPDATE discussion_reports SET status = 'resolved' WHERE ${reportScope} AND status <> 'resolved'`,
+            scopeParams
+        );
+        await tellOutcome(reports, { what: "post", title: rows[0].title, authorId: rows[0].created_by, status, wasRemoved: rows[0].status !== "active" });
 
         await logActivity(
             req,
@@ -302,12 +357,12 @@ export async function moderateReply(req, res) {
         if (!["visible", "hidden", "archived"].includes(status)) {
             return res.status(400).json({
                 success: false,
-                message: "Status must be visible, hidden, or archived."
+                message: messages.invalidStatus
             });
         }
 
         const [rows] = await pool.query(
-            `SELECT d.title, CONCAT(u.first_name, ' ', u.last_name) AS author_name
+            `SELECT d.title, r.user_id AS author_id, r.status AS reply_status, CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS author_name
              FROM discussion_replies r
              JOIN discussions d ON d.discussion_id = r.discussion_id
              LEFT JOIN users u ON u.user_id = r.user_id
@@ -322,18 +377,19 @@ export async function moderateReply(req, res) {
             });
         }
 
+        const reports = await openReports("reply_id = ?", [id]);
         // Restoring clears who removed it; hiding or archiving records this admin.
         await pool.query(
             "UPDATE discussion_replies SET status = ?, removed_by = ?, removed_at = ? WHERE reply_id = ?",
             status === "visible" ? ["active", null, null, id] : [status, req.user.user_id, new Date(), id]
         );
 
-        if (status === "visible") {
-            await pool.query(
-                "UPDATE discussion_reports SET status = 'resolved' WHERE reply_id = ? AND status <> 'resolved'",
-                [id]
-            );
-        }
+        // Every decision (restore, hide, archive) closes the comment's reports.
+        await pool.query(
+            "UPDATE discussion_reports SET status = 'resolved' WHERE reply_id = ? AND status <> 'resolved'",
+            [id]
+        );
+        await tellOutcome(reports, { what: "comment", title: rows[0].title, authorId: rows[0].author_id, status, wasRemoved: rows[0].reply_status !== "active" });
 
         await logActivity(
             req,
@@ -359,22 +415,123 @@ export async function moderateReply(req, res) {
 }
 
 
+// TEACHING ACTIVITY: for each active class, what the teacher has done in
+// TraiSki (modules published, assignments given, grading) and how far the
+// students are. Signs of activity, not a verdict on the teacher.
+const classAssignment = "(a.class_id = c.class_id OR (a.class_id IS NULL AND a.subject_id = c.subject_id)) AND a.status <> 'archived'";
+const enrolled = "EXISTS (SELECT 1 FROM class_enrollments e WHERE e.class_id = c.class_id AND e.student_id = sub.student_id)";
+
+export async function getTeachingActivity(req, res) {
+    try {
+        const [classes] = await pool.query(
+            `SELECT c.class_id, c.name AS section, s.subject_name,
+                    CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS teacher_name, p.last_seen_at AS teacher_last_seen,
+                    (SELECT COUNT(*) FROM class_enrollments e WHERE e.class_id = c.class_id) AS students,
+                    (SELECT COUNT(*) FROM assignments a WHERE ${classAssignment} AND a.assigned_at IS NOT NULL) AS assignments_given,
+                    (SELECT COUNT(*) FROM assignments a WHERE ${classAssignment} AND a.assigned_at IS NULL) AS assignments_not_given,
+                    (SELECT COUNT(*) FROM submissions sub JOIN assignments a ON a.assignment_id = sub.assignment_id
+                      WHERE ${classAssignment} AND ${enrolled} AND sub.status = 'pending') AS waiting,
+                    (SELECT COUNT(*) FROM submissions sub JOIN assignments a ON a.assignment_id = sub.assignment_id
+                      WHERE ${classAssignment} AND ${enrolled} AND sub.status = 'pending'
+                        AND sub.submitted_at < NOW() - INTERVAL 7 DAY) AS waiting_over_week,
+                    (SELECT AVG(TIMESTAMPDIFF(HOUR, sub.submitted_at, sub.checked_at)) FROM submissions sub
+                       JOIN assignments a ON a.assignment_id = sub.assignment_id
+                      WHERE ${classAssignment} AND ${enrolled} AND sub.status = 'checked' AND sub.checked_at >= sub.submitted_at) AS grading_hours,
+                    (SELECT COUNT(*) FROM module_lessons l JOIN modules m ON m.module_id = l.module_id
+                      WHERE m.class_id = c.class_id AND m.published = 1 AND m.status = 'visible') AS lessons,
+                    (SELECT COUNT(*) FROM lesson_progress lp JOIN module_lessons l ON l.lesson_id = lp.lesson_id
+                       JOIN modules m ON m.module_id = l.module_id
+                       JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = lp.student_id
+                      WHERE m.class_id = c.class_id AND m.published = 1 AND m.status = 'visible' AND lp.completed_at IS NOT NULL) AS lessons_done
+             FROM classes c
+             JOIN subjects s ON s.subject_id = c.subject_id
+             LEFT JOIN users u ON u.user_id = c.teacher_id
+             LEFT JOIN user_profiles p ON p.user_id = c.teacher_id
+             WHERE c.status = 'active'
+             ORDER BY teacher_name, s.subject_name, c.name`
+        );
+        const [periods] = await pool.query(
+            `SELECT class_id, grading_period, COUNT(*) AS total, SUM(published = 1) AS published
+             FROM modules WHERE status <> 'archived'
+             GROUP BY class_id, grading_period`
+        );
+        const periodsByClass = {};
+        for (const row of periods) {
+            (periodsByClass[row.class_id] ??= []).push({ period: row.grading_period, total: Number(row.total), published: Number(row.published) });
+        }
+        res.json({
+            success: true,
+            data: classes.map((row) => {
+                const modulePeriods = periodsByClass[row.class_id] ?? [];
+                const students = Number(row.students);
+                const lessons = Number(row.lessons);
+                return {
+                    ...row,
+                    students,
+                    modules_total: modulePeriods.reduce((sum, item) => sum + item.total, 0),
+                    modules_published: modulePeriods.reduce((sum, item) => sum + item.published, 0),
+                    module_periods: modulePeriods,
+                    assignments_given: Number(row.assignments_given),
+                    assignments_not_given: Number(row.assignments_not_given),
+                    waiting: Number(row.waiting),
+                    waiting_over_week: Number(row.waiting_over_week),
+                    grading_days: row.grading_hours === null ? null : Math.round(Number(row.grading_hours) / 2.4) / 10,
+                    progress: students && lessons ? Math.round((100 * Number(row.lessons_done)) / (students * lessons)) : null,
+                };
+            }),
+        });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Teaching activity error:", error);
+        res.status(500).json({ success: false, message: "Failed to load the teaching activity report." });
+    }
+}
+
+
 // ACTIVITY LOGS (most recent first)
+// The Super Admin sees every entry with its IP address and device. Other
+// admins see neither IP nor device, no login or session entries, nothing
+// naming the Super Admin's account, and the Super Admin's own actions as done
+// by "System"; decided here, not on the page.
 export async function getActivityLogs(req, res) {
     try {
-        const [rows] = await pool.query(
-            `SELECT
-                l.log_id,
-                l.action,
-                l.target,
-                l.category,
-                l.created_at,
-                COALESCE(CONCAT(u.first_name, ' ', u.last_name), 'System') AS actor_name
-             FROM activity_logs l
-             LEFT JOIN users u ON u.user_id = l.actor_id
-             ORDER BY l.created_at DESC, l.log_id DESC
-             LIMIT 500`
-        );
+        const owner = await isOwner(req.user.user_id);
+        const [rows] = owner
+            ? await pool.query(
+                `SELECT
+                    l.log_id,
+                    l.action,
+                    l.target,
+                    l.category,
+                    l.created_at,
+                    l.ip_address,
+                    l.device,
+                    COALESCE(CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix), 'System') AS actor_name
+                 FROM activity_logs l
+                 LEFT JOIN users u ON u.user_id = l.actor_id
+                 ORDER BY l.created_at DESC, l.log_id DESC
+                 LIMIT 500`
+            )
+            : await pool.query(
+                `SELECT
+                    l.log_id,
+                    l.action,
+                    l.target,
+                    l.category,
+                    l.created_at,
+                    COALESCE(${personName("u", false)}, 'System') AS actor_name
+                 FROM activity_logs l
+                 LEFT JOIN users u ON u.user_id = l.actor_id
+                 WHERE l.action NOT IN (?)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM users o JOIN user_profiles op ON op.user_id = o.user_id
+                       WHERE op.is_owner = 1
+                         AND (l.target = o.username OR l.target LIKE CONCAT('%(', o.username, ')%') OR l.target LIKE CONCAT(o.username, ':%'))
+                   )
+                 ORDER BY l.created_at DESC, l.log_id DESC
+                 LIMIT 500`,
+                [loginLogActions]
+            );
 
         res.status(200).json({
             success: true,
@@ -387,18 +544,18 @@ export async function getActivityLogs(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to retrieve activity logs."
+            message: "Failed to load activity logs."
         });
     }
 }
 
 
-// BLOCKED WORDS: hidden as "****" in Peer Learning (see utils/profanity.js).
+// BLOCKED WORDS: refused in new text, "****" in older text (see utils/profanity.js).
 export async function getBlockedWords(req, res) {
     try {
         const [rows] = await pool.query(
             `SELECT b.word_id, b.word, b.language, b.created_at,
-                    CONCAT(u.first_name, ' ', u.last_name) AS added_by
+                    ${personName("u", await isOwner(req.user.user_id))} AS added_by
              FROM blocked_words b
              LEFT JOIN users u ON u.user_id = b.created_by
              ORDER BY b.language, b.word`
@@ -407,7 +564,7 @@ export async function getBlockedWords(req, res) {
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Get blocked words error:", error);
-        res.status(500).json({ success: false, message: "Failed to retrieve blocked words." });
+        res.status(500).json({ success: false, message: "Failed to load blocked words." });
     }
 }
 
@@ -455,86 +612,5 @@ export async function removeBlockedWord(req, res) {
         if (dbErrorResponse(res, error)) return;
         console.error("Remove blocked word error:", error);
         res.status(500).json({ success: false, message: "Failed to unblock the word." });
-    }
-}
-
-
-// PROFILE PHOTOS WAITING FOR APPROVAL (oldest first)
-export async function getPhotoRequests(req, res) {
-    try {
-        const [rows] = await pool.query(
-            `SELECT u.user_id, u.first_name, u.last_name, u.username, u.email, u.role,
-                    p.avatar, p.pending_avatar, p.pending_avatar_at
-             FROM user_profiles p
-             JOIN users u ON u.user_id = p.user_id
-             WHERE p.pending_avatar IS NOT NULL AND u.status = 'active'
-             ORDER BY p.pending_avatar_at, u.user_id`
-        );
-        res.json({ success: true, data: rows });
-    } catch (error) {
-        if (dbErrorResponse(res, error)) return;
-        console.error("Photo requests error:", error);
-        res.status(500).json({ success: false, message: "Could not load the photo requests." });
-    }
-}
-
-// APPROVE OR REJECT A PROFILE PHOTO
-// body: { decision: "approve" | "reject", reason?, submitted_at }
-// `submitted_at` is the request the admin looked at: if the user has sent a
-// newer photo since, nothing changes and the admin sees the new one first.
-export async function reviewPhotoRequest(req, res) {
-    try {
-        const { decision, reason, submitted_at } = req.body;
-        if (!["approve", "reject"].includes(decision)) {
-            return res.status(400).json({ success: false, message: "Choose approve or reject." });
-        }
-        const note = String(reason ?? "").trim().slice(0, 255);
-
-        const [[row]] = await pool.query(
-            `SELECT u.user_id, u.first_name, u.last_name, u.username, p.pending_avatar_at
-             FROM user_profiles p JOIN users u ON u.user_id = p.user_id
-             WHERE p.user_id = ? AND p.pending_avatar IS NOT NULL`,
-            [req.params.userId]
-        );
-        if (!row) {
-            return res.status(404).json({ success: false, message: "This photo request was already handled." });
-        }
-        if (submitted_at && new Date(submitted_at).getTime() !== new Date(row.pending_avatar_at).getTime()) {
-            return res.status(409).json({ success: false, message: "This user sent a newer photo. Review the new one." });
-        }
-
-        const [result] = decision === "approve"
-            ? await pool.query(
-                `UPDATE user_profiles
-                 SET avatar = pending_avatar, pending_avatar = NULL, pending_avatar_at = NULL, avatar_review_note = NULL
-                 WHERE user_id = ? AND pending_avatar_at = ?`,
-                [row.user_id, row.pending_avatar_at]
-            )
-            : await pool.query(
-                `UPDATE user_profiles
-                 SET pending_avatar = NULL, pending_avatar_at = NULL, avatar_review_note = ?
-                 WHERE user_id = ? AND pending_avatar_at = ?`,
-                [note || "The photo did not meet the school's photo guidelines.", row.user_id, row.pending_avatar_at]
-            );
-        if (result.affectedRows === 0) {
-            return res.status(409).json({ success: false, message: "This user sent a newer photo. Review the new one." });
-        }
-
-        const target = `${row.first_name} ${row.last_name} (${row.username})`;
-        await logActivity(req, decision === "approve" ? "Approved profile photo" : "Rejected profile photo", target, "Accounts");
-        await notifyUsers([row.user_id], {
-            title: "Profile photo",
-            message: decision === "approve"
-                ? "Your new profile photo was approved and is now visible."
-                : `Your new profile photo was not approved${note ? `: ${note}` : "."} You can choose another photo.`,
-            category: "Account",
-            page: "Profile"
-        });
-
-        res.json({ success: true, message: decision === "approve" ? "Photo approved." : "Photo rejected." });
-    } catch (error) {
-        if (dbErrorResponse(res, error)) return;
-        console.error("Photo review error:", error);
-        res.status(500).json({ success: false, message: "Could not save the decision. Please try again." });
     }
 }

@@ -42,7 +42,9 @@ for (const subject of subjects) {
     modules.forEach((module, index) => {
         const where = `${code} ${index + 1} "${module.title}"`;
         checkAscii(where, module);
-        if (module.term !== terms[Math.floor(index / 2)]) problems.push(`${where}: term should be ${terms[Math.floor(index / 2)]}`);
+        // The modules are spread evenly over the three terms (8 modules: 3, 3, 2).
+        const term = terms[Math.floor((index * terms.length) / modules.length)];
+        if (module.term !== term) problems.push(`${where}: term should be ${term}`);
 
         const handout = module.handout ?? handouts[`${code}:${module.title}`];
         if (!handout) {

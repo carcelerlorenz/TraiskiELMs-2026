@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Check,
   CircleAlert,
@@ -15,20 +15,47 @@ import {
   EmptyState,
   FeedbackBanner,
 } from "../../components/UIFeedback";
-import { getStudentAverage, gradingPeriods } from "../../utils/teacherApi";
+import { getStudentAverage, gradingPeriods, knownGradingPeriod } from "../../utils/teacherApi";
+import { gradingRuleText } from "../../utils/grading";
 import { useTeacherData } from "../../contexts/teacherData";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import ClassRecordExport from "./ClassRecordExport";
+import UserAvatar from "../../components/UserAvatar";
+import { plural } from "../../utils/plural";
+import InfoTip from "../../components/InfoTip";
 
 const summaryIcons = [UsersRound, ClipboardCheck, TrendingUp, CircleAlert];
 
-function TeacherGradebook() {
+// Each cell's state, with colours that also read well in dark mode.
+const cellStyles = {
+  graded: "text-stone-800",
+  ungraded: "bg-violet-50 text-violet-700",
+  missing: "bg-red-50 text-school-red",
+  notDue: "bg-stone-100 text-stone-600",
+};
+const cellLabels = { ungraded: "Ungraded", missing: "Missing", notDue: "Not yet due" };
+
+// The subject, section and period chosen last, so coming back from grading a
+// submission opens the same class record (this browser tab only).
+const contextKey = "traiski-gradebook";
+function savedContext() {
+  try {
+    return JSON.parse(sessionStorage.getItem(contextKey)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function TeacherGradebook({ onOpenSubmission }) {
   const { teacherSubjects, getGradebookData, actions } = useTeacherData();
-  const [subjectId, setSubjectId] = useState(teacherSubjects[0].id);
+  const [saved] = useState(savedContext);
+  const [subjectId, setSubjectId] = useState(
+    teacherSubjects.some((item) => item.id === saved.subjectId) ? saved.subjectId : teacherSubjects[0].id,
+  );
   const subject =
     teacherSubjects.find((item) => item.id === subjectId) ?? teacherSubjects[0];
-  const [sectionId, setSectionId] = useState(subject.sections[0].id);
-  const [period, setPeriod] = useState(gradingPeriods[0]);
+  const [sectionId, setSectionId] = useState(saved.sectionId ?? subject.sections[0].id);
+  const [period, setPeriod] = useState(knownGradingPeriod(saved.period));
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState("name");
   const [editingCell, setEditingCell] = useState(null);
@@ -48,12 +75,20 @@ function TeacherGradebook() {
     [getGradebookData, period, section, subject],
   );
 
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(contextKey, JSON.stringify({ subjectId: subject.id, sectionId: section.id, period }));
+    } catch {
+      // Storage blocked: the gradebook simply opens on the first class next time.
+    }
+  }, [subject.id, section.id, period]);
+
   const studentRecords = useMemo(
     () =>
       students.map((student) => ({
         ...student,
         average: getStudentAverage(student, assessments),
-        pending: student.scores.filter((score) => score === null).length,
+        pending: student.cells.filter((cell) => cell.status === "ungraded").length,
       })),
     [assessments, students],
   );
@@ -61,12 +96,15 @@ function TeacherGradebook() {
     (total, student) => total + student.pending,
     0,
   );
-  const classAverage = studentRecords.length
-    ? Math.round(
-        studentRecords.reduce((total, student) => total + (student.average ?? 0), 0) /
-          studentRecords.length,
-      )
-    : 0;
+  // An activity is fully graded when no one's work is waiting for a grade
+  // or still not due.
+  const fullyGraded = assessments.filter((_, index) =>
+    students.every((student) => !["ungraded", "notDue"].includes(student.cells[index].status)),
+  ).length;
+  const measured = studentRecords.filter((student) => student.average !== null);
+  const classAverage = measured.length
+    ? Math.round(measured.reduce((total, student) => total + student.average, 0) / measured.length)
+    : null;
   const visibleStudents = [...studentRecords]
     .filter((student) =>
       student.name.toLowerCase().includes(query.trim().toLowerCase()),
@@ -78,10 +116,17 @@ function TeacherGradebook() {
       return a.name.localeCompare(b.name);
     });
   const summaries = [
-    [studentRecords.length, "Total Students"],
-    [assessments.length, "Graded Activities"],
-    [`${classAverage}%`, "Class Average"],
-    [pendingGrades, "Pending Grades"],
+    [studentRecords.length, "Total students", "Enrolled in this section"],
+    [`${fullyGraded} of ${assessments.length}`, "Activities fully graded", "Every student's work graded or missing"],
+    [
+      classAverage === null ? "—" : `${classAverage}%`,
+      "Class average (all graded activities)",
+      measured.length < studentRecords.length
+        ? `Based on ${measured.length} of ${studentRecords.length} students with graded work`
+        : `Based on all ${plural(studentRecords.length, "student")}`,
+      "Every graded activity in this grading period counts by its points; missing work counts as 0; ungraded and not-yet-due work is left out. The class average is the average of the students' averages. It is different from Mastery, which uses only activities tagged with a competency and averages the competencies.",
+    ],
+    [pendingGrades, pendingGrades === 1 ? "Pending grade" : "Pending grades", "Handed in, waiting for a grade"],
   ];
 
   const cancelEditing = () => {
@@ -109,15 +154,15 @@ function TeacherGradebook() {
     const numericScore = Number(trimmedScore);
 
     if (!trimmedScore || !Number.isFinite(numericScore)) {
-      setEditError("Enter a valid numeric score.");
+      setEditError("Invalid score.");
       return;
     }
     if (numericScore < 0) {
-      setEditError("Score cannot be negative.");
+      setEditError("Invalid score.");
       return;
     }
     if (numericScore > editingCell.maxScore) {
-      setEditError(`Maximum score is ${editingCell.maxScore}.`);
+      setEditError(`Maximum score: ${editingCell.maxScore}.`);
       return;
     }
 
@@ -224,7 +269,7 @@ function TeacherGradebook() {
       </section>
 
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {summaries.map(([value, label], index) => {
+        {summaries.map(([value, label, hint, info], index) => {
           const Icon = summaryIcons[index];
           return (
             <article
@@ -236,7 +281,11 @@ function TeacherGradebook() {
               </span>
               <div>
                 <p className="text-2xl font-bold text-stone-900">{value}</p>
-                <p className="text-sm text-stone-500">{label}</p>
+                <p className="flex items-center gap-1 text-sm font-semibold text-stone-600">
+                  {label}
+                  {info && <InfoTip label={`What ${label.toLowerCase()} includes`}>{info}</InfoTip>}
+                </p>
+                <p className="text-xs text-stone-500">{hint}</p>
               </div>
             </article>
           );
@@ -253,14 +302,14 @@ function TeacherGradebook() {
               {subject.name} · {section.name}
             </h2>
             <p className="mt-1 text-sm text-stone-500">
-              {period} · Scores are saved as soon as you enter them
+              {period} · {assessments.length} {assessments.length === 1 ? "activity" : "activities"} given to students, by due date
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
             <label className="flex min-w-0 items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 sm:w-64">
               <Search className="h-4 w-4 shrink-0 text-stone-400" />
               <span className="sr-only">Search student</span>
-              <input
+              <input maxLength={100}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search student"
@@ -289,7 +338,7 @@ function TeacherGradebook() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1040px] border-collapse text-left">
+          <table className="w-full min-w-max border-collapse text-left">
             <thead className="bg-stone-50 text-xs uppercase tracking-wider text-stone-500">
               <tr>
                 <th className="sticky left-0 z-20 min-w-56 border-b border-stone-200 bg-stone-50 px-5 py-3 font-semibold">
@@ -298,33 +347,31 @@ function TeacherGradebook() {
                 {assessments.map((assessment) => (
                   <th
                     key={assessment.id}
-                    className="min-w-36 border-b border-stone-200 px-4 py-3 text-center font-semibold"
+                    className="min-w-40 border-b border-stone-200 px-4 py-3 text-center font-semibold"
                   >
                     <span className="block normal-case tracking-normal text-stone-700">
                       {assessment.name}
                     </span>
-                    <span className="mt-0.5 block font-normal normal-case tracking-normal text-stone-400">
-                      {assessment.maxScore} points
+                    <span className="mt-0.5 block font-normal normal-case tracking-normal text-stone-500">
+                      {plural(assessment.maxScore, "point")} · Due {assessment.due}
                     </span>
                   </th>
                 ))}
-                <th className="min-w-28 border-b border-stone-200 bg-amber-50 px-4 py-3 text-center font-semibold text-school-red">
+                <th className="sticky right-0 z-20 min-w-28 border-b border-l border-stone-200 bg-amber-50 px-4 py-3 text-center font-semibold text-school-red">
                   Average
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
               {visibleStudents.map((student) => (
-                <tr key={student.id} className="group hover:bg-amber-50/60">
+                <tr key={student.id} className="group">
                   <td className="sticky left-0 z-10 bg-white px-5 py-3 group-hover:bg-amber-50">
                     <div className="flex items-center gap-3">
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-school-red text-xs font-semibold text-white">
-                        {getInitials(student.name)}
-                      </span>
+                      <UserAvatar userId={student.id} name={student.name} className="h-9 w-9 bg-school-red text-xs font-semibold text-white" />
                       <span className="font-semibold text-stone-800">{student.name}</span>
                     </div>
                   </td>
-                  {student.scores.map((score, index) => {
+                  {student.cells.map((cell, index) => {
                     const assessment = assessments[index];
                     const isEditing =
                       editingCell?.assignmentId === assessment.id &&
@@ -333,7 +380,7 @@ function TeacherGradebook() {
                     return (
                       <td
                         key={assessment.id}
-                        className="min-w-40 px-3 py-3 text-center text-sm text-stone-600"
+                        className="min-w-40 bg-white px-3 py-3 text-center text-sm text-stone-600 group-hover:bg-amber-50"
                       >
                         {isEditing ? (
                           <div className="mx-auto w-36">
@@ -387,34 +434,42 @@ function TeacherGradebook() {
                               </p>
                             )}
                           </div>
+                        ) : cell.status === "notAssigned" ? (
+                          <span className="text-stone-500" title={`${student.name} joined the class after this was due`}>
+                            Not assigned
+                          </span>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => startEditing(student, assessment, score)}
-                            className="group/score inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-school-red"
-                            title={`Edit ${assessment.name} score for ${student.name}`}
-                          >
-                            {score === null ? (
-                              <span className="font-semibold text-school-red">
-                                Ungraded
-                              </span>
-                            ) : (
-                              <span>
-                                <strong className="font-semibold text-stone-800">
-                                  {score}
-                                </strong>
-                                <span className="text-stone-400">
-                                  {" "}/ {assessment.maxScore}
-                                </span>
-                              </span>
-                            )}
-                            <Pencil className="h-3.5 w-3.5 text-stone-300 transition group-hover/score:text-school-red" />
-                          </button>
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => onOpenSubmission?.(subject, section, assessment.id, student.id)}
+                              className={`min-h-9 rounded-lg px-2.5 py-1.5 text-sm font-semibold transition hover:ring-2 hover:ring-school-red/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-school-red ${cellStyles[cell.status]}`}
+                              title={`Open ${student.name}'s work on ${assessment.name}`}
+                            >
+                              {cell.status === "graded" ? (
+                                <>
+                                  {cell.score}
+                                  <span className="font-normal text-stone-500"> / {assessment.maxScore}</span>
+                                </>
+                              ) : (
+                                cellLabels[cell.status]
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => startEditing(student, assessment, cell.score)}
+                              aria-label={`Change the ${assessment.name} score for ${student.name} here`}
+                              title="Change the score here"
+                              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-stone-400 hover:bg-stone-100 hover:text-school-red"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         )}
                       </td>
                     );
                   })}
-                  <td className="bg-amber-50/60 px-4 py-3 text-center">
+                  <td className="sticky right-0 z-10 border-l border-stone-200 bg-amber-50 px-4 py-3 text-center group-hover:bg-amber-100">
                     <span className="inline-flex rounded-lg bg-white px-2.5 py-1 text-sm font-bold text-school-red shadow-sm">
                       {student.average === null ? "—" : `${student.average}%`}
                     </span>
@@ -425,10 +480,19 @@ function TeacherGradebook() {
           </table>
         </div>
         {!visibleStudents.length && <EmptyState icon={UsersRound} title={students.length ? "No students match your search" : "No grade records yet"} description={students.length ? "Clear the search to view the full gradebook." : "Student scores will appear after learners are enrolled and assessments are graded."} />}
+        {!assessments.length && students.length > 0 && (
+          <p className="border-t border-stone-100 px-5 py-4 text-sm text-stone-500">
+            No activities have been given to students for {period} yet.
+          </p>
+        )}
+        <p className="border-t border-stone-100 px-5 py-3 text-xs leading-5 text-stone-500">
+          <b className="text-stone-700">How the average is calculated:</b> {gradingRuleText}{" "}
+          Click a cell to open the student&apos;s work, or the pencil to change the score here.
+        </p>
       </section>
       <ConfirmDialog
         open={Boolean(pendingGradeSave)}
-        title="Save This Grade?"
+        title="Save this grade?"
         message={
           pendingGradeSave
             ? `Record ${pendingGradeSave.numericScore} out of ${pendingGradeSave.maxScore} for ${pendingGradeSave.studentName} in ${pendingGradeSave.assessmentName}? This will update the student's class record.`
@@ -442,10 +506,10 @@ function TeacherGradebook() {
       />
       <ConfirmDialog
         open={Boolean(pendingContextChange)}
-        title="Discard Unsaved Changes?"
-        message="You have unsaved changes. If you leave this grade view, your changes will be lost."
-        confirmLabel="Discard Changes"
-        cancelLabel="Stay on Page"
+        title="Discard unsaved changes?"
+        message="Unsaved changes will be lost."
+        confirmLabel="Discard changes"
+        cancelLabel="Stay on page"
         variant="warning"
         onCancel={() => setPendingContextChange(null)}
         onConfirm={() => {
@@ -473,13 +537,6 @@ function ContextSelect({ label, value, onChange, children }) {
       </select>
     </label>
   );
-}
-
-function getInitials(name) {
-  return name
-    .split(" ")
-    .map((part) => part[0])
-    .join("");
 }
 
 export default TeacherGradebook;

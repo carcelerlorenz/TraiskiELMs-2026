@@ -5,54 +5,46 @@ import {
   ChevronRight,
   CircleCheck,
   ClipboardList,
-  Lightbulb,
   Search,
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
+import { pendingAssignments } from "../../utils/studentApi";
 import { savedUserFirstName } from "../../utils/savedUser";
-import {
-  BookOpenIcon,
-  ChartIcon,
-  ClipboardCheckIcon,
-  MessageIcon,
-} from "../../components/PortalIcons";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import useMediaQuery from "../../hooks/useMediaQuery";
 import useRememberedState from "../../hooks/useRememberedState";
-import {
-  formatSchoolDate,
-  getAcademicContext,
-  getGreeting,
-  getMonthMeta,
-  getSchoolDateParts,
-  parsePortalDate,
-  shiftMonth,
-} from "../../utils/dateTime";
+import { formatDate, formatSchoolDate, getAcademicContext, getGreeting, getMonthMeta, getSchoolDateParts, shiftMonth } from "../../utils/dateTime";
+import DashboardSlides from "../../components/DashboardSlides";
 
-// Unsubmitted work (before or after its deadline), per subject, soonest due
-// first: [{ subject, count, next }], where `next` is the most urgent one.
+// "7 pending · 4 subjects": what the To-do is counting, so it is not read as
+// every assignment a subject has. The Assignments tab of a subject lists all
+// of its work, graded included; only the pending ones are counted here.
+const pendingLabel = (total, subjects) =>
+  `${total} pending · ${subjects} ${subjects === 1 ? "subject" : "subjects"}`;
+
+// Pending work per subject (utils/studentApi: nothing handed in, nothing
+// graded), soonest due first: [{ subject, count, next }], where `next` is the
+// most urgent one. The Assignments tab counts the same assignments.
 function getTaskSubjects(enrolledSubjects, courseAssignments) {
   return enrolledSubjects
     .map((subject) => {
-      const tasks = (courseAssignments[subject.code] ?? [])
-        .filter((assignment) => assignment.status === "To submit" || assignment.status === "Missing")
-        .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+      const tasks = pendingAssignments(courseAssignments[subject.code] ?? []);
       return { subject, count: tasks.length, next: tasks[0] };
     })
     .filter((item) => item.count > 0)
     .sort((a, b) => new Date(a.next.dueDate) - new Date(b.next.dueDate));
 }
 
-// Every unsubmitted assignment, soonest deadline first, grouped by day
-// (Today, Tomorrow, then each date). `past` marks days already gone.
+// The same pending assignments, soonest deadline first, grouped by day
+// (Today, Tomorrow, then each date), so "By date" and "By subject" always
+// add up to the same total. `past` marks days already gone.
 function getDeadlineGroups(enrolledSubjects, courseAssignments, now) {
   const dayKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   const today = dayKey(now);
   const tomorrow = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
   const tasks = enrolledSubjects
     .flatMap((subject) =>
-      (courseAssignments[subject.code] ?? [])
-        .filter((assignment) => assignment.status === "To submit" || assignment.status === "Missing")
+      pendingAssignments(courseAssignments[subject.code] ?? [])
         .map((assignment) => ({ subject, assignment, due: new Date(assignment.dueDate) })),
     )
     .filter((task) => !Number.isNaN(task.due.getTime()))
@@ -64,7 +56,7 @@ function getDeadlineGroups(enrolledSubjects, courseAssignments, now) {
         ? "Today"
         : key === tomorrow
           ? "Tomorrow"
-          : task.due.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+          : formatDate(task.due);
     const group = groups.find((item) => item.key === key) ?? groups[groups.push({ key, label, past: key < today, tasks: [] }) - 1];
     group.tasks.push(task);
   }
@@ -74,24 +66,23 @@ function getDeadlineGroups(enrolledSubjects, courseAssignments, now) {
 function Dashboard({
   onNavigate,
   onOpenCalendar,
-  unreadMessages = 0,
 }) {
   const {
     identity,
     enrolledSubjects,
     completedSubjects,
     courseAssignments,
-    studentSubmissions,
+    calendarEvents,
   } = useStudentData();
   const taskGroups = [
-    { key: "assignments", label: (count) => `${count} ${count === 1 ? "assignment" : "assignments"}`, icon: ClipboardList, color: "text-school-red" },
+    { key: "assignments", icon: ClipboardList, color: "text-school-red" },
   ]
     .map((group) => {
       const subjects = getTaskSubjects(enrolledSubjects, courseAssignments);
-      return { ...group, subjects, total: subjects.reduce((sum, item) => sum + item.count, 0) };
+      const total = subjects.reduce((sum, item) => sum + item.count, 0);
+      return { ...group, subjects, total, label: pendingLabel(total, subjects.length) };
     })
     .filter((group) => group.total > 0);
-  const needsPhoto = !identity.avatar && !identity.pendingAvatar;
   const [openTaskGroup, setOpenTaskGroup] = useState(null);
   // To-do arranged by subject (counts) or by deadline date.
   const [todoView, setTodoView] = useRememberedState("dashboard.todoView", "subject");
@@ -115,61 +106,16 @@ function Dashboard({
     ...Array(calendar.firstWeekday).fill(null),
     ...Array.from({ length: calendar.days }, (_, index) => index + 1),
   ];
+  // Days with a deadline, exam, quiz or other event from a teacher.
   const taskDates = useMemo(
     () =>
       new Set(
-        Object.values(courseAssignments)
-          .flat()
-          .map((assignment) => parsePortalDate(assignment.due))
-          .filter(Boolean)
-          .map(
-            (date) =>
-              `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
-          ),
+        calendarEvents.map(
+          ({ date }) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`,
+        ),
       ),
-    [courseAssignments],
+    [calendarEvents],
   );
-  const allAssignments = Object.values(courseAssignments).flat();
-  const pendingTasks = allAssignments.filter(
-    (assignment) => {
-      if (assignment.status !== "To submit") return false;
-      const subject = enrolledSubjects.find((item) =>
-        (courseAssignments[item.code] ?? []).includes(assignment),
-      );
-      return (
-        studentSubmissions[`${subject?.code}:${assignment.id}`]?.status !==
-        "Submitted for grading"
-      );
-    },
-  ).length;
-  const overallProgress = enrolledSubjects.length
-    ? Math.round(
-        enrolledSubjects.reduce((total, subject) => total + subject.progress, 0) /
-          enrolledSubjects.length,
-      )
-    : 0;
-  const stats = [
-    {
-      value: enrolledSubjects.length,
-      label: "Enrolled Subjects",
-      Icon: BookOpenIcon,
-    },
-    {
-      value: pendingTasks,
-      label: "Pending Tasks",
-      Icon: ClipboardCheckIcon,
-    },
-    {
-      value: unreadMessages,
-      label: "Unread Messages",
-      Icon: MessageIcon,
-    },
-    {
-      value: `${overallProgress}%`,
-      label: "Overall Progress",
-      Icon: ChartIcon,
-    },
-  ];
   // Search by subject name, code or teacher.
   const courseSearch = courseQuery.trim().toLowerCase();
   const visibleSubjects = (courseTab === "enrolled" ? enrolledSubjects : completedSubjects).filter(
@@ -194,98 +140,50 @@ function Dashboard({
 
   return (
     <div className="student-dashboard space-y-5">
-      {/* Welcome */}
-      <section className="student-welcome-banner relative overflow-hidden rounded-2xl bg-school-red shadow-lg">
-        <div className="student-welcome-decoration absolute -right-12 -top-16 h-48 w-48 rounded-full bg-school-gold/20" />
-        <div className="student-welcome-decoration absolute -bottom-24 right-24 h-40 w-40 rounded-full bg-white/5" />
+      {/* Welcome, then the school's events and news (Dashboard Slides) */}
+      <DashboardSlides
+        welcome={
+          <section className="student-welcome-banner relative overflow-hidden rounded-2xl bg-school-red shadow-lg">
+            <div className="student-welcome-decoration absolute -right-12 -top-16 h-48 w-48 rounded-full bg-school-gold/20" />
+            <div className="student-welcome-decoration absolute -bottom-24 right-24 h-40 w-40 rounded-full bg-white/5" />
 
-        <div className="student-welcome-content relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
-          <div>
-            <div className="student-welcome-label mb-3 inline-flex items-center rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-amber-100">
-              STUDENT PORTAL
-            </div>
-
-            <h1 className="student-welcome-title text-2xl font-bold text-white sm:text-4xl">
-              {getGreeting(currentTime)}, {identity.firstName || savedUserFirstName() || "there"}! 👋
-            </h1>
-
-            <p className="student-welcome-copy mt-2 max-w-xl text-sm leading-6 text-red-100">
-              Welcome back to SRTVHS. Keep learning, complete your tasks, and
-              continue building your skills.
-            </p>
-          </div>
-
-          <div className="student-welcome-date shrink-0 rounded-xl border border-white/20 bg-white/10 px-5 py-4 backdrop-blur-sm">
-            <p className="text-xs font-semibold uppercase tracking-wider text-amber-100">
-              Today
-            </p>
-            <p className="mt-1 text-lg font-bold text-white">
-              {formatSchoolDate(currentTime, {
-                weekday: "long",
-                month: "short",
-                day: "numeric",
-              })}
-            </p>
-            <p className="mt-1 text-xs text-red-100">
-              {formatSchoolDate(currentTime, {
-                hour: "numeric",
-                minute: "2-digit",
-                second: "2-digit",
-              })}{" "}
-              • {academicContext.semester} • {identity.section}
-            </p>
-          </div>
-        </div>
-
-        <div className="h-1.5 bg-school-gold" />
-      </section>
-
-      {/* Announcement */}
-      <section className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-white p-4 shadow-sm sm:p-6">
-        <div className="flex gap-4">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-school-gold text-xl text-white">
-            !
-          </div>
-
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
-              Announcement
-            </p>
-
-            <h2 className="mt-1 font-semibold text-stone-900">
-              Welcome to the TraiSki Student Portal
-            </h2>
-
-            <p className="mt-1 text-sm leading-6 text-stone-600">
-              Check your subjects, modules, activities, and messages regularly to
-              stay updated with your training.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Statistics */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((stat) => (
-          <article
-            key={stat.label}
-            className="group rounded-2xl border border-stone-200 bg-stone-50 p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-          >
-            <div className="flex items-center gap-4">
-              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-school-red">
-                <stat.Icon className="h-6 w-6" />
-              </div>
-
+            <div className="student-welcome-content relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
               <div>
-                <p className="text-2xl font-bold text-stone-900">
-                  {stat.value}
+                <div className="student-welcome-label mb-3 inline-flex items-center rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-amber-100">
+                  STUDENT PORTAL
+                </div>
+
+                <h1 className="student-welcome-title text-2xl font-bold text-white sm:text-4xl">
+                  {getGreeting(currentTime)}, {identity.firstName || savedUserFirstName() || "there"}!
+                </h1>
+
+                <p className="student-welcome-copy mt-2 max-w-xl text-sm leading-6 text-red-100">
+                  Welcome back to SRTVHS. Keep learning, complete your tasks, and
+                  continue building your skills.
                 </p>
-                <p className="text-sm text-stone-500">{stat.label}</p>
+              </div>
+
+              <div className="student-welcome-date shrink-0 rounded-xl border border-white/20 bg-white/10 px-5 py-4 backdrop-blur-sm">
+                <p className="text-xs font-semibold uppercase tracking-wider text-amber-100">
+                  Today
+                </p>
+                <p className="mt-1 text-lg font-bold text-white">
+                  {formatSchoolDate(currentTime, {
+                    weekday: "long",
+                    month: "short",
+                    day: "numeric",
+                  })}
+                </p>
+                <p className="mt-1 text-xs text-red-100">
+                  {academicContext.semester}
+                </p>
               </div>
             </div>
-          </article>
-        ))}
-      </section>
+
+            <div className="absolute inset-x-0 bottom-0 h-1.5 bg-school-gold" />
+          </section>
+        }
+      />
 
       {/* Courses + Right Sidebar */}
       {/* items-start: opening the To-do must not stretch the course cards. */}
@@ -299,7 +197,7 @@ function Dashboard({
               </p>
 
               <h2 className="mt-1 text-xl font-semibold text-stone-900">
-                My Subjects
+                My subjects
               </h2>
 
               <p className="mt-1 text-sm text-stone-500">
@@ -308,7 +206,7 @@ function Dashboard({
             </div>
             <label className="flex w-full items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 sm:w-64">
               <Search className="h-4 w-4 shrink-0 text-stone-400" />
-              <input
+              <input maxLength={100}
                 id="course-search"
                 type="search"
                 value={courseQuery}
@@ -350,7 +248,7 @@ function Dashboard({
                   >
                     {label}
                     <span
-                      className={`ml-2 rounded-full px-2 py-0.5 text-[10px] ${
+                      className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
                         isActive
                           ? "bg-white/20 text-white"
                           : "bg-white text-stone-500"
@@ -394,12 +292,21 @@ function Dashboard({
             role="tabpanel"
             className={`grid flex-1 items-stretch gap-4 p-3 sm:p-5 ${stackedCourses ? "grid-cols-1" : coursesPerPage === 3 ? "grid-cols-3" : "grid-cols-2"}`}
           >
+            {!displayedSubjects.length && (
+              <p className="col-span-full rounded-xl bg-stone-50 px-4 py-10 text-center text-sm leading-6 text-stone-500">
+                {courseSearch
+                  ? "No results."
+                  : courseTab === "enrolled"
+                    ? "You are not in any class yet. Your school's TraiSki administrator will add you to your section's classes."
+                    : "No completed subjects."}
+              </p>
+            )}
             {displayedSubjects.map((subject) => (
+              <div key={subject.name} className="relative">
               <button
-                key={subject.name}
                 type="button"
                 onClick={() => onNavigate("Modules", subject)}
-                className="group flex h-full min-h-[325px] flex-col overflow-hidden rounded-xl border border-stone-200 bg-white text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:border-school-red/30 hover:shadow-xl"
+                className="group flex h-full min-h-[325px] w-full flex-col overflow-hidden rounded-xl border border-stone-200 bg-white text-left shadow-sm transition duration-300 hover:-translate-y-1 hover:border-school-red/30 hover:shadow-xl"
               >
                 {/* Course Image */}
                 <div className="relative min-h-44 flex-1 overflow-hidden">
@@ -431,12 +338,12 @@ function Dashboard({
 
                 {/* Course information */}
                 <div className="shrink-0 p-4">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     <span className="text-sm font-medium text-stone-600">
                       {subject.schedule}
                     </span>
 
-                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-school-red">
+                    <span className="text-sm font-medium text-stone-600">
                       {subject.units}
                     </span>
                   </div>
@@ -460,21 +367,9 @@ function Dashboard({
                       />
                     </div>
                   </div>
-
-                  {/* Footer */}
-                  <div className="mt-4 flex items-center justify-between border-t border-stone-100 pt-3">
-                    <span className="text-sm font-medium text-stone-500">
-                      {courseTab === "completed"
-                        ? "Subject completed"
-                        : "Grade 11 STEM"}
-                    </span>
-
-                    <span className="text-sm font-semibold text-school-red">
-                      {courseTab === "completed" ? "Review →" : "Continue →"}
-                    </span>
-                  </div>
                 </div>
               </button>
+              </div>
             ))}
           </div>
         </section>
@@ -526,7 +421,7 @@ function Dashboard({
               </button>
             </div>
 
-            <div className="mt-3 grid grid-cols-7 gap-0.5 text-center text-[10px] font-semibold text-stone-400">
+            <div className="mt-3 grid grid-cols-7 gap-0.5 text-center text-xs font-semibold text-stone-400">
               {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
                 <span key={`${day}-${index}`} className="py-2">
                   {day}
@@ -546,7 +441,7 @@ function Dashboard({
                       })
                     }
                     aria-label={`Open calendar for ${calendar.name} ${day}, ${calendar.year}`}
-                    className={`relative grid h-7 place-items-center rounded-md text-[11px] transition-colors duration-200 ${
+                    className={`relative grid h-7 place-items-center rounded-md text-xs transition-colors duration-200 ${
                       schoolDate.day === day &&
                       schoolDate.monthIndex === calendar.monthIndex &&
                       schoolDate.year === calendar.year
@@ -585,18 +480,8 @@ function Dashboard({
               <TodoSwitch value={todoView} onChange={setTodoView} />
             </div>
             <div className="divide-y divide-stone-100">
-              {needsPhoto && (
-                <button
-                  type="button"
-                  onClick={() => onNavigate("Profile")}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-school-red transition-colors duration-200 hover:bg-amber-100"
-                >
-                  <Lightbulb className="h-4 w-4 shrink-0" />
-                  Add a profile photo
-                </button>
-              )}
 
-              {taskGroups.map(({ key, label, icon: Icon, color, subjects, total }) => {
+              {taskGroups.map(({ key, label, icon: Icon, color, subjects }) => {
                 const isOpen = openTaskGroup === key;
                 return (
                   <div key={key}>
@@ -607,7 +492,7 @@ function Dashboard({
                       className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold transition-colors duration-200 hover:bg-amber-100 ${color}`}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
-                      <span className="flex-1">{label(total)}</span>
+                      <span className="flex-1">{label}</span>
                       <ChevronDown className={`h-4 w-4 transition ${isOpen ? "rotate-180" : ""}`} />
                     </button>
                     {isOpen && (
@@ -639,10 +524,10 @@ function Dashboard({
                 );
               })}
 
-              {!needsPhoto && !taskGroups.length && (
+              {!taskGroups.length && (
                 <p className="flex items-center gap-3 px-4 py-4 text-sm text-stone-500">
                   <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600" />
-                  You're all caught up. Nothing to do right now.
+                  You&apos;re all caught up! Nothing to hand in right now.
                 </p>
               )}
             </div>
@@ -680,6 +565,10 @@ function TodoSwitch({ value, onChange }) {
 // that has deadlines; it opens on the nearest upcoming one, and earlier
 // days (shown in red) are a step back.
 function DeadlineList({ groups, switcher, onOpen }) {
+  // The same pending assignments "By subject" counts, so both views of the
+  // To-do show one total and it is the one in the subject list.
+  const total = groups.reduce((sum, group) => sum + group.tasks.length, 0);
+  const subjectCount = new Set(groups.flatMap((group) => group.tasks.map((task) => task.subject.code))).size;
   const upcoming = groups.findIndex((group) => !group.past);
   const firstUpcoming = upcoming === -1 ? Math.max(0, groups.length - 1) : upcoming;
   const [chosen, setChosen] = useState(null);
@@ -700,6 +589,9 @@ function DeadlineList({ groups, switcher, onOpen }) {
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-school-red">To-do</p>
             <h2 className="mt-1 text-lg font-semibold text-stone-900">Deadlines</h2>
+            <p className="mt-0.5 text-sm font-semibold text-school-red">
+              {pendingLabel(total, subjectCount)}
+            </p>
           </div>
           {group && (
             <div className="flex shrink-0 items-center gap-1.5">

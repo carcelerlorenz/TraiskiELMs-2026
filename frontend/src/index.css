@@ -13,6 +13,13 @@
   --font-sans: "Source Sans 3", "Segoe UI", Arial, sans-serif;
   --font-weight-extrabold: 700;
   --font-weight-black: 700;
+  /* Readability: the smallest common text is 13px (Tailwind's is 12px), and
+     light grey text is dark enough to read on white. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: calc(1.125 / 0.8125);
+  /* Darker than Tailwind's grays so small labels pass WCAG AA (4.5:1) on white and the page background. */
+  --color-stone-400: #736b65;
+  --color-stone-500: #6b635e;
 }
 
 @layer base {
@@ -87,8 +94,62 @@
     }
   }
 
+  /* Without this the browser follows the computer's dark setting and paints
+     its own parts of a form dark while the page is light: that is what made
+     the school email and the two mobile numbers black boxes in light mode.
+     Those three are exactly the fields a browser offers to fill in. */
+  :root {
+    color-scheme: light;
+  }
+
   .dark {
     color-scheme: dark;
+  }
+
+  /* A field the browser filled in keeps the form's own colours. The browser
+     paints its highlight as the field's background and ignores
+     background-color, so the colour is painted with an inset shadow instead
+     and the text colour forced. The spread covers a field of any height, and
+     it matches what .bg-white is in each mode, so a field inside a box with
+     "+63" or "@srtvhs.edu.ph" beside it stays seamless. */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:active,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 100px #ffffff inset !important;
+    box-shadow: 0 0 0 100px #ffffff inset !important;
+    -webkit-text-fill-color: #1c1917 !important;
+    caret-color: #1c1917;
+    /* The browser fades back to its own highlight; slowed to never arrive. */
+    transition: background-color 100000s ease-in-out 0s;
+  }
+
+  .dark input:-webkit-autofill,
+  .dark input:-webkit-autofill:hover,
+  .dark input:-webkit-autofill:focus,
+  .dark input:-webkit-autofill:active,
+  .dark textarea:-webkit-autofill,
+  .dark select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 100px #292321 inset !important;
+    box-shadow: 0 0 0 100px #292321 inset !important;
+    -webkit-text-fill-color: #e7e5e4 !important;
+    caret-color: #e7e5e4;
+  }
+
+  /* The login, account recovery, first-password-change and authenticator
+     screens (.login-viewport) are light whatever the theme, including after
+     logging out of a dark session. A field the browser filled in there keeps
+     the light colours. */
+  .dark .login-viewport input:-webkit-autofill,
+  .dark .login-viewport input:-webkit-autofill:hover,
+  .dark .login-viewport input:-webkit-autofill:focus,
+  .dark .login-viewport input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 100px #ffffff inset !important;
+    box-shadow: 0 0 0 100px #ffffff inset !important;
+    -webkit-text-fill-color: #1c1917 !important;
+    caret-color: #1c1917;
   }
 
   .dark body,
@@ -121,6 +182,10 @@
     background-color: #48242a !important;
   }
 
+  .dark .bg-red-100 {
+    background-color: #5c2a32 !important;
+  }
+
   .dark .bg-amber-50,
   .dark .bg-amber-100 {
     background-color: #45351d !important;
@@ -142,8 +207,20 @@
     color: #f3c97a !important;
   }
 
+  /* The chat's light gradient, dark in dark mode. */
+  .dark .portal-chat-surface {
+    background-image: linear-gradient(to bottom right, #2a2321, #211c1b, #2c2023) !important;
+  }
+
   .dark .bg-violet-50 {
-    background-color: #251d35 !important;
+    background-color: #2b2340 !important;
+  }
+
+  /* Soft lavender: the light theme's purple is too dark to read here. */
+  .dark .text-violet-600,
+  .dark .text-violet-700,
+  .dark .text-violet-800 {
+    color: #cbbcf6 !important;
   }
 
   .dark .from-red-50 {
@@ -212,6 +289,16 @@
   .dark .border-stone-300 {
     border-color: #514542 !important;
   }
+  /* Lines between list rows (divide-y) match the borders. */
+  .dark .divide-stone-100 > :not(:last-child),
+  .dark .divide-stone-200 > :not(:last-child) {
+    border-color: #514542 !important;
+  }
+
+  /* A field with a problem keeps its red border in dark mode. */
+  .dark .\!border-school-red {
+    border-color: #e0707f !important;
+  }
 
   .dark .border-amber-200 {
     border-color: #8a6727 !important;
@@ -220,9 +307,16 @@
   .dark .hover\:bg-amber-50:hover,
   .dark .hover\:bg-amber-50\/60:hover,
   .dark .hover\:bg-amber-100:hover,
+  .dark .enabled\:hover\:bg-amber-50:enabled:hover,
   .dark .focus\:bg-amber-50:focus {
     background-color: #4a3821 !important;
     color: #fff7e6 !important;
+  }
+
+  /* A table row's highlight (every cell, the sticky ones included). */
+  .dark .group:hover .group-hover\:bg-amber-50,
+  .dark .group:hover .group-hover\:bg-amber-100 {
+    background-color: #4a3821 !important;
   }
 
   .dark .hover\:bg-red-50:hover {
@@ -248,6 +342,88 @@
 
   .dark .disabled\:hover\:bg-transparent:disabled:hover {
     background-color: transparent !important;
+  }
+
+  /* Success / error banners, report boxes and highlighted links: soft
+     borders and rings that stay dark-mode colours. */
+  .dark .border-emerald-200 {
+    border-color: #2f6b52 !important;
+  }
+
+  .dark .border-red-200 {
+    border-color: #7a3440 !important;
+  }
+
+  .dark .ring-red-200 {
+    --tw-ring-color: #7a3440 !important;
+  }
+
+  /* "Scheduled" / "In progress" badges and small green badges. */
+  .dark .bg-sky-50 {
+    background-color: #1d3346 !important;
+  }
+
+  .dark .text-sky-700 {
+    color: #9fd3f5 !important;
+  }
+
+  /* "Pending approval. Visible only to you." on a Peer Learning post:
+     light text on the dark blue (11.3:1; light mode sky-900 on sky-50 8.9:1). */
+  .dark .text-sky-900 {
+    color: #e0f2fe !important;
+  }
+
+  .dark .border-sky-100 {
+    border-color: #2c4a63 !important;
+  }
+
+  .dark .bg-emerald-100 {
+    background-color: #1a3a2e !important;
+  }
+
+  .dark .text-amber-900 {
+    color: #f3c97a !important;
+  }
+
+  /* The ring around online / unread dots matches the dark card. */
+  .dark .border-white {
+    border-color: #292321 !important;
+  }
+
+  .dark .ring-white {
+    --tw-ring-color: #292321 !important;
+  }
+
+  /* Hover colours that were still light. */
+  .dark .hover\:bg-stone-200:hover {
+    background-color: #514542 !important;
+    color: #fffaf5 !important;
+  }
+
+  .dark .hover\:bg-amber-50\/50:hover {
+    background-color: #4a3821 !important;
+  }
+
+  .dark .hover\:bg-emerald-50:hover,
+  .dark .hover\:bg-emerald-100:hover {
+    background-color: #1d4636 !important;
+  }
+
+  .dark .hover\:bg-red-100:hover {
+    background-color: #5c2a32 !important;
+  }
+
+  .dark .hover\:text-emerald-700:hover {
+    color: #7fd8b0 !important;
+  }
+
+  /* Sign-in screens (login, recovery, first password) always stay light. */
+  .dark .login-screen .bg-white {
+    background-color: #ffffff !important;
+  }
+
+  .dark .login-screen .bg-\[\#f5f0e9\] {
+    background: #f5f0e9 !important;
   }
 
   .dark .login-screen .text-school-red {
@@ -344,18 +520,19 @@
 /* At roughly 110% zoom and above, keep the sidebar navigation inside its own
    available space. The scrollbar stays hidden while wheel/touch scrolling
    remains available. */
+/* Teacher and admin menus can be taller than the screen: a thin scrollbar
+   shows there is more below. */
+.portal-sidebar-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(134 31 45 / 0.35) transparent;
+}
+
 @media (max-width: 1800px) {
   .portal-sidebar-nav {
     overflow-x: hidden !important;
     overflow-y: auto !important;
     overscroll-behavior: contain;
     scroll-padding-block: 0.5rem;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .portal-sidebar-nav::-webkit-scrollbar {
-    display: none;
   }
 }
 
@@ -886,6 +1063,11 @@
   width: 30px;
 }
 
+.attendance-sheet .attendance-lrn {
+  width: 100px;
+  white-space: nowrap;
+}
+
 .attendance-sheet .attendance-name {
   width: 32%;
   overflow: hidden;
@@ -941,4 +1123,81 @@
   font-weight: 700;
   text-align: center;
   text-transform: uppercase;
+}
+
+/* Dashboard slides: the leaving slide blurs and drifts out, the next one
+   sharpens into place (a motion-blur slide). All slides share one grid cell,
+   so the banner keeps the height of the tallest one. */
+.dashboard-slide {
+  transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.22, 1, 0.36, 1), filter 0.7s ease;
+  will-change: transform, filter, opacity;
+}
+.dashboard-slide[data-state="active"] {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+.dashboard-slide[data-state="before"],
+.dashboard-slide[data-state="after"] {
+  opacity: 0;
+  filter: blur(14px);
+  pointer-events: none;
+}
+.dashboard-slide[data-state="before"] {
+  transform: translateX(-10%) scale(0.98);
+}
+.dashboard-slide[data-state="after"] {
+  transform: translateX(10%) scale(0.98);
+}
+.dashboard-slide-progress {
+  animation-name: dashboard-slide-progress;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes dashboard-slide-progress {
+  from { width: 0; }
+  to { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-slide {
+    transition: opacity 0.3s ease;
+  }
+  .dashboard-slide[data-state="before"],
+  .dashboard-slide[data-state="after"] {
+    transform: none;
+    filter: none;
+  }
+}
+
+/* Login checkboxes drawn by the page, so browsers that restyle native
+   checkboxes (e.g. Opera GX) still show the tick. */
+.login-check {
+  appearance: none;
+  flex-shrink: 0;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 2px solid #a8a29e;
+  border-radius: 0.3rem;
+  background: #ffffff center / 0.8rem no-repeat;
+  cursor: pointer;
+}
+.login-check:checked {
+  border-color: #861f2d;
+  background-color: #861f2d;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.2 3.2L13 5'/%3E%3C/svg%3E");
+}
+.login-check:focus-visible {
+  outline: 2px solid #861f2d;
+  outline-offset: 2px;
+}
+
+/* Password fields: only TraiSki's own show/hide button. Edge (and other
+   browsers that add one) would otherwise show a second eye icon. */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear,
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+  width: 0;
+  height: 0;
 }

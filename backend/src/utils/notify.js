@@ -19,6 +19,49 @@ export async function notifyUsers(userIds, { title, message, category = "General
     }
 }
 
+// A new chat message, told without saying what it says. The bell is read on
+// a phone in a classroom, over someone's shoulder, so it carries only who
+// wrote: "Juan Dela Cruz — Sent you a message". The message itself is behind
+// the conversation, where the person chose to look.
+//
+// One unread entry per sender, not one per message: a teacher sending five
+// lines in a row used to leave five notifications and bury everything else.
+// A sender who writes again only moves their entry back to the top; once the
+// person has read it (or archived it), the next message starts a new one.
+export async function notifyNewMessage(userIds, { title, message }) {
+    const recipients = [...new Set(userIds.filter(Boolean).map(Number))];
+    if (recipients.length === 0) return;
+
+    try {
+        // The newest unread entry this sender already has with each person.
+        const [existing] = await pool.query(
+            `SELECT user_id, MAX(notification_id) AS notification_id
+             FROM notifications
+             WHERE user_id IN (?) AND category = 'Message' AND title = ?
+               AND is_read = 0 AND archived_at IS NULL AND deleted_at IS NULL
+             GROUP BY user_id`,
+            [recipients, title]
+        );
+        if (existing.length > 0) {
+            await pool.query(
+                "UPDATE notifications SET message = ?, created_at = NOW() WHERE notification_id IN (?)",
+                [message, existing.map((row) => row.notification_id)]
+            );
+        }
+        const told = new Set(existing.map((row) => Number(row.user_id)));
+        const fresh = recipients.filter((userId) => !told.has(userId));
+        if (fresh.length > 0) {
+            await pool.query(
+                `INSERT INTO notifications (user_id, title, message, category, link_page)
+                 VALUES ?`,
+                [fresh.map((userId) => [userId, title, message, "Message", "Messages"])]
+            );
+        }
+    } catch (error) {
+        console.error("Notification error:", error.message);
+    }
+}
+
 export async function getClassStudentIds(classId) {
     const [rows] = await pool.query(
         `SELECT e.student_id

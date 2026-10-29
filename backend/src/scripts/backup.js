@@ -21,7 +21,14 @@ const keep = Number(process.env.BACKUP_KEEP) || 14;
 const mysqldump = process.env.MYSQLDUMP_PATH || "mysqldump";
 
 fs.mkdirSync(backupDir, { recursive: true });
-const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);
+// The name carries the time on this computer's clock, not UTC. toISOString()
+// is UTC, so in Manila every backup was named eight hours earlier than it was
+// taken: a dump made at 12:17 pm was filed as 04-17-35 and looked like an old
+// one from four in the morning. The name has to match what File Explorer
+// shows beside it, or the newest backup is the hardest one to find.
+const at = new Date();
+const pad = (value) => String(value).padStart(2, "0");
+const stamp = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}-${pad(at.getHours())}-${pad(at.getMinutes())}-${pad(at.getSeconds())}`;
 const file = path.join(backupDir, `traiski-${stamp}.sql`);
 const partial = `${file}.partial`;
 

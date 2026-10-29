@@ -1,7 +1,5 @@
 import { useMemo, useState } from "react";
 import {
-  Check,
-  CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
@@ -10,13 +8,12 @@ import {
 } from "lucide-react";
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
+import { rulesFor } from "../utils/passwordRules";
+import { savedUserMinPasswordLength } from "../utils/savedUser";
+import FirstLoginSteps from "./FirstLoginSteps";
+import PasswordChecklist from "./PasswordChecklist";
+import { noPasteProps, typeAgainMessage } from "../utils/noPaste";
 
-const passwordRules = [
-  ["At least 8 characters", (value) => value.length >= 8],
-  ["At least one uppercase letter", (value) => /[A-Z]/.test(value)],
-  ["At least one lowercase letter", (value) => /[a-z]/.test(value)],
-  ["At least one number", (value) => /\d/.test(value)],
-];
 
 function PasswordField({
   label,
@@ -25,6 +22,7 @@ function PasswordField({
   visible,
   onToggleVisibility,
   invalid,
+  inputProps = {},
 }) {
   return (
     <label className="block text-sm font-semibold text-[#292524]">
@@ -33,7 +31,7 @@ function PasswordField({
         className={`mt-2 flex items-center gap-3 rounded-xl border bg-white px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${invalid ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
       >
         <LockKeyhole className="h-5 w-5 shrink-0 text-[#a8a29e]" />
-        <input
+        <input maxLength={128}
           type={visible ? "text" : "password"}
           value={value}
           onChange={onChange}
@@ -41,6 +39,7 @@ function PasswordField({
           placeholder={label}
           autoComplete="new-password"
           aria-invalid={invalid}
+          {...inputProps}
         />
         <button
           type="button"
@@ -59,14 +58,16 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
   const [form, setForm] = useState({ password: "", confirmPassword: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
+  // A paste into "Confirm new password" was blocked: it must be typed.
+  const [pasteBlocked, setPasteBlocked] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
+  const minLength = savedUserMinPasswordLength();
   const ruleResults = useMemo(
-    () => passwordRules.map(([label, test]) => [label, test(form.password)]),
-    [form.password],
+    () => rulesFor(minLength).map(([label, test]) => [label, test(form.password)]),
+    [form.password, minLength],
   );
   const meetsRequirements = ruleResults.every(([, passed]) => passed);
   const passwordsMatch =
@@ -82,9 +83,12 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
     try {
       await Promise.resolve(onPasswordChanged(form.password));
       setForm({ password: "", confirmPassword: "" });
-      setSuccess(true);
+      // Straight on to the next step the server names (linking an
+      // authenticator app). The portal does not open here, and there is no
+      // "password changed" screen in between: being done is the last step.
+      onContinue();
     } catch (error) {
-      setSaveError(error.message || "Could not change your password. Please try again.");
+      setSaveError(error.message || "Failed to change password.");
     } finally {
       setSaving(false);
     }
@@ -137,29 +141,8 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
               </div>
             </div>
 
-            {success ? (
-              <section className="mt-8 rounded-2xl border border-emerald-200 bg-white p-6 shadow-lg sm:p-8">
-                <span className="grid h-14 w-14 place-items-center rounded-full bg-emerald-50 text-emerald-700">
-                  <CheckCircle2 className="h-7 w-7" />
-                </span>
-                <h1 className="mt-5 text-2xl font-bold text-[#292524] sm:text-3xl">
-                  Password changed successfully
-                </h1>
-                <p className="mt-3 text-sm leading-6 text-[#6b625f]">
-                  Your temporary password has been replaced. You can now
-                  continue to your {account.role} portal.
-                </p>
-                <button
-                  type="button"
-                  onClick={onContinue}
-                  className="mt-6 w-full rounded-xl bg-school-red px-5 py-3.5 text-base font-semibold text-white shadow-lg shadow-school-red/20 hover:bg-school-red-dark"
-                >
-                  Continue to Portal
-                </button>
-              </section>
-            ) : (
-              <>
-                <div className="mt-8 flex items-center gap-3">
+            <FirstLoginSteps current="password" linkApp={Boolean(account?.mustLinkAuthenticator)} addGmail={Boolean(account?.willAddGmail)} />
+                <div className="mt-6 flex items-center gap-3">
                   <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-red-50 text-school-red">
                     <KeyRound className="h-6 w-6" />
                   </span>
@@ -168,7 +151,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                       Account security
                     </p>
                     <h1 className="mt-1 text-3xl font-bold text-school-red sm:text-4xl">
-                      Create a New Password
+                      Create a new password
                     </h1>
                   </div>
                 </div>
@@ -179,7 +162,7 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
 
                 <form onSubmit={submit} className="mt-7 space-y-5">
                   <PasswordField
-                    label="New Password"
+                    label="New password"
                     value={form.password}
                     onChange={(event) => {
                       setSubmitted(false);
@@ -190,27 +173,16 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                     invalid={submitted && !meetsRequirements}
                   />
 
-                  <div className="grid grid-cols-1 gap-2 rounded-xl bg-[#f5f0e9] p-4 sm:grid-cols-2">
-                    {ruleResults.map(([label, passed]) => (
-                      <p
-                        key={label}
-                        className={`flex items-center gap-2 text-xs ${passed ? "font-semibold text-emerald-700" : "text-[#78716c]"}`}
-                      >
-                        <span
-                          className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${passed ? "border-emerald-600 bg-emerald-600 text-white" : "border-[#a8a29e]"}`}
-                        >
-                          {passed && <Check className="h-3 w-3" />}
-                        </span>
-                        {label}
-                      </p>
-                    ))}
+                  <div className="rounded-xl bg-[#f5f0e9] p-4">
+                    <PasswordChecklist value={form.password} minLength={minLength} />
                   </div>
 
                   <PasswordField
-                    label="Confirm New Password"
+                    label="Confirm new password"
                     value={form.confirmPassword}
                     onChange={(event) => {
                       setSubmitted(false);
+                      setPasteBlocked(false);
                       setForm((current) => ({
                         ...current,
                         confirmPassword: event.target.value,
@@ -221,7 +193,11 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                       setShowConfirmation((current) => !current)
                     }
                     invalid={submitted && !passwordsMatch}
+                    inputProps={noPasteProps(() => setPasteBlocked(true))}
                   />
+                  {pasteBlocked && (
+                    <p role="alert" className="-mt-2 text-sm font-semibold text-[#b91c1c]">{typeAgainMessage}</p>
+                  )}
 
                   {submitted && !form.confirmPassword && (
                     <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-semibold text-[#b91c1c]">
@@ -249,11 +225,9 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                     disabled={saving}
                     className="w-full rounded-xl bg-school-red px-5 py-4 text-base font-semibold text-white shadow-lg shadow-school-red/20 transition hover:-translate-y-0.5 hover:bg-school-red-dark"
                   >
-                    {saving ? "Saving password..." : "Change Password"}
+                    {saving ? "Saving password..." : "Change password"}
                   </button>
                 </form>
-              </>
-            )}
           </div>
         </section>
       </div>

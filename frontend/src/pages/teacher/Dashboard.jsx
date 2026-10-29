@@ -1,14 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import {
-  BookOpen,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ClipboardCheck,
   Clock3,
   Megaphone,
   Send,
-  UsersRound,
   X,
 } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
@@ -24,6 +20,8 @@ import {
   parsePortalDate,
 } from "../../utils/dateTime";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
+import DashboardSlides from "../../components/DashboardSlides";
+import { plural } from "../../utils/plural";
 
 const statusStyle = {
   Ungraded: "bg-red-50 text-school-red",
@@ -34,7 +32,6 @@ const statusStyle = {
 
 function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
   const {
-    teacherDashboardStats,
     teacherSubjects,
     teacherSubmissions,
     getTeacherScheduleForDate,
@@ -45,7 +42,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
   const currentTime = useCurrentTime(1_000);
   const schoolDate = getSchoolDateParts(currentTime);
   const todaysSchedule = getTeacherScheduleForDate(currentTime);
-  const submissionsRef = useRef(null);
   const todoRef = useRef(null);
   const [todoGroup, setTodoGroup] = useState(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -100,11 +96,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
       [key]: value,
       ...(key === "subject" ? { section: "All" } : {}),
     }));
-  const focusSubmissions = () =>
-    submissionsRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
   const postAnnouncement = () => {
     if (!message.trim()) return;
     setConfirmingAnnouncement(true);
@@ -173,14 +164,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
         ];
       }),
     );
-    const totalSlots = assignments.reduce(
-      (total, assignment) => total + assignment.submissions.length,
-      0,
-    );
-    const submitted = assignments.reduce(
-      (total, assignment) => total + assignment.submitted,
-      0,
-    );
     const datedAssignments = assignments
       .map((assignment) => ({
         assignment,
@@ -189,10 +172,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
       .filter((item) => item.dueDate)
       .sort((a, b) => a.dueDate - b.dueDate);
     return {
-      toGrade: Object.values(bySubject).reduce(
-        (total, count) => total + count,
-        0,
-      ),
       bySubject,
       missing: assignments.reduce(
         (total, assignment) => total + assignment.missing,
@@ -203,9 +182,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
         0,
       ),
       nextDue: datedAssignments[0]?.assignment,
-      submissionRate: totalSlots
-        ? Math.round((submitted / totalSlots) * 100)
-        : 0,
     };
   }, [getClassAssignments, teacherSubjects]);
   const currentMinutes = schoolDate.hour * 60 + schoolDate.minute;
@@ -216,71 +192,56 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
     if (match[3].toUpperCase() === "PM") hour += 12;
     return hour * 60 + Number(match[2]) >= currentMinutes;
   });
-  const stats = [
-    [teacherDashboardStats.activeClasses, "Active Classes", BookOpen],
-    [teacherDashboardStats.totalStudents, "Total Students", UsersRound],
-    [assignmentSummary.toGrade, "To Grade", ClipboardCheck],
-    [
-      `${assignmentSummary.submissionRate}%`,
-      "Submission Rate",
-      CheckCircle2,
-    ],
-  ];
-  const statAction = (label) => {
-    setScheduleOpen(false);
-    if (label === "Active Classes") onNavigate("Classes");
-    if (label === "Total Students") onNavigate("Students");
-    if (label === "To Grade") {
-      setTodoGroup("grade");
-      todoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-    if (label === "Submission Rate") focusSubmissions();
-  };
 
   return (
     <div className="space-y-5">
-      <section className="relative overflow-hidden rounded-2xl bg-school-red text-white shadow-lg">
-        <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-school-gold/20" />
-        <div className="relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
-          <div>
-            <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-100">
-              Teacher Portal
-            </span>
-            <h1 className="mt-4 text-2xl font-bold sm:text-4xl">
-              {getGreeting(currentTime)}, {profile?.firstName || savedUserFirstName() || "Teacher"}!
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-red-100">
-              Manage your classes, review student work, and keep your learners
-              on track.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setScheduleOpen((value) => !value);
-            }}
-            className="flex w-full items-center justify-between gap-4 rounded-xl border border-white/20 bg-white/10 px-5 py-4 text-left backdrop-blur-sm transition hover:bg-white/15 sm:min-w-56 md:w-auto"
-          >
-            <span>
-              <span className="block text-xs font-semibold uppercase tracking-wider text-amber-100">
-                Today&apos;s classes
-              </span>
-              <span className="mt-1 block text-2xl font-bold">
-                {todaysSchedule.length}
-              </span>
-              <span className="block text-xs text-red-100">
-                {nextClass
-                  ? `Next: ${nextClass.section} • ${nextClass.time}`
-                  : "No more classes scheduled today"}
-              </span>
-            </span>
-            <ChevronDown
-              className={`h-5 w-5 transition ${scheduleOpen ? "rotate-180" : ""}`}
-            />
-          </button>
-        </div>
-        <div className="h-1.5 bg-school-gold" />
-      </section>
+      {/* Welcome, then the school's events and news (Dashboard Slides) */}
+      <DashboardSlides
+        welcome={
+          <section className="relative overflow-hidden rounded-2xl bg-school-red text-white shadow-lg">
+            <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-school-gold/20" />
+            <div className="relative flex flex-col justify-between gap-5 px-4 py-5 sm:px-8 sm:py-7 md:flex-row md:items-center">
+              <div>
+                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-100">
+                  Teacher Portal
+                </span>
+                <h1 className="mt-4 text-2xl font-bold sm:text-4xl">
+                  {getGreeting(currentTime)}, {profile?.firstName || savedUserFirstName() || "Teacher"}!
+                </h1>
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-red-100">
+                  Manage your classes, review student work, and keep your learners
+                  on track.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setScheduleOpen((value) => !value);
+                }}
+                className="flex w-full items-center justify-between gap-4 rounded-xl border border-white/20 bg-white/10 px-5 py-4 text-left backdrop-blur-sm transition hover:bg-white/15 sm:min-w-56 md:w-auto"
+              >
+                <span>
+                  <span className="block text-xs font-semibold uppercase tracking-wider text-amber-100">
+                    Today&apos;s classes
+                  </span>
+                  <span className="mt-1 block text-2xl font-bold">
+                    {todaysSchedule.length}
+                  </span>
+                  <span className="block text-xs text-red-100">
+                    {nextClass
+                      ? `Next: ${nextClass.section} • ${nextClass.time}`
+                      : "No more classes scheduled today"}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`h-5 w-5 transition ${scheduleOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+            </div>
+            <div className="absolute inset-x-0 bottom-0 h-1.5 bg-school-gold" />
+          </section>
+        }
+      />
 
       {scheduleOpen && (
         <section className="rounded-2xl border border-stone-200 bg-white shadow-sm">
@@ -331,28 +292,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
         </section>
       )}
 
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map(([value, label, Icon]) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => statAction(label)}
-            className="group rounded-2xl border border-stone-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-school-red/40 hover:bg-amber-50 hover:shadow-md"
-          >
-            <div className="flex items-center gap-4">
-              <span className="grid h-12 w-12 place-items-center rounded-xl bg-amber-50 text-school-red">
-                <Icon className="h-6 w-6" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <b className="block text-2xl text-stone-900">{value}</b>
-                <span className="text-sm text-stone-500">{label}</span>
-              </span>
-              <ChevronRight className="h-4 w-4 text-stone-300 group-hover:text-school-red" />
-            </div>
-          </button>
-        ))}
-      </section>
-
       <section className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-5">
         <article className="rounded-2xl border border-stone-200 bg-white shadow-sm">
@@ -362,7 +301,7 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
                 Teaching
               </p>
               <h2 className="mt-1 text-xl font-semibold text-stone-900">
-                My Classes
+                My classes
               </h2>
             </div>
             <button
@@ -393,8 +332,7 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
                       {subject.name}
                     </p>
                     <p className="mt-1 text-xs font-bold text-white/80">
-                      {subject.sections.length} sections •{" "}
-                      {subject.studentCount} students
+                      {plural(subject.sections.length, "section")} • {plural(subject.studentCount, "student")}
                     </p>
                   </div>
                 </div>
@@ -411,7 +349,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
           </div>
         </article>
           <SubmissionsPanel
-            ref={submissionsRef}
             filtered={filtered}
             filters={filters}
             sections={sections}
@@ -426,7 +363,6 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
             ref={todoRef}
             now={currentTime.getTime()}
             onOpenClass={onOpenClass}
-            onNavigate={onNavigate}
             openGroup={todoGroup}
             onOpenGroupChange={setTodoGroup}
           />
@@ -502,7 +438,7 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
                     ))}
                   </select>
                 )}
-                <textarea
+                <textarea maxLength={2000}
                   value={message}
                   onChange={(event) => setMessage(event.target.value)}
                   rows="3"
@@ -525,8 +461,8 @@ function TeacherDashboard({ onNavigate, onOpenClass, onOpenCalendar }) {
       </section>
       <ConfirmDialog
         open={confirmingAnnouncement}
-        title="Post This Announcement?"
-        message={`Your message will be published to ${announcementAudience}. Review the audience and message before continuing.`}
+        title="Post this announcement?"
+        message={`Audience: ${announcementAudience}.`}
         confirmLabel="Post announcement"
         processingLabel="Posting..."
         variant="warning"
@@ -562,7 +498,7 @@ function SubmissionsPanel({
           Review queue
         </p>
         <h2 className="mt-1 text-lg font-semibold text-stone-900">
-          Recent Submissions
+          Recent submissions
         </h2>
         <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
           {options.map(([key, values]) => (
@@ -571,7 +507,7 @@ function SubmissionsPanel({
               value={filters[key]}
               onChange={(event) => setFilter(key, event.target.value)}
               aria-label={`Filter by ${key}`}
-              className="min-w-0 rounded-lg border border-stone-200 bg-stone-50 px-2 py-2 text-xs font-semibold text-stone-700"
+              className="min-w-0 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-2 text-sm font-semibold text-stone-700"
             >
               {values.map((value) => (
                 <option key={value}>{value}</option>
@@ -580,16 +516,16 @@ function SubmissionsPanel({
           ))}
         </div>
       </div>
-      <div className="max-h-96 divide-y divide-stone-100 overflow-y-auto">
+      <div className="max-h-[30rem] divide-y divide-stone-100 overflow-y-auto">
         {filtered.length ? (
           filtered.slice(0, 5).map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => onNavigate("Assignments")}
-              className="flex w-full gap-3 px-4 py-3 text-left hover:bg-amber-50"
+              className="flex w-full gap-3 px-4 py-3.5 text-left hover:bg-amber-50"
             >
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-[10px] font-semibold text-white">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-school-red text-sm font-semibold text-white">
                 {item.student
                   .split(" ")
                   .map((part) => part[0])
@@ -597,23 +533,23 @@ function SubmissionsPanel({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex justify-between gap-2">
-                  <b className="truncate text-sm text-stone-800">
+                  <b className="truncate text-base text-stone-900">
                     {item.student}
                   </b>
                   <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-semibold ${statusStyle[item.status]}`}
+                    className={`shrink-0 self-start rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusStyle[item.status]}`}
                   >
                     {item.status}
                   </span>
                 </span>
-                <span className="block truncate text-xs text-stone-500">
+                <span className="block truncate text-sm font-medium text-stone-700">
                   {item.activity}
                 </span>
-                <span className="block truncate text-[10px] text-stone-400">
+                <span className="block truncate text-sm text-stone-500">
                   {item.subject} • {item.section}
                 </span>
-                <span className="mt-1 flex items-center gap-1 text-[10px] text-stone-400">
-                  <Clock3 className="h-3 w-3" />
+                <span className="mt-1 flex items-center gap-1.5 text-sm text-stone-500">
+                  <Clock3 className="h-4 w-4" />
                   {item.submittedAt}
                 </span>
               </span>
@@ -628,7 +564,7 @@ function SubmissionsPanel({
       <button
         type="button"
         onClick={() => onNavigate("Assignments")}
-        className="w-full border-t border-stone-100 px-4 py-3 text-left text-xs font-semibold text-school-red hover:bg-amber-50"
+        className="w-full border-t border-stone-100 px-4 py-3 text-left text-sm font-semibold text-school-red hover:bg-amber-50"
       >
         View all submissions →
       </button>

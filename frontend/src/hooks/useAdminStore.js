@@ -31,7 +31,7 @@ export default function useAdminStore() {
     setState((current) => ({ ...current, ...loaded }));
     setStatus({
       loading: false,
-      error: firstError ? apiErrorMessage(firstError, "Some admin data could not be loaded.") : "",
+      error: firstError ? apiErrorMessage(firstError, "Failed to load some data.") : "",
     });
   }, []);
 
@@ -51,75 +51,101 @@ export default function useAdminStore() {
 
   const actions = useMemo(() => {
     // Runs a write, turns failures into readable errors, then refreshes.
+    // Returns what the request returned (e.g. a new account's temporary password).
     const run = async (request, reloadNames, fallback) => {
+      let result;
       try {
-        await request();
+        result = await request();
       } catch (error) {
         throw new Error(apiErrorMessage(error, fallback), { cause: error });
       }
       await reload([...reloadNames, "logs"]);
+      return result;
     };
     const find = (name, id) => stateRef.current[name].find((item) => item.id === id);
 
     return {
+      deleteUser: (userId) =>
+        run(() => adminRequests.deleteUser(find("users", userId)), ["users"], "Failed to delete the account."),
+      unlockUser: (userId) =>
+        run(() => adminRequests.unlockUser(find("users", userId)), ["users"], "Failed to unlock the account."),
+      removeAuthenticator: (userId) =>
+        run(() => adminRequests.removeAuthenticator(find("users", userId)), ["users"], "Failed to reset the authenticator."),
       saveUser: (user) =>
         run(
           () => (user.dbId ? adminRequests.updateUser(user) : adminRequests.createUser(user)),
           ["users"],
-          "Could not save the account.",
+          "Failed to save the account.",
         ),
       toggleUser: (userId) => {
         const user = find("users", userId);
         return run(
-          () => adminRequests.setUserStatus(user, user.status === "Active" ? "Inactive" : "Active"),
+          () => adminRequests.setUserStatus(user, user.status === "Active" ? "Archived" : "Active"),
           ["users"],
-          "Could not update the account status.",
+          "Failed to update the account status.",
         );
       },
-      resetUserPassword: (userId, password, forceChange) =>
+      // fromName: the server works the password out from the person's name.
+      resetUserPassword: (userId, password, forceChange, fromName = false) =>
         run(
-          () => adminRequests.resetPassword(find("users", userId), password, forceChange),
+          () => adminRequests.resetPassword(find("users", userId), password, forceChange, fromName),
           ["users"],
-          "Could not reset the password.",
+          "Failed to reset the password.",
         ),
+      // Checks an imported list without saving: each row comes back ready,
+      // skipped or with a problem.
+      previewImport: (rows) =>
+        adminRequests.importUsers(rows, true).then(
+          (response) => response.data.data,
+          (error) => { throw new Error(apiErrorMessage(error, "Upload failed."), { cause: error }); },
+        ),
+      // Creates the ready rows; the result includes each new temporary password.
+      importAccounts: async (rows) => {
+        let result = [];
+        await run(async () => {
+          result = (await adminRequests.importUsers(rows, false)).data.data;
+        }, ["users", "classes"], "Could not import the accounts. Nothing was saved.");
+        return result;
+      },
+      enrollSection: (section, studentIds) =>
+        run(() => adminRequests.enrollSection(section, studentIds), ["classes", "users", "content"], "Failed to enroll the students."),
+      removeFromSection: (section, studentIds) =>
+        run(() => adminRequests.removeFromSection(section, studentIds), ["classes", "users", "content"], "Failed to remove the students."),
       // Accounts show their classes and subjects, so these refresh "users" too.
       saveSubject: (subject) =>
-        run(() => adminRequests.saveSubject(subject), ["subjects", "users"], "Could not save the subject."),
+        run(() => adminRequests.saveSubject(subject), ["subjects", "users"], "Failed to save the subject."),
+      createSection: (name, group, classes) =>
+        run(() => adminRequests.createSection(name, group, classes), ["classes", "content", "users"], "Failed to create the section."),
       saveClass: (classRecord) =>
-        run(() => adminRequests.saveClass(classRecord), ["classes", "content", "users"], "Could not save the class."),
+        run(() => adminRequests.saveClass(classRecord), ["classes", "content", "users"], "Failed to save the class."),
       setContentStatus: (contentId, status) =>
         run(
           () => adminRequests.setContentStatus(find("content", contentId), status),
           ["content"],
-          "Could not update the content status.",
+          "Failed to update the status.",
         ),
       postAnnouncement: (announcement) =>
         run(
           () => adminRequests.postAnnouncement(announcement),
           ["announcements"],
-          "Could not publish the announcement.",
+          "Failed to post the announcement.",
         ),
       updateConcern: (concernId, status) =>
         run(
           () => adminRequests.updateConcern(find("concerns", concernId), status),
           ["concerns"],
-          "Could not update the support concern.",
+          "Failed to update the help request.",
         ),
       moderatePost: (postId, status) =>
-        run(() => adminRequests.moderatePost(postId, status), ["peerPosts"], "Could not update the discussion."),
+        run(() => adminRequests.moderatePost(postId, status), ["peerPosts"], "Failed to update the discussion."),
+      reviewPost: (postId, decision, note) =>
+        run(() => adminRequests.reviewPost(postId, decision, note), ["peerPosts"], "Failed to review the post."),
       moderateComment: (postId, commentId, status) =>
-        run(() => adminRequests.moderateComment(commentId, status), ["peerPosts"], "Could not update the comment."),
-      // A newer photo sent meanwhile (409) reloads the list so the admin sees it.
-      reviewPhoto: (request, decision, reason) =>
-        run(() => adminRequests.reviewPhoto(request, decision, reason), ["photoRequests"], "Could not save the decision.")
-          .catch((error) => {
-            if (error.cause?.response?.status === 409 || error.cause?.response?.status === 404) reload(["photoRequests"]);
-            throw error;
-          }),
+        run(() => adminRequests.moderateComment(commentId, status), ["peerPosts"], "Failed to update the comment."),
       addBlockedWord: (word, language) =>
-        run(() => adminRequests.addBlockedWord(word, language), ["blockedWords"], "Could not block the word."),
+        run(() => adminRequests.addBlockedWord(word, language), ["blockedWords"], "Failed to block the word."),
       removeBlockedWord: (wordId) =>
-        run(() => adminRequests.removeBlockedWord(wordId), ["blockedWords"], "Could not unblock the word."),
+        run(() => adminRequests.removeBlockedWord(wordId), ["blockedWords"], "Failed to unblock the word."),
       // Closes every open report on a discussion and its comments.
       resolveAllReports: (postId) => {
         const post = find("peerPosts", postId);
@@ -133,7 +159,7 @@ export default function useAdminStore() {
                 .map((comment) => adminRequests.moderateComment(comment.id, "Visible")),
             ]),
           ["peerPosts"],
-          "Could not resolve the reports.",
+          "Failed to resolve the reports.",
         );
       },
     };

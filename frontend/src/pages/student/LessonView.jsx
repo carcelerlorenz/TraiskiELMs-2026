@@ -16,7 +16,7 @@ import { useStudentData } from "../../contexts/studentData";
 import { studentRequests, studentStatusLabel } from "../../utils/studentApi";
 import { apiErrorMessage } from "../../utils/adminApi";
 import { FeedbackBanner } from "../../components/UIFeedback";
-import { formatSchoolDate } from "../../utils/dateTime";
+import { formatDateTime } from "../../utils/dateTime";
 import { holdAwake } from "../../hooks/useIdleSignOut";
 
 // A linked assignment's status, due date and score, with a way to open it.
@@ -46,7 +46,7 @@ function AssignmentCard({ assignment, onOpenAssignment }) {
 }
 
 const formatDeadline = (value) =>
-  formatSchoolDate(new Date(value), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  formatDateTime(value);
 
 // mm:ss (or h:mm:ss) left.
 function formatClock(ms) {
@@ -135,7 +135,7 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
       setNow(Date.now() + clockOffset);
       setResult(null);
     } catch (startError) {
-      setError(apiErrorMessage(startError, "The quiz could not be started."));
+      setError(apiErrorMessage(startError, "Failed to start the quiz."));
     } finally {
       setStarting(false);
     }
@@ -189,7 +189,7 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
           {bestScore}
           <p className="text-sm text-stone-500">
             Taken {attemptsUsed} {attemptsUsed === 1 ? "time" : "times"}.{" "}
-            {canRetake ? "Retake it to practice; your best score is kept." : `You have used all ${maxAttempts} attempts.`}
+            {canRetake ? "Retake it to practice; your best score is kept." : `No attempts remaining (${maxAttempts} used).`}
           </p>
           <p className="text-xs text-stone-500">{details}</p>
         </div>
@@ -281,7 +281,7 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
             </div>
             {outcome && (
               <p className="mt-3 text-sm leading-6 text-stone-600">
-                <b className="text-stone-800">{outcome.chosen === null ? "Not answered." : outcome.correct ? "Correct." : "Not quite."}</b> {outcome.explanation}
+                <b className="text-stone-800">{outcome.chosen === null ? "No answer." : outcome.correct ? "Correct." : "Not quite."}</b> {outcome.explanation}
               </p>
             )}
           </fieldset>
@@ -316,33 +316,14 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
 
 // One lesson page: a reading, an activity (with its assignment) or a quiz.
 // Readings, and activities and quizzes with nothing to submit, count as done
-// once opened.
-// A reading is finished with a button that unlocks once the student has
-// scrolled to the end and spent enough time on the page; the server checks
-// the time too. Pages with nothing to read are done when opened.
-function ReadingFinish({ lessonId, reading, done }) {
+// once opened. A reading is finished with a button, which the student may
+// press whenever they like: the page used to hold it back until they had
+// scrolled to the end and waited out a countdown, and the server checked the
+// wait too. Both are gone.
+function ReadingFinish({ lessonId, done }) {
   const { actions } = useStudentData();
-  const [secondsLeft, setSecondsLeft] = useState(reading.seconds_left);
-  const [reachedEnd, setReachedEnd] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const endRef = useRef(null);
-
-  useEffect(() => {
-    if (done || secondsLeft <= 0) return undefined;
-    const timer = window.setTimeout(() => setSecondsLeft((current) => Math.max(0, current - 1)), 1000);
-    return () => window.clearTimeout(timer);
-  }, [done, secondsLeft]);
-
-  useEffect(() => {
-    const target = endRef.current;
-    if (done || !target) return undefined;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) setReachedEnd(true);
-    });
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [done]);
 
   const finish = async () => {
     setSaving(true);
@@ -351,8 +332,6 @@ function ReadingFinish({ lessonId, reading, done }) {
       await actions.completeLesson(lessonId);
     } catch (problem) {
       setError(problem.message);
-      const left = problem.cause?.response?.data?.seconds_left;
-      if (left) setSecondsLeft(left);
     } finally {
       setSaving(false);
     }
@@ -365,20 +344,15 @@ function ReadingFinish({ lessonId, reading, done }) {
       </p>
     );
   }
-  const ready = reachedEnd && secondsLeft <= 0;
   return (
-    <div ref={endRef} className="flex flex-col gap-2 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
       <p className="flex items-center gap-2 text-sm text-stone-600">
-        <Timer className="h-4 w-4 shrink-0 text-school-red" />
-        {ready
-          ? "Done reading? Mark this lesson as finished."
-          : secondsLeft > 0
-            ? `Read the whole lesson. You can mark it finished in ${secondsLeft}s.`
-            : "Scroll to the end of the lesson to mark it finished."}
+        <CheckCircle2 className="h-4 w-4 shrink-0 text-school-red" />
+        Done reading? Mark this lesson as finished.
       </p>
       <button
         type="button"
-        disabled={!ready || saving}
+        disabled={saving}
         onClick={finish}
         className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-2 text-sm font-semibold text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300"
       >
@@ -412,7 +386,7 @@ function LessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }
         }
       },
       (error) => {
-        if (!cancelled) setPage({ id: lessonId, data: null, error: apiErrorMessage(error, "This lesson could not be opened.") });
+        if (!cancelled) setPage({ id: lessonId, data: null, error: apiErrorMessage(error, "Failed to open the lesson.") });
       },
     );
     return () => {
@@ -463,7 +437,7 @@ function LessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }
             {lesson.assignment && <AssignmentCard assignment={lesson.assignment} onOpenAssignment={onOpenAssignment} />}
             {data.kind === "quiz" && <Quiz key={lessonId} lessonId={lessonId} questions={data.questions} settings={data.quiz} progress={data.progress} />}
             {data.reading && data.reading.min_seconds > 0 && (
-              <ReadingFinish key={lessonId} lessonId={lessonId} reading={data.reading} done={lesson.done} />
+              <ReadingFinish key={lessonId} lessonId={lessonId} done={lesson.done} />
             )}
           </>
         )}
@@ -485,7 +459,8 @@ function LessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }
               onOpenLesson(next.id);
               return;
             }
-            // Recorded for the teacher only when every lesson is done.
+            // Pressing this ticks off the readings and records the module;
+            // anything still to hand in is named, not held against them.
             if (module.finishedAt) {
               onBack();
               return;

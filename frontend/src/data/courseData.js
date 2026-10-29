@@ -5,8 +5,8 @@ import computerImage from "../../PHOTO/computer.jpeg";
 
 export const enrolledSubjects = [
   {
-    code: "ORALCOM",
-    name: "Oral Communication",
+    code: "EFFCOM",
+    name: "Effective Communication",
     teacher: "Mr. Adrian Cruz",
     progress: 75,
     units: "8 Units",
@@ -23,8 +23,8 @@ export const enrolledSubjects = [
     image: electricalImage,
   },
   {
-    code: "ELS",
-    name: "Earth and Life Science",
+    code: "GENSCI",
+    name: "General Science",
     teacher: "Mr. Daniel Santos",
     progress: 42,
     units: "7 Units",
@@ -32,8 +32,8 @@ export const enrolledSubjects = [
     image: computerImage,
   },
   {
-    code: "PERDEV",
-    name: "Personal Development",
+    code: "LIFESKILLS",
+    name: "Life and Career Skills",
     teacher: "Mr. Carlo Mendoza",
     progress: 86,
     units: "5 Units",
@@ -41,8 +41,8 @@ export const enrolledSubjects = [
     image: automotiveImage,
   },
   {
-    code: "PRECAL",
-    name: "Pre-Calculus",
+    code: "KASAYSAYAN",
+    name: "Pag-aaral ng Kasaysayan at Lipunang Pilipino",
     teacher: "Ms. Angela Flores",
     progress: 64,
     units: "7 Units",
@@ -50,8 +50,8 @@ export const enrolledSubjects = [
     image: computerImage,
   },
   {
-    code: "GENBIO1",
-    name: "General Biology 1",
+    code: "BIO2",
+    name: "Biology 2",
     teacher: "Mr. Paolo Garcia",
     progress: 51,
     units: "8 Units",
@@ -71,8 +71,8 @@ export const completedSubjects = [
     image: computerImage,
   },
   {
-    code: "21CLIT",
-    name: "21st Century Literature",
+    code: "MABKOM",
+    name: "Mabisang Komunikasyon",
     teacher: "Mr. Noel Castillo",
     progress: 100,
     units: "7 Units",

@@ -1,21 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
   Eye,
   EyeOff,
-  KeyRound,
   LockKeyhole,
   Mail,
   ShieldCheck,
 } from "lucide-react";
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
-import API, { clearSignOutNotice, readSignOutNotice } from "../utils/api";
+import { clearSignOutNotice, readSignOutNotice } from "../utils/api";
 import SignInCodeStep from "./SignInCodeStep";
+import AccountRecovery from "./AccountRecovery";
+import OwnerLoginModal from "./OwnerLoginModal";
+import { messages } from "../utils/messages.js";
 
 function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   // The second step (code texted to the phone) after a right password.
   const [codeStep, setCodeStep] = useState(null);
+  // "Can't access your account?" (a texted code, then a new password).
+  const [recovering, setRecovering] = useState(false);
   const [form, setForm] = useState({
     account: "",
     password: "",
@@ -28,61 +31,101 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   useEffect(() => clearSignOutNotice(), []);
   const [errorField, setErrorField] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  // "Forgot password?": there is no email server, so the request goes to the
-  // school's administrators, who reset the password.
-  const [forgot, setForgot] = useState({ open: false, identifier: "", sending: false, message: "", error: "" });
+  // Blocks a second submit before the button turns disabled (double click).
+  const submittingRef = useRef(false);
+  // "System owner login" pop-up (OwnerLoginModal.jsx): the bottom-right
+  // corner of the window, tapped 6 times with no more than 3 seconds between
+  // taps. The same corner on a phone and on a computer. It is only a
+  // shortcut to the form: the server refuses the Super Admin on the normal
+  // login and refuses everyone else on that one, so nothing here grants
+  // anything on its own.
+  const betweenTapsMs = 3000;
+  const tapsNeeded = 6;
+  const [ownerOpen, setOwnerOpen] = useState(false);
+  const cornerTaps = useRef([]);
 
-  const requestReset = async (event) => {
-    event.preventDefault();
-    const identifier = forgot.identifier.trim();
-    if (!identifier) {
-      setForgot((current) => ({ ...current, error: "Enter your school email or username." }));
-      return;
-    }
-    setForgot((current) => ({ ...current, sending: true, error: "", message: "" }));
-    try {
-      const response = await API.post("/auth/forgot-password", { identifier });
-      setForgot((current) => ({ ...current, sending: false, message: response.data?.message ?? "Request sent." }));
-    } catch (requestError) {
-      setForgot((current) => ({
-        ...current,
-        sending: false,
-        error: requestError.response?.data?.message || "Cannot connect to TraiSki right now. Please try again.",
-      }));
+  const tapCorner = () => {
+    const now = Date.now();
+    // A tap more than 3 seconds after the last one starts the count over.
+    const recent = cornerTaps.current.filter((time) => now - time <= betweenTapsMs);
+    cornerTaps.current = [...recent, now];
+    if (cornerTaps.current.length >= tapsNeeded) {
+      cornerTaps.current = [];
+      setOwnerOpen(true);
     }
   };
 
+  // An invisible square in the bottom-right corner: no hint, no cursor, not
+  // focusable, never read out. It sits under the pop-up it opens (z-50) and
+  // over nothing that can be pressed. touch-manipulation keeps a phone from
+  // waiting for a double-tap zoom, so six quick taps all arrive.
+  const ownerSpot = (
+    <span
+      aria-hidden="true"
+      onClick={tapCorner}
+      className="fixed bottom-0 right-0 z-40 h-16 w-16 select-none [touch-action:manipulation]"
+    />
+  );
+
+  // The code and recovery steps get their own history entry, so the browser's
+  // Back button returns to the password form like "Back to log in" does.
+  const openStep = (name) => window.history.pushState({ ...window.history.state, loginStep: name }, "");
+  const leaveStep = () => {
+    if (window.history.state?.loginStep) window.history.back();
+  };
+  useEffect(() => {
+    const showStep = (event) => {
+      const name = event.state?.loginStep;
+      setRecovering(name === "recover");
+      setCodeStep(null);
+      setForm((current) => ({ ...current, password: "" }));
+      // Forward into a finished code step: that sign-in is gone.
+      if (name === "code") window.history.replaceState({ ...event.state, loginStep: null }, "");
+    };
+    window.addEventListener("popstate", showStep);
+    return () => window.removeEventListener("popstate", showStep);
+  }, []);
+
   const submitLogin = async (event) => {
     event.preventDefault();
+    if (submittingRef.current) return;
     if (!form.account.trim() || !form.password.trim()) {
       if (!form.account.trim()) {
-        setError("Enter your school email or username.");
+        setError("Email/username is required.");
         setErrorField("account");
       } else {
-        setError("Enter your password.");
+        setError("Password is required.");
         setErrorField("password");
       }
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const result = await Promise.resolve(onAuthenticate(form.account, form.password, form.remember));
-      
-      // Fixed crash check: Handles undefined or missing .ok properties gracefully
+
       const isSuccess = result && (result.ok || result.success || result.status === 200 || result.account);
 
       if (result?.twoStep) {
         setError("");
         setErrorField("");
         setCodeStep({ ...result.twoStep, message: result.message });
+        openStep("code");
         return;
       }
 
       if (!isSuccess) {
-        setError(result?.message || "Invalid credentials. Please try again.");
-        setErrorField(result?.field || "account");
-        setSubmitting(false);
+        // The typed email/username stays; only the password is cleared.
+        if (result?.silent) {
+          setError("");
+          setErrorField("");
+          setForm((current) => ({ ...current, password: "" }));
+          return;
+        }
+        setError(result?.message || "Incorrect username or password.");
+        setErrorField(result?.field || "both");
+        setForm((current) => ({ ...current, password: "" }));
         return;
       }
 
@@ -91,8 +134,9 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
       const authenticatedUser = result?.account || result?.user || result;
       await Promise.resolve(onLogin(authenticatedUser));
     } catch (err) {
-      setError(err?.response?.data?.message || err?.message || "Login failed. Please check your network.");
+      setError(err?.response?.data?.message || messages.connection);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -109,7 +153,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
           <div className="absolute inset-0 bg-gradient-to-t from-[#6e0715]/95 via-school-red/25 to-[#12233d]/15" />
           <div className="login-photo-content relative flex h-full min-h-64 flex-col justify-between p-4 sm:min-h-80 sm:p-5 lg:p-4 xl:p-5">
             <div className="login-photo-brand flex items-center gap-2 text-white">
-              <span className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-full sm:h-28 sm:w-28">
+              <span className="relative grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-full sm:h-28 sm:w-28">
                 <img
                   src={schoolLogo}
                   alt="SRTVHS logo"
@@ -136,7 +180,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               </p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <span className="rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-bold backdrop-blur-sm">
-                  Courses & Modules
+                  Subjects & Modules
                 </span>
                 <span className="rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-bold backdrop-blur-sm">
                   Peer Learning
@@ -152,7 +196,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
         <section className="flex items-center justify-center bg-[#fffdf9] px-5 py-10 sm:px-10 lg:px-16 xl:px-24">
           <div className="w-full max-w-xl">
             <div className="hidden items-center gap-2 lg:flex">
-              <span className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-full">
+              <span className="relative grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-full">
                 <img
                   src={schoolLogo}
                   alt=""
@@ -173,13 +217,14 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               Welcome to SRTVHS
             </h2>
             <p className="mt-2 text-base text-[#6b625f]">
-              Sign in to access the Learning Management System.
+              Log in to access the Learning Management System.
             </p>
 
             {codeStep ? (
               <SignInCodeStep
                 step={codeStep}
                 onBack={(message) => {
+                  leaveStep();
                   setCodeStep(null);
                   setForm((current) => ({ ...current, password: "" }));
                   if (message) {
@@ -192,95 +237,53 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                   await Promise.resolve(onLogin(account));
                 }}
               />
+            ) : recovering ? (
+              <AccountRecovery
+                initialIdentifier={form.account}
+                onCancel={() => {
+                  leaveStep();
+                  setRecovering(false);
+                }}
+                onDone={(identifier) => {
+                  leaveStep();
+                  setRecovering(false);
+                  setForm((current) => ({ ...current, account: identifier || current.account, password: "" }));
+                }}
+              />
             ) : (
             <>
-            {forgot.open ? (
-              <form onSubmit={requestReset} className="mt-6 space-y-5">
-                <button
-                  type="button"
-                  onClick={() => setForgot((current) => ({ ...current, open: false, message: "", error: "" }))}
-                  className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
-                >
-                  <ArrowLeft className="h-4 w-4" /> Back to sign in
-                </button>
-                <div className="flex items-start gap-3">
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-school-red">
-                    <KeyRound className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <p className="text-lg font-black text-[#292524]">Forgot your password?</p>
-                    <p className="mt-1 text-sm leading-6 text-[#57534e]">
-                      Enter your school email or username. Your school administrator will be notified and will give you a temporary password. You will set your own the next time you sign in.
-                    </p>
-                  </div>
-                </div>
-                {forgot.message ? (
-                  <div className="space-y-4">
-                    <p className="rounded-xl bg-[#f0fdf4] px-4 py-3 text-sm font-bold text-[#166534]">{forgot.message}</p>
-                    <button
-                      type="button"
-                      onClick={() => setForgot((current) => ({ ...current, open: false, message: "" }))}
-                      className="w-full rounded-xl bg-school-red px-5 py-4 text-base font-black text-white shadow-lg shadow-school-red/20 transition hover:bg-school-red-dark"
-                    >
-                      Back to sign in
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <label className="block text-sm font-black text-[#292524]" htmlFor="forgot-identifier">
-                      Email or Username
-                      <input
-                        id="forgot-identifier"
-                        value={forgot.identifier}
-                        onChange={(event) => setForgot((current) => ({ ...current, identifier: event.target.value }))}
-                        placeholder="Enter your school email or username"
-                        className="mt-2 w-full rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3.5 text-base text-[#292524] outline-none focus:border-school-red focus:ring-2 focus:ring-school-red/10"
-                        autoComplete="username"
-                      />
-                    </label>
-                    {forgot.error && <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">{forgot.error}</p>}
-                    <button
-                      type="submit"
-                      disabled={forgot.sending}
-                      className="w-full rounded-xl bg-school-red px-5 py-4 text-base font-black text-white shadow-lg shadow-school-red/20 transition hover:-translate-y-0.5 hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70"
-                    >
-                      {forgot.sending ? "Sending..." : "Send request to the administrator"}
-                    </button>
-                  </>
-                )}
-              </form>
-            ) : (
             <form onSubmit={submitLogin} className="mt-6 space-y-5">
               <label className="block text-sm font-black text-[#292524]">
-                Email or Username
+                Email or username
                 <div
-                  className={`mt-2 flex items-center gap-3 rounded-xl border bg-[#ffffff] px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${errorField === "account" ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
+                  className={`mt-2 flex items-center gap-3 rounded-xl border bg-[#ffffff] px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${errorField === "account" || errorField === "both" ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
                 >
                   <Mail className="h-5 w-5 text-[#a8a29e]" />
-                  <input
+                  <input maxLength={100}
                     value={form.account}
                     onChange={(event) => {
                       setError("");
                       setErrorField("");
                       setForm((current) => ({
                         ...current,
-                        account: event.target.value,
+                        // usernames and emails have no spaces
+                        account: event.target.value.replace(/\s/g, ""),
                       }));
                     }}
                     className="h-14 min-w-0 flex-1 bg-transparent text-base text-[#292524] outline-none placeholder:text-[#a8a29e]"
                     placeholder="Enter your school email or username"
                     autoComplete="username"
-                    aria-invalid={errorField === "account"}
+                    aria-invalid={errorField === "account" || errorField === "both"}
                   />
                 </div>
               </label>
               <label className="block text-sm font-black text-[#292524]">
                 Password
                 <div
-                  className={`mt-2 flex items-center gap-3 rounded-xl border bg-[#ffffff] px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${errorField === "password" ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
+                  className={`mt-2 flex items-center gap-3 rounded-xl border bg-[#ffffff] px-4 focus-within:ring-2 focus-within:ring-school-red/10 ${errorField === "password" || errorField === "both" ? "border-[#dc2626]" : "border-[#d6d3d1] focus-within:border-school-red"}`}
                 >
                   <LockKeyhole className="h-5 w-5 text-[#a8a29e]" />
-                  <input
+                  <input maxLength={128}
                     type={showPassword ? "text" : "password"}
                     value={form.password}
                     onChange={(event) => {
@@ -294,7 +297,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                     className="h-14 min-w-0 flex-1 bg-transparent text-base text-[#292524] outline-none placeholder:text-[#a8a29e]"
                     placeholder="Enter your password"
                     autoComplete="current-password"
-                    aria-invalid={errorField === "password"}
+                    aria-invalid={errorField === "password" || errorField === "both"}
                   />
                   <button
                     type="button"
@@ -313,7 +316,10 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                 </div>
               </label>
               <div className="flex flex-wrap items-center gap-3">
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-[#57534e]">
+                <label
+                  className="flex cursor-pointer items-center gap-2 text-sm text-[#57534e]"
+                  title="Stay logged in for 1 day, even after closing the browser. Do not use on a shared computer."
+                >
                   <input
                     type="checkbox"
                     checked={form.remember}
@@ -323,17 +329,20 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                         remember: event.target.checked,
                       }))
                     }
-                    className="h-4 w-4 accent-school-red"
+                    className="login-check"
                   />{" "}
-                  Remember me
+                  Keep me logged in
                 </label>
                 <button
                   type="button"
-                  onClick={() => setForgot((current) => ({ ...current, open: !current.open, identifier: current.identifier || form.account, message: "", error: "" }))}
+                  onClick={() => {
+                    setError("");
+                    setRecovering(true);
+                    openStep("recover");
+                  }}
                   className="ml-auto text-sm font-semibold text-school-red hover:underline"
-                  aria-expanded={forgot.open}
                 >
-                  Forgot password?
+                  Can&apos;t access your account?
                 </button>
               </div>
               {notice && !error && (
@@ -342,7 +351,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                 </p>
               )}
               {error && (
-                <p className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">
+                <p role="alert" className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">
                   {error}
                 </p>
               )}
@@ -351,22 +360,29 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                 disabled={submitting}
                 className="w-full rounded-xl bg-school-red px-5 py-4 text-base font-black text-white shadow-lg shadow-school-red/20 transition hover:-translate-y-0.5 hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70"
               >
-                {submitting ? "Signing in..." : "Log In"}
+                {submitting ? "Logging in..." : "Log in"}
               </button>
             </form>
-            )}
 
             </>
             )}
 
             <p className="mt-5 text-center text-xs leading-5 text-[#78716c]">
-              By accessing TraiSki, you agree to the{" "}
+              By logging in, you agree to the{" "}
               <button
                 type="button"
                 onClick={() => onOpenLegal("Terms of Use")}
                 className="font-semibold text-school-red hover:underline"
               >
                 Terms of Use
+              </button>{" "}
+              and{" "}
+              <button
+                type="button"
+                onClick={() => onOpenLegal("Community Guidelines")}
+                className="font-semibold text-school-red hover:underline"
+              >
+                Community Guidelines
               </button>{" "}
               and acknowledge the{" "}
               <button
@@ -382,34 +398,10 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
             <div className="mt-8 flex gap-3 rounded-xl border-l-4 border-school-gold bg-[#fff7d6] p-4">
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-school-red" />
               <p className="text-sm leading-6 text-[#5f4b16]">
-                Students, teachers, and administrators use one secure login
-                page. Sign in with the account provided by your school.
+                Students, teachers, and administrators use this login page.
+                Use the account provided by your school.
               </p>
             </div>
-            <p className="mt-7 text-center text-sm text-[#6b625f]">
-              Having trouble logging in? Contact an authorized{" "}
-              <span className="font-black text-school-red">Administrator</span>
-              {" "}for account assistance.
-            </p>
-            <nav
-              className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-[#78716c]"
-              aria-label="Legal information"
-            >
-              {["Privacy Notice", "Terms of Use", "Community Guidelines"].map(
-                (label, index) => (
-                  <span key={label} className="flex items-center gap-2">
-                    {index > 0 && <span aria-hidden="true">{"\u2022"}</span>}
-                    <button
-                      type="button"
-                      onClick={() => onOpenLegal(label)}
-                      className="hover:text-school-red hover:underline"
-                    >
-                      {label}
-                    </button>
-                  </span>
-                ),
-              )}
-            </nav>
             <p className="mt-8 text-center text-xs text-[#a8a29e]">
               © {new Date().getFullYear()} San Rafael Technological and
               Vocational High School
@@ -417,6 +409,15 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
           </div>
         </section>
       </div>
+      {ownerOpen && (
+        <OwnerLoginModal
+          onClose={() => setOwnerOpen(false)}
+          onAuthenticate={onAuthenticate}
+          onCodeVerified={onCodeVerified}
+          onLogin={onLogin}
+        />
+      )}
+      {ownerSpot}
     </main>
   );
 }

@@ -1,0 +1,13 @@
+{
+  "name": "traiski-e2e",
+  "private": true,
+  "description": "Browser tests for TraiSki (Playwright). Run with the backend and frontend dev servers on.",
+  "type": "module",
+  "scripts": {
+    "test": "node run-all.mjs",
+    "install-browser": "playwright-core install chromium"
+  },
+  "devDependencies": {
+    "playwright-core": "1.55.0"
+  }
+}

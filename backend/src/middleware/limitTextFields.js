@@ -3,7 +3,7 @@
 // Uploaded files and profile photos have their own size limits and are skipped.
 
 export const maxTextLength = 20_000;
-const skippedKeys = new Set(["file", "avatar"]);
+const skippedKeys = new Set(["file", "avatar", "photo", "image"]);
 const maxDepth = 5;
 
 function findTooLong(value, depth) {
@@ -20,7 +20,7 @@ export function limitTextFields(req, res, next) {
     if (req.body && typeof req.body === "object" && findTooLong(req.body, 0)) {
         return res.status(413).json({
             success: false,
-            message: `Text is too long. Please keep each field under ${maxTextLength.toLocaleString("en-US")} characters.`,
+            message: `Maximum ${maxTextLength.toLocaleString("en-US")} characters.`,
         });
     }
     next();

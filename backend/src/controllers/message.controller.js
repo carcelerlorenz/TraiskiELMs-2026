@@ -1,13 +1,14 @@
 import pool from '../config/database.js';
 import { dbErrorResponse } from '../utils/dbErrors.js';
-import { notifyUsers } from '../utils/notify.js';
+import { notifyNewMessage, notifyUsers } from '../utils/notify.js';
 import { taughtBy } from '../utils/classAccess.js';
-import { maskBlockedWords, maskRows } from '../utils/profanity.js';
+import { maskRows, rejectInappropriate } from '../utils/profanity.js';
 import { logActivity } from '../utils/activityLog.js';
+import { messages } from '../utils/messages.js';
 
 // Conversations (direct and group) between people who share a class.
 
-const fullName = "CONCAT(u.first_name, ' ', u.last_name)";
+const fullName = "CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix)";
 
 // People this user may start a chat with: for students, the teachers and
 // classmates in their active classes; for teachers, their students and the
@@ -74,7 +75,7 @@ export const listContacts = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('List contacts error:', error);
-    res.status(500).json({ success: false, message: 'Error loading contacts' });
+    res.status(500).json({ success: false, message: 'Failed to load contacts.' });
   }
 };
 
@@ -85,13 +86,17 @@ export const listConversations = async (req, res) => {
       `SELECT
          cv.conversation_id, cv.type, cv.name, cv.created_at,
          me.muted, me.priority, me.blocked, me.cleared_at,
+         (cv.type = 'direct' AND EXISTS (
+            SELECT 1 FROM conversation_members o
+            WHERE o.conversation_id = cv.conversation_id AND o.user_id <> me.user_id AND o.blocked = 1
+          )) AS blocked_by_other,
          (SELECT COUNT(*) FROM conversation_members m WHERE m.conversation_id = cv.conversation_id) AS member_count,
          other.user_id AS other_user_id,
-         CONCAT(ou.first_name, ' ', ou.last_name) AS other_name,
+         CONCAT_WS(' ', ou.first_name, ou.middle_name, ou.last_name, ou.suffix) AS other_name,
          ou.role AS other_role,
          op.last_seen_at AS other_last_seen_at,
          last.body AS last_body, last.deleted_at AS last_deleted_at, last.created_at AS last_at, last.sender_id AS last_sender_id,
-         CONCAT(ls.first_name, ' ', ls.last_name) AS last_sender_name,
+         CONCAT_WS(' ', ls.first_name, ls.middle_name, ls.last_name, ls.suffix) AS last_sender_name,
          (SELECT COUNT(*) FROM chat_messages m
            WHERE m.conversation_id = cv.conversation_id
              AND (m.sender_id IS NULL OR m.sender_id <> ?)
@@ -119,12 +124,17 @@ export const listConversations = async (req, res) => {
     for (const row of rows) {
       if (row.last_deleted_at) row.last_body = 'Message deleted';
       delete row.last_deleted_at;
+      // Teachers' privacy: students do not see when a teacher is online.
+      if (req.user.role === 'student' && row.other_role === 'teacher') {
+        row.other_last_seen_at = null;
+        row.presence_hidden = true;
+      }
     }
     res.json({ success: true, data: rows });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('List conversations error:', error);
-    res.status(500).json({ success: false, message: 'Error loading conversations' });
+    res.status(500).json({ success: false, message: 'Failed to load conversations.' });
   }
 };
 
@@ -149,6 +159,22 @@ export const getConversationMessages = async (req, res) => {
       'UPDATE conversation_members SET last_read_at = NOW(3) WHERE conversation_id = ? AND user_id = ?',
       [req.params.id, req.user.user_id]
     );
+    // The bell's notifications for this conversation (titled with the group's
+    // or the other person's name) are read too, so the bell and the Messages
+    // badge agree.
+    const [[other]] = membership.type === 'group'
+      ? [[{ name: membership.name }]]
+      : await pool.query(
+        `SELECT CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS name FROM conversation_members cm
+         JOIN users u ON u.user_id = cm.user_id WHERE cm.conversation_id = ? AND cm.user_id <> ? LIMIT 1`,
+        [req.params.id, req.user.user_id]
+      );
+    if (other?.name) {
+      await pool.query(
+        "UPDATE notifications SET is_read = 1 WHERE user_id = ? AND category = 'Message' AND title = ? AND is_read = 0",
+        [req.user.user_id, other.name]
+      );
+    }
 
     await maskRows(rows, ['body']);
     for (const row of rows) {
@@ -159,7 +185,7 @@ export const getConversationMessages = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Get messages error:', error);
-    res.status(500).json({ success: false, message: 'Error loading messages' });
+    res.status(500).json({ success: false, message: 'Failed to load messages.' });
   }
 };
 
@@ -171,7 +197,7 @@ export const startDirectConversation = async (req, res) => {
     const otherId = Number(req.body.user_id);
     const contacts = await getContacts(req.user);
     if (!contacts.some((contact) => contact.user_id === otherId)) {
-      return res.status(403).json({ success: false, message: 'You can only message people in your classes.' });
+      return res.status(403).json({ success: false, message: messages.accessDenied });
     }
 
     const [[existing]] = await connection.query(
@@ -205,49 +231,7 @@ export const startDirectConversation = async (req, res) => {
     await connection.rollback();
     if (dbErrorResponse(res, error)) return;
     console.error('Start conversation error:', error);
-    res.status(500).json({ success: false, message: 'Error starting the conversation' });
-  } finally {
-    connection.release();
-  }
-};
-
-// Teachers create class groups from their own students.
-export const createGroupConversation = async (req, res) => {
-  const connection = await pool.getConnection();
-  try {
-    const name = String(req.body.name ?? '').trim();
-    const memberIds = [...new Set((req.body.member_ids ?? []).map(Number))];
-    if (!name) return res.status(400).json({ success: false, message: 'Enter a group name.' });
-    if (memberIds.length === 0) return res.status(400).json({ success: false, message: 'Choose at least one member.' });
-
-    const allowed = new Set((await getContacts(req.user)).filter((c) => c.role === 'student').map((c) => c.user_id));
-    if (memberIds.some((id) => !allowed.has(id))) {
-      return res.status(403).json({ success: false, message: 'Groups can only include students from your classes.' });
-    }
-
-    await connection.beginTransaction();
-    const [result] = await connection.query(
-      "INSERT INTO conversations (type, name, created_by) VALUES ('group', ?, ?)",
-      [name.slice(0, 150), req.user.user_id]
-    );
-    await connection.query(
-      'INSERT INTO conversation_members (conversation_id, user_id) VALUES ?',
-      [[req.user.user_id, ...memberIds].map((id) => [result.insertId, id])]
-    );
-    await connection.query(
-      'INSERT INTO chat_messages (conversation_id, sender_id, body) VALUES (?, ?, ?)',
-      [result.insertId, req.user.user_id, `Welcome to ${name}!`]
-    );
-    await connection.commit();
-
-    await notifyUsers(memberIds, { title: name, message: 'You were added to a class group', category: 'Message', page: 'Messages' });
-
-    res.status(201).json({ success: true, data: { conversation_id: result.insertId } });
-  } catch (error) {
-    await connection.rollback();
-    if (dbErrorResponse(res, error)) return;
-    console.error('Create group error:', error);
-    res.status(500).json({ success: false, message: 'Error creating the group' });
+    res.status(500).json({ success: false, message: 'Failed to start conversation.' });
   } finally {
     connection.release();
   }
@@ -255,49 +239,71 @@ export const createGroupConversation = async (req, res) => {
 
 export const sendMessage = async (req, res) => {
   try {
-    // The same blocked-word filter as Peer Learning: blocked words are saved
-    // as *** so they never reach the other person.
-    const masked = await maskBlockedWords(String(req.body.body ?? '').trim());
-    const body = masked.text;
-    if (!body) return res.status(400).json({ success: false, message: 'Write a message first.' });
-    if (body.length > 5000) return res.status(400).json({ success: false, message: 'Messages must be 5000 characters or fewer.' });
+    // The same check as Peer Learning: a message with an inappropriate word is not sent.
+    const body = String(req.body.body ?? '').trim();
+    if (!body) return res.status(400).json({ success: false, message: 'Message is required.' });
+    if (await rejectInappropriate(req, res, 'Message', body)) return;
+    if (body.length > 5000) return res.status(400).json({ success: false, message: 'Maximum 5,000 characters.' });
 
     const membership = await findMembership(req.params.id, req.user.user_id);
     if (!membership) return res.status(404).json({ success: false, message: 'Conversation not found.' });
-    if (membership.blocked) return res.status(403).json({ success: false, message: 'Unblock this conversation to send messages.' });
+    if (membership.blocked) return res.status(403).json({ success: false, message: 'Conversation blocked.' });
+    // The other person blocked this conversation: a block that only stopped
+    // the one who blocked would let the other keep writing to them.
+    const [[blockedByOther]] = await pool.query(
+      `SELECT 1 AS blocked FROM conversation_members cm
+       JOIN conversations cv ON cv.conversation_id = cm.conversation_id
+       WHERE cm.conversation_id = ? AND cm.user_id <> ? AND cm.blocked = 1 AND cv.type = 'direct'
+       LIMIT 1`,
+      [req.params.id, req.user.user_id]
+    );
+    if (blockedByOther) {
+      return res.status(403).json({ success: false, message: 'This person is not accepting messages right now.' });
+    }
 
     const [result] = await pool.query(
       'INSERT INTO chat_messages (conversation_id, sender_id, body) VALUES (?, ?, ?)',
       [req.params.id, req.user.user_id, body]
     );
-    if (masked.filtered) await logActivity(req, 'Blocked words hidden in a message', `Conversation #${req.params.id}`, 'Moderation');
     await pool.query(
       'UPDATE conversation_members SET last_read_at = NOW(3) WHERE conversation_id = ? AND user_id = ?',
       [req.params.id, req.user.user_id]
     );
-
-    const [members] = await pool.query(
-      'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id <> ? AND muted = 0 AND blocked = 0',
-      [req.params.id, req.user.user_id]
-    );
-    const [[sender]] = await pool.query('SELECT first_name, last_name FROM users WHERE user_id = ?', [req.user.user_id]);
-    await notifyUsers(members.map((m) => m.user_id), {
-      title: membership.type === 'group' ? membership.name : `${sender.first_name} ${sender.last_name}`,
-      message: membership.type === 'group' ? `${sender.first_name}: ${body.slice(0, 120)}` : body.slice(0, 140),
-      category: 'Message',
-      page: 'Messages'
-    });
 
     const [[message]] = await pool.query(
       `SELECT m.message_id, m.sender_id, m.body, m.created_at, ${fullName} AS sender_name
        FROM chat_messages m LEFT JOIN users u ON u.user_id = m.sender_id WHERE m.message_id = ?`,
       [result.insertId]
     );
-    res.status(201).json({ success: true, data: message, filtered: masked.filtered });
+    // The sender waits for the message to be saved, not for everyone else to
+    // be told about it: the bell is caught up by the next poll either way, so
+    // telling them after the answer keeps a send on a slow connection short.
+    res.status(201).json({ success: true, data: message });
+
+    // Past this point the answer is already on its way, so nothing here may
+    // reach the catch below: it would try to answer a second time. The
+    // message is saved either way; a bell that misses one is caught up by
+    // the next poll.
+    try {
+      const [members] = await pool.query(
+        'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id <> ? AND muted = 0 AND blocked = 0',
+        [req.params.id, req.user.user_id]
+      );
+      const [[sender]] = await pool.query('SELECT first_name, last_name FROM users WHERE user_id = ?', [req.user.user_id]);
+      // What it says stays in the conversation; the bell names only who wrote.
+      await notifyNewMessage(members.map((m) => m.user_id), {
+        title: membership.type === 'group' ? membership.name : `${sender.first_name} ${sender.last_name}`,
+        message: membership.type === 'group'
+          ? `${sender.first_name} ${sender.last_name} sent a message`
+          : 'Sent you a message'
+      });
+    } catch (error) {
+      console.error('Message notification error:', error.message);
+    }
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Send message error:', error);
-    res.status(500).json({ success: false, message: 'Error sending the message' });
+    res.status(500).json({ success: false, message: 'Failed to send message.' });
   }
 };
 
@@ -330,7 +336,7 @@ export const deleteMessage = async (req, res) => {
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Delete message error:', error);
-    res.status(500).json({ success: false, message: 'Error deleting the message' });
+    res.status(500).json({ success: false, message: 'Failed to delete message.' });
   }
 };
 
@@ -347,11 +353,11 @@ export const updateConversationSettings = async (req, res) => {
       `UPDATE conversation_members SET ${changes.map((key) => `${key} = ?`).join(', ')} WHERE conversation_id = ? AND user_id = ?`,
       [...changes.map((key) => (req.body[key] ? 1 : 0)), req.params.id, req.user.user_id]
     );
-    res.json({ success: true, message: 'Conversation updated' });
+    res.json({ success: true, message: 'Conversation updated.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Update conversation error:', error);
-    res.status(500).json({ success: false, message: 'Error updating the conversation' });
+    res.status(500).json({ success: false, message: 'Failed to update conversation.' });
   }
 };
 
@@ -363,10 +369,10 @@ export const clearConversation = async (req, res) => {
       [req.params.id, req.user.user_id]
     );
     if (result.affectedRows === 0) return res.status(404).json({ success: false, message: 'Conversation not found.' });
-    res.json({ success: true, message: 'Conversation removed' });
+    res.json({ success: true, message: 'Conversation removed.' });
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Clear conversation error:', error);
-    res.status(500).json({ success: false, message: 'Error removing the conversation' });
+    res.status(500).json({ success: false, message: 'Failed to remove conversation.' });
   }
 };

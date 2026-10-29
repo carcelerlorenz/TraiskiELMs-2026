@@ -1,5 +1,8 @@
 import API from "./api";
-import { formatSchoolDate } from "./dateTime";
+import { formatDateTime } from "./dateTime";
+import { localMobile, toMobile } from "./phone";
+import { fullName, schoolDomain } from "./accountHelpers";
+import { messages } from "./messages.js";
 
 // Admin portal <-> backend. Database rows come back in snake_case; the admin
 // pages render the camelCase shapes below, so all mapping lives here.
@@ -9,32 +12,34 @@ const capitalize = (value = "") =>
 
 export function formatTimestamp(value) {
   if (!value) return "Never";
-  return formatSchoolDate(new Date(value), {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDateTime(value);
 }
 
 // Turns an axios error into a message the admin can act on.
-export function apiErrorMessage(error, fallback = "Something went wrong. Please try again.") {
+export function apiErrorMessage(error, fallback = messages.connection) {
   if (!error?.response) {
-    return "Cannot connect to TraiSki right now. Check your internet connection and try again.";
+    return messages.connection;
   }
   if (error.response.status === 401 || error.response.status === 403) {
-    return error.response.data?.message
-      ? `${error.response.data.message} Sign out and sign in again with an administrator account.`
-      : "Your session has expired. Sign out and sign in again.";
+    return error.response.data?.message || messages.sessionExpired;
   }
   return error.response.data?.message || fallback;
 }
 
+// "Juan Dela Cruz" -> Juan / Dela Cruz: a surname may start with a particle.
+const surnameParticles = new Set(["de", "del", "dela", "della", "delos", "las", "los", "san", "santa", "sta", "sto", "santo", "di", "da", "van", "von"]);
 export function splitName(name) {
-  const parts = name.trim().split(/\s+/);
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  let start = parts.length - 1;
+  for (let index = 1; index < parts.length - 1; index += 1) {
+    if (surnameParticles.has(parts[index].toLowerCase().replace(".", ""))) {
+      start = index;
+      break;
+    }
+  }
   return {
-    first_name: parts.slice(0, -1).join(" "),
-    last_name: parts[parts.length - 1] ?? "",
+    first_name: parts.slice(0, start).join(" "),
+    last_name: parts.slice(start).join(" "),
   };
 }
 
@@ -66,35 +71,82 @@ export function toUser(row) {
   return {
     ...placement(row, role),
     advisory: role === "Teacher" ? row.class_name ?? "" : "",
+    lrn: role === "Student" ? row.lrn ?? "" : "",
+    employeeId: role === "Teacher" ? row.employee_id ?? "" : "",
     id: userKey(row.user_id),
     dbId: row.user_id,
-    name: `${row.first_name} ${row.last_name}`.trim(),
+    // Shown in the user list with the middle initial and the suffix:
+    // "Juan S. Dela Cruz Jr."; parts saved as N/A are left out.
+    name: fullName({
+      firstName: row.first_name,
+      middleName: row.middle_name,
+      lastName: row.last_name,
+      suffix: row.suffix,
+    }, { initial: true }),
+    fullName: fullName({
+      firstName: row.first_name,
+      middleName: row.middle_name,
+      lastName: row.last_name,
+      suffix: row.suffix,
+    }),
+    firstName: row.first_name ?? "",
+    middleName: row.middle_name ?? "",
+    lastName: row.last_name ?? "",
+    suffix: row.suffix ?? "",
+    birthdate: row.birthdate ? String(row.birthdate).slice(0, 10) : "",
+    sex: row.sex ?? "",
+    gmail: row.recovery_email ?? "",
     email: row.email ?? "",
     username: row.username ?? "",
     role,
-    status: capitalize(row.status ?? "active"),
+    // An inactive account is an archived one (Records > Archived Accounts).
+    status: row.status === "inactive" ? "Archived" : "Active",
     contactNumber: row.contact_number ?? "",
     address: row.address ?? "",
     guardianName: row.guardian_name ?? "",
     guardianContact: row.guardian_contact ?? "",
     mustChangePassword: Boolean(row.must_change_password),
+    lockedUntil: row.locked_until ?? null,
+    isOwner: Boolean(row.is_owner),
+    authenticatorLinked: Boolean(row.totp_enabled_at),
     passwordUpdatedAt: formatTimestamp(row.password_updated_at),
-    lastActive: row.last_login_at ? formatTimestamp(row.last_login_at) : "Not signed in yet",
+    // Only the Super Admin receives login data (null: not shown).
+    lastActive: !("last_login_at" in row)
+      ? null
+      : row.last_login_at
+        ? [formatTimestamp(row.last_login_at), row.last_login_device, row.last_login_ip].filter(Boolean).join(" · ")
+        : "Not logged in yet",
   };
 }
 
 function userPayload(user) {
+  // The account form edits first and last name and the part of the school
+  // email before the @; older callers pass the full name and email.
+  const names = user.firstName !== undefined
+    ? {
+      first_name: user.firstName.trim(),
+      // N/A is sent as "": the server keeps it as NULL.
+      middle_name: (user.middleName ?? "").trim(),
+      last_name: user.lastName.trim(),
+      suffix: (user.suffix ?? "").trim(),
+    }
+    : splitName(user.name);
   return {
-    ...splitName(user.name),
-    email: user.email.trim(),
+    ...names,
+    email: user.emailName !== undefined ? `${user.emailName.trim()}@${schoolDomain}` : user.email.trim(),
     username: user.username.trim(),
     role: user.role.toLowerCase(),
-    status: user.status.toLowerCase(),
+    status: user.status === "Archived" ? "inactive" : "active",
     class_name: user.role === "Teacher" ? user.advisory?.trim() ?? "" : "",
-    contact_number: user.contactNumber,
+    lrn: user.role === "Student" ? (user.lrn ?? "").replace(/\s+/g, "") : "",
+    employee_id: user.role === "Teacher" ? (user.employeeId ?? "").trim() : "",
+    birthdate: user.birthdate ?? "",
+    sex: (user.sex ?? "").toLowerCase(),
+    recovery_email: (user.gmail ?? "").trim().toLowerCase(),
+    contact_number: toMobile(localMobile(user.contactNumber)),
     address: user.address,
     guardian_name: user.guardianName,
-    guardian_contact: user.guardianContact,
+    guardian_contact: toMobile(localMobile(user.guardianContact)),
   };
 }
 
@@ -151,8 +203,8 @@ export function toAnnouncement(row) {
   };
 }
 
-const concernStatus = { open: "Open", in_progress: "In Progress", resolved: "Resolved" };
-const concernStatusValue = { Open: "open", "In Progress": "in_progress", Resolved: "resolved" };
+const concernStatus = { open: "Open", in_progress: "In progress", resolved: "Resolved" };
+const concernStatusValue = { Open: "open", "In progress": "in_progress", Resolved: "resolved" };
 
 export function toConcern(row) {
   return {
@@ -182,6 +234,8 @@ function toReport(row) {
 
 // "Reported" is not stored; it means visible with at least one open report.
 function moderationStatus(status, reports) {
+  if (status === "pending") return "Waiting for approval";
+  if (status === "rejected") return "Declined";
   if (status === "archived") return "Archived";
   if (status === "hidden") return "Hidden";
   return reports.some((report) => report.status !== "Resolved") ? "Reported" : "Visible";
@@ -198,6 +252,7 @@ export function toPeerPost(row) {
     status: moderationStatus(row.status, reportEntries),
     reports: reportEntries.filter((report) => report.status !== "Resolved").length,
     reportEntries,
+    reviewNote: row.review_note ?? null,
     created: formatTimestamp(row.created_at),
     comments: row.replies.map((reply) => {
       const replyReports = reply.reports.map(toReport);
@@ -230,27 +285,35 @@ export function toLog(row) {
     actor: row.actor_name,
     timestamp: formatTimestamp(row.created_at),
     category: row.category,
+    // "Phone · Chrome on Android · 180.190.175.158" (older entries have none)
+    origin: [row.device, row.ip_address].filter(Boolean).join(" · "),
   };
 }
 
 const rows = (response) => response.data?.data ?? [];
 
-// Loaders, one per admin resource.
-export function toPhotoRequest(row) {
-  const name = `${row.first_name} ${row.last_name}`.trim();
-  return {
-    id: row.user_id,
-    userId: row.user_id,
-    name,
-    initials: name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase(),
-    username: row.username,
-    role: row.role === "teacher" ? "Teacher" : "Student",
-    currentAvatar: row.avatar ?? "",
-    pendingAvatar: row.pending_avatar,
-    submittedAt: row.pending_avatar_at,
-  };
-}
+// The Teaching activity report (Reports & Logs), loaded only on that page.
+export const teachingActivityRequest = () =>
+  API.get("/admin/teaching-activity").then((r) =>
+    rows(r).map((row) => ({
+      classId: row.class_id,
+      teacherName: row.teacher_name ?? "",
+      subject: row.subject_name,
+      section: row.section,
+      students: row.students,
+      modulesTotal: row.modules_total,
+      modulesPublished: row.modules_published,
+      modulePeriods: row.module_periods ?? [],
+      assignmentsGiven: row.assignments_given,
+      assignmentsNotGiven: row.assignments_not_given,
+      waiting: row.waiting,
+      waitingOverWeek: row.waiting_over_week,
+      gradingDays: row.grading_days,
+      progress: row.progress,
+    })),
+  );
 
+// Loaders, one per admin resource.
 export const adminLoaders = {
   users: () => API.get("/users").then((r) => rows(r).filter((row) => row.role !== "admin").map(toUser)),
   subjects: () => API.get("/subjects").then((r) => rows(r).map(toSubject)),
@@ -261,24 +324,68 @@ export const adminLoaders = {
   peerPosts: () => API.get("/admin/discussions").then((r) => rows(r).map(toPeerPost)),
   blockedWords: () => API.get("/admin/blocked-words").then((r) => rows(r).map(toBlockedWord)),
   logs: () => API.get("/admin/logs").then((r) => rows(r).map(toLog)),
-  photoRequests: () => API.get("/admin/photo-requests").then((r) => rows(r).map(toPhotoRequest)),
 };
 
 // Writes. Each returns the axios promise; the store reloads what changed.
 export const adminRequests = {
-  reviewPhoto: (request, decision, reason) =>
-    API.post(`/admin/photo-requests/${request.userId}`, {
-      decision,
-      reason,
-      submitted_at: request.submittedAt,
-    }),
-  createUser: (user) => API.post("/users", { ...userPayload(user), password: user.password }),
+  // One account with its ID photo (the list leaves photos out to stay small).
+  getUser: (userId) => API.get(`/users/${userId}`).then((response) => response.data.data),
+  setUserPhoto: (userId, photo) => API.put(`/users/${userId}/photo`, { photo }),
+  // New accounts start with a temporary password the person changes at first
+  // sign-in. Students and teachers: the server makes it (last name + LRN /
+  // Employee ID) and sends it back once; admins: the random one sent here.
+  createUser: (user) =>
+    API.post("/users", { ...userPayload(user), password: user.password, must_change_password: true }).then((response) => response.data),
   updateUser: (user) => API.put(`/users/${user.dbId}`, userPayload(user)),
+  // Which of username / email / contact another account already uses (while typing).
+  // params: { username, email, contact, gmail, exclude }
+  checkAccount: (params) => API.get("/users/check", { params }).then((response) => response.data.data),
   setUserStatus: (user, status) =>
     API.put(`/users/${user.dbId}`, { ...userPayload({ ...user, status }), profile: false }),
-  resetPassword: (user, password, forceChange) =>
+  // preview: check every row without saving anything.
+  importUsers: (rows, preview) => API.post("/users/import", { rows, preview }),
+  enrollSection: (section, studentIds) =>
+    API.post("/classes/sections/enroll", { section, student_ids: studentIds.map(userIdFromKey) }),
+  removeFromSection: (section, studentIds) =>
+    API.post("/classes/sections/remove", { section, student_ids: studentIds.map(userIdFromKey) }),
+  unlockUser: (user) => API.post(`/users/${user.dbId}/unlock`),
+  deleteUser: (user) => API.delete(`/users/${user.dbId}`),
+  // Records: archived (never deleted) accounts and subjects.
+  archivedAccounts: () => API.get("/admin/archives/accounts").then((response) => response.data.data),
+  // Restoring asks for the admin's 6-digit restore PIN.
+  restoreAccount: (userId, pin) => API.post(`/admin/archives/accounts/${userId}/restore`, { restore_pin: pin }).then((response) => response.data),
+  // Super Admin only: what a permanent delete will do ("delete" or "anonymize"), then the delete itself.
+  accountDeletionCheck: (userId) => API.get(`/admin/archives/accounts/${userId}/delete`).then((response) => response.data.data),
+  deleteAccount: (userId, username) => API.delete(`/admin/archives/accounts/${userId}`, { data: { username } }).then((response) => response.data),
+  archivedSubjects: () => API.get("/admin/archives/subjects").then((response) => response.data.data),
+  restoreSubject: (subjectId, pin) => API.post(`/admin/archives/subjects/${subjectId}/restore`, { restore_pin: pin }).then((response) => response.data),
+  // Classes & Subjects ⋮ → Archive, and Records > Archived Classes & Subjects.
+  // type: "Section" (id = its name), "Class" or "Subject".
+  archivedItems: () => API.get("/admin/archives/items").then((response) => response.data.data),
+  archiveItem: (type, id) => API.post("/admin/archives/archive", { type, id }).then((response) => response.data),
+  restoreItem: (type, id, pin) => API.post("/admin/archives/restore", { type, id, restore_pin: pin }).then((response) => response.data),
+  restorePinStatus: () => API.get("/admin/restore-pin").then((response) => response.data.data),
+  setRestorePin: (pin, password) => API.post("/admin/restore-pin", { pin, password }).then((response) => response.data),
+  // Classes & Subjects > Schedule (id: an existing slot, or empty for a new one).
+  schedule: (section) => API.get("/admin/schedule", { params: { section } }).then((response) => response.data.data),
+  saveSlot: (id, slot) => (id ? API.put(`/admin/schedule/${id}`, slot) : API.post("/admin/schedule", slot)).then((response) => response.data),
+  deleteSlot: (id) => API.delete(`/admin/schedule/${id}`).then((response) => response.data),
+  // Dashboard > Cloud storage: how full the server's storage is.
+  storage: () => API.get("/admin/storage").then((response) => response.data.data),
+  // Freeing storage: an admin asks to remove old backups, the Super Admin decides.
+  storageCleanup: () => API.get("/admin/storage/cleanup").then((response) => response.data.data),
+  requestStorageCleanup: (keepNewest, reason) => API.post("/admin/storage/cleanup", { keep_newest: keepNewest, reason }).then((response) => response.data),
+  approveStorageCleanup: (id) => API.post(`/admin/storage/cleanup/${id}/approve`).then((response) => response.data),
+  rejectStorageCleanup: (id, note) => API.post(`/admin/storage/cleanup/${id}/reject`, { note }).then((response) => response.data),
+  // People and classes > Grading Periods.
+  gradingPeriods: () => API.get("/admin/grading-periods").then((response) => response.data.data),
+  saveGradingPeriods: (periods) => API.put("/admin/grading-periods", { periods }).then((response) => response.data),
+  removeAuthenticator: (user) => API.post(`/users/${user.dbId}/authenticator/remove`),
+  // fromName: the server builds the password from the person's own name and
+  // sends nothing of its own; otherwise the typed one is used.
+  resetPassword: (user, password, forceChange, fromName = false) =>
     API.post(`/users/${user.dbId}/reset-password`, {
-      new_password: password,
+      ...(fromName ? { from_name: true } : { new_password: password }),
       must_change_password: forceChange,
     }),
 
@@ -294,6 +401,8 @@ export const adminRequests = {
       ? API.put(`/subjects/${subject.id}`, payload)
       : API.post("/subjects", payload);
   },
+
+  createSection: (name, group, classes) => API.post("/classes/sections", { name, grade_level: group, classes }),
 
   saveClass: (classRecord) => {
     const payload = {
@@ -330,6 +439,9 @@ export const adminRequests = {
   moderatePost: (postId, status) =>
     API.patch(`/admin/discussions/${postId}/status`, { status: status.toLowerCase() }),
 
+  // decision: "approve" | "decline" (with a reason)
+  reviewPost: (postId, decision, note = "") =>
+    API.patch(`/admin/discussions/${postId}/review`, { decision, note }),
   moderateComment: (commentId, status) =>
     API.patch(`/admin/discussion-replies/${commentId}/status`, { status: status.toLowerCase() }),
 

@@ -1,7 +1,12 @@
 import pool from "../config/database.js";
+import { builtInBlockedWords, safeWords } from "./blockedWordList.js";
+import { logActivity } from "./activityLog.js";
+import { checkWithApis } from "./profanityApis.js";
 
-// Hides blocked words (table blocked_words, managed by admins) as "****".
-// See migrations/010_blocked_words.sql for how a word is written.
+// Inappropriate words: the built-in list (utils/blockedWordList.js) and the
+// words admins add (table blocked_words; see migrations/010_blocked_words.sql
+// for how a word is written). New text that contains one is refused
+// (rejectInappropriate); older text is shown with the word as "****".
 
 // Look-alike symbols people use to dodge a filter.
 const lookAlikes = { 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", "@": "a", $: "s" };
@@ -25,10 +30,13 @@ const escape = (char) => char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // "shit" -> letters may repeat (shiiit), be split by . - _ ~ (s.h.i.t) or,
 // after the first, be a * (sh*t). Also matches it spelled out "s h i t".
-function wordPattern(word) {
+// With anyVowel, a vowel after the first letter may be any vowel
+// (putangina -> putangena, potangena).
+function wordPattern(word, anyVowel = false) {
     const letters = [...word];
+    const one = (letter) => (anyVowel && /[aeiou]/.test(letter) ? "[aeiou]" : escape(letter));
     const compact = letters
-        .map((letter, i) => (i === 0 ? `${escape(letter)}+` : `(?:${escape(letter)}+|\\*)`))
+        .map((letter, i) => (i === 0 ? `${escape(letter)}+` : `(?:${one(letter)}+|\\*)`))
         .join("[._\\-~]?");
     if (letters.length < 3) return compact;
     return `(?:${compact}|${letters.map(escape).join(" ")})`;
@@ -43,7 +51,9 @@ function entryPattern(entry, language) {
     const words = raw.replace(/^\*|\*$/g, "").split(/[\s-]+/).filter(Boolean);
     if (!words.length) return null;
 
-    const body = words.map(wordPattern).join("[\\s._\\-]+");
+    // Long Filipino words are often typed with other vowels; short ones are
+    // not, so they keep exact vowels ("tinginan" must stay readable).
+    const body = words.map((word) => wordPattern(word, language === "Filipino" && word.length >= 8)).join("[\\s._\\-]+");
     const before = anyStart ? `${notWordChar}[\\p{L}\\p{N}]*` : notWordChar;
     const after = anyEnd ? "[\\p{L}\\p{N}]*" : language === "English" ? englishSuffix : "";
     return `${before}${body}${after}${endOfWord}`;
@@ -58,17 +68,60 @@ export function buildMatcher(rows) {
     return patterns.length ? new RegExp(patterns.map((p) => `(?:${p})`).join("|"), "gu") : null;
 }
 
+const builtInRows = Object.entries(builtInBlockedWords).flatMap(([language, words]) => words.map((word) => ({ word, language })));
+
+// Near misspellings of Filipino words (7+ letters): "tangnea", "putangena".
+// Repeated letters count once ("putaaaa" -> "puta").
+const collapse = (word) => word.replace(/(\p{L})\1+/gu, "$1");
+const safe = new Set(safeWords.map((word) => collapse(plainText(word))));
+function distance(a, b, limit) {
+    if (Math.abs(a.length - b.length) > limit) return limit + 1;
+    let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i += 1) {
+        const row = [i];
+        for (let j = 1; j <= b.length; j += 1) {
+            row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        }
+        if (Math.min(...row) > limit) return limit + 1;
+        previous = row;
+    }
+    return previous[b.length];
+}
+export function buildNearMisses(rows) {
+    return rows
+        .filter((row) => row.language === "Filipino" && !/[\s*]/.test(row.word.trim()))
+        .map((row) => collapse(plainText(row.word.trim())))
+        .filter((word) => word.length >= 7)
+        .map((word) => ({ word, limit: word.length >= 9 ? 2 : 1 }));
+}
+function nearMiss(nearMisses, text) {
+    const words = plainText(text).split(/[^\p{L}]+/u).map(collapse).filter((word) => word.length >= 6 && !safe.has(word));
+    return words.some((word) => nearMisses.some((entry) => distance(word, entry.word, entry.limit) <= entry.limit));
+}
+
+// Whether the text has an inappropriate word (for tests and the check below).
+export function containsBlocked(regex, nearMisses, text) {
+    if (!text) return false;
+    if (regex) {
+        for (const match of plainText(text).matchAll(regex)) {
+            if (!safe.has(collapse(match[0].replace(/[^\p{L}]/gu, "")))) return true;
+        }
+    }
+    return nearMiss(nearMisses, text);
+}
+
 let cached = null;
 
 async function matcher() {
     if (cached) return cached;
     try {
         const [rows] = await pool.query("SELECT word, language FROM blocked_words");
-        cached = { regex: buildMatcher(rows) };
+        const all = [...builtInRows, ...rows];
+        cached = { regex: buildMatcher(all), nearMisses: buildNearMisses(all) };
     } catch (error) {
-        // Never block posting because the list could not load; try again next time.
+        // The built-in list still works if the table cannot be read; try again next time.
         console.error("Blocked words error:", error.message);
-        return { regex: null };
+        return { regex: buildMatcher(builtInRows), nearMisses: buildNearMisses(builtInRows) };
     }
     return cached;
 }
@@ -106,4 +159,41 @@ export async function maskRows(rows, fields) {
         }
     }
     return rows;
+}
+
+export const inappropriateMessage = "Message contains inappropriate language.";
+// The outside services (utils/profanityApis.js) are off unless PROFANITY_APIS
+// is on. While they are on, text they could not check is not saved: a service
+// that failed is not proof that the text is clean.
+export const moderationUnavailableMessage = "Cannot check the message right now. Try again.";
+
+export async function hasInappropriate(...texts) {
+    const { regex, nearMisses } = await matcher();
+    return texts.some((text) => containsBlocked(regex, nearMisses, typeof text === "string" ? text : ""));
+}
+
+// The word list first; only text it allows costs an API request.
+// -> null when the text may be saved, otherwise the message to show.
+export async function moderationProblem(...texts) {
+    if (await hasInappropriate(...texts)) return inappropriateMessage;
+    const verdict = await checkWithApis(texts);
+    if (verdict.blocked) return inappropriateMessage;
+    return verdict.unavailable ? moderationUnavailableMessage : null;
+}
+
+// Refuses new text with an inappropriate word: answers 400 without saying
+// which word, and logs the attempt (who, when, where) for the admins in
+// Reports & Logs. Text the moderation services could not check is refused
+// too, with 503 and no log: nobody did anything wrong. Returns true when it
+// answered. `where`: e.g. "Peer Learning post".
+export async function rejectInappropriate(req, res, where, ...texts) {
+    const problem = await moderationProblem(...texts);
+    if (!problem) return false;
+    if (problem === moderationUnavailableMessage) {
+        res.status(503).json({ success: false, code: "MODERATION_UNAVAILABLE", message: problem });
+        return true;
+    }
+    await logActivity(req, "Blocked inappropriate language", where, "Moderation").catch(() => {});
+    res.status(400).json({ success: false, code: "INAPPROPRIATE", message: inappropriateMessage });
+    return true;
 }

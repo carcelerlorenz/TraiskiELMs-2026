@@ -4,15 +4,21 @@ import { EmptyState } from "../UIFeedback";
 
 const badgeStyles = {
   Active: "bg-emerald-50 text-emerald-700",
+  Showing: "bg-emerald-50 text-emerald-700",
+  Scheduled: "bg-sky-50 text-sky-700",
+  Ended: "bg-stone-100 text-stone-600",
   Visible: "bg-emerald-50 text-emerald-700",
   Published: "bg-emerald-50 text-emerald-700",
   Resolved: "bg-emerald-50 text-emerald-700",
   Inactive: "bg-stone-100 text-stone-600",
   Hidden: "bg-amber-100 text-amber-800",
-  "In Progress": "bg-amber-100 text-amber-800",
+  Locked: "bg-amber-100 text-amber-800",
+  "In progress": "bg-amber-100 text-amber-800",
   Open: "bg-red-50 text-school-red",
   Reported: "bg-red-50 text-school-red",
   Archived: "bg-violet-50 text-violet-700",
+  "Waiting for approval": "bg-sky-50 text-sky-700",
+  Declined: "bg-stone-100 text-stone-600",
   High: "bg-red-50 text-school-red",
   Normal: "bg-stone-100 text-stone-600",
   Student: "bg-violet-50 text-violet-700",
@@ -82,7 +88,7 @@ export function AdminToolbar({
     <div className="grid grid-cols-1 gap-3 border-b border-stone-100 p-4 lg:grid-cols-[minmax(260px,1fr)_auto]">
       <label className="flex min-w-0 items-center gap-3 rounded-xl bg-stone-100 px-4 py-3">
         <Search className="h-4 w-4 shrink-0 text-stone-400" />
-        <input
+        <input maxLength={100}
           aria-label={placeholder}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
@@ -223,6 +229,31 @@ export function AdminEmptyState({ icon, title, text, action }) {
 
 export const adminFieldClass =
   "mt-2 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-700 outline-none focus:border-school-red";
+
+// A field with something fixed printed beside it: "+63" before a mobile
+// number, "@srtvhs.edu.ph" after a school email. The box around both carries
+// the background, border and focus ring, exactly as adminFieldClass does for
+// a plain field, so the two look the same in light and dark mode. Only
+// .bg-white is used for the background: index.css repaints that one class in
+// dark mode, and the same colour backs a field the browser fills in.
+export const adminAddonClass =
+  "grid shrink-0 place-items-center bg-stone-50 px-3 text-sm font-semibold text-stone-500";
+
+// The input itself draws nothing: the box around it does.
+export const adminGroupInputClass =
+  "min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm text-stone-700 outline-none placeholder:text-stone-400";
+
+export function AdminFieldGroup({ before, after, invalid = false, className = "", children }) {
+  return (
+    <span
+      className={`mt-2 flex w-full overflow-hidden rounded-xl border bg-white focus-within:border-school-red ${invalid ? "!border-school-red" : "border-stone-200"} ${className}`}
+    >
+      {before && <span className={`${adminAddonClass} border-r border-stone-200`}>{before}</span>}
+      {children}
+      {after && <span className={`${adminAddonClass} border-l border-stone-200 font-normal`}>{after}</span>}
+    </span>
+  );
+}
 
 export const adminPrimaryButton =
   "rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300";

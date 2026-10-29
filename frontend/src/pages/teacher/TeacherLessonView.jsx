@@ -5,6 +5,7 @@ import LessonBlocks from "../../components/LessonBlocks";
 import { FeedbackBanner } from "../../components/UIFeedback";
 import { teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { apiErrorMessage } from "../../utils/adminApi";
+import { plural } from "../../utils/plural";
 
 const kindLabels = { reading: "Lesson", activity: "Activity", quiz: "Quiz" };
 
@@ -64,7 +65,7 @@ function AssignmentPanel({ assignment, students, onGive, onOpenAssignment }) {
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">Pre-made assignment • not given yet</p>
           <p className="font-semibold text-stone-900">{assignment.title}</p>
-          <p className="text-sm text-stone-600">{assignment.maxPoints} points. Students cannot see this activity until you give it and set the deadline.</p>
+          <p className="text-sm text-stone-600">{plural(assignment.maxPoints, "point")}. Students cannot see this activity until you give it and set the deadline.</p>
         </div>
         <button type="button" onClick={() => onGive(assignment)} className="flex items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-2.5 text-sm font-semibold text-white hover:bg-school-red-dark">
           <Send className="h-4 w-4" />
@@ -82,7 +83,7 @@ function AssignmentPanel({ assignment, students, onGive, onOpenAssignment }) {
         <p className="text-sm text-stone-500">
           {[
             `Due ${assignment.due}`,
-            `${assignment.maxPoints} points`,
+            plural(assignment.maxPoints, "point"),
             `${assignment.submitted} of ${students} submitted`,
             assignment.adminStatus && assignment.adminStatus !== "visible" && "Hidden by an administrator",
           ].filter(Boolean).join(" • ")}
@@ -114,12 +115,12 @@ function QuizSettings({ lesson, onSave }) {
   const save = async () => {
     const minutes = Number(form.minutes);
     if (form.timed && (!Number.isInteger(minutes) || minutes < 1 || minutes > 300)) {
-      return setMessage({ type: "error", text: "The timer must be a whole number of minutes from 1 to 300." });
+      return setMessage({ type: "error", text: "Timer must be 1 to 300 minutes." });
     }
-    if (form.hasDeadline && !form.dueDate) return setMessage({ type: "error", text: "Choose the deadline date and time." });
+    if (form.hasDeadline && !form.dueDate) return setMessage({ type: "error", text: "Deadline is required." });
     const attempts = Number(form.attempts);
     if (form.limited && (!Number.isInteger(attempts) || attempts < 1 || attempts > 20)) {
-      return setMessage({ type: "error", text: "Attempts must be a whole number from 1 to 20." });
+      return setMessage({ type: "error", text: "Attempts must be 1 to 20." });
     }
     setSaving(true);
     setMessage(null);
@@ -129,7 +130,7 @@ function QuizSettings({ lesson, onSave }) {
         dueDate: form.hasDeadline ? form.dueDate : "",
         attempts: form.limited ? attempts : null,
       });
-      setMessage({ type: "success", text: "Quiz settings saved. Students see them right away." });
+      setMessage({ type: "success", text: "Quiz settings saved." });
     } catch (error) {
       setMessage({ type: "error", text: error.message });
     } finally {
@@ -214,7 +215,7 @@ function TeacherLessonView({ module, lessonId, students, onBack, onOpenLesson, o
         if (!cancelled) setPage({ key: pageKey, data, error: "" });
       },
       (error) => {
-        if (!cancelled) setPage({ key: pageKey, data: null, error: apiErrorMessage(error, "This lesson could not be opened.") });
+        if (!cancelled) setPage({ key: pageKey, data: null, error: apiErrorMessage(error, "Failed to open the lesson.") });
       },
     );
     return () => {

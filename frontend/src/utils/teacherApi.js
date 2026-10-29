@@ -1,25 +1,19 @@
 import API from "./api";
-import { formatSchoolDate, schoolTimeZone } from "./dateTime";
+import { formatDate, formatDateTime, schoolTimeZone } from "./dateTime";
 import { enrolledSubjects } from "../data/courseData";
 import { apiErrorMessage } from "./adminApi";
 import { readFileAsDataUrl } from "./sharedApi";
+import { gradeTotals, workStatus } from "./grading";
+import { competencyKey, masteryLevel, masteryThresholds } from "./mastery";
+import { currentGradingPeriod, gradingPeriods } from "./gradingPeriods";
 
 // Teacher portal <-> backend. `buildTeacherData` turns the /teacher/overview
 // payload into the same shapes the teacher pages used to import from the
 // mock data files (teacherSubjects, getClassAssignments, ...).
 
-export const gradingPeriods = [
-  "Prelim",
-  "Midterm",
-  "Pre-final",
-  "Final",
-];
+export { currentGradingPeriod, gradingPeriods, knownGradingPeriod } from "./gradingPeriods";
 
-export const masteryThresholds = {
-  mastered: 85,
-  proficient: 75,
-  developing: 60,
-};
+export { masteryThresholds } from "./mastery";
 
 export { apiErrorMessage };
 
@@ -34,16 +28,7 @@ function subjectImage(subjectId, name) {
   );
 }
 
-const formatDue = (value) =>
-  formatSchoolDate(new Date(value), { month: "short", day: "numeric", year: "numeric" });
-
-const formatDateTime = (value) =>
-  formatSchoolDate(new Date(value), {
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+const formatDue = formatDate;
 
 // yyyy-mm-ddThh:mm in school time, for <input type="datetime-local">.
 export function toDateTimeInput(value) {
@@ -70,15 +55,16 @@ function hasStudentWork(submission) {
   return Boolean(submission.file_name || submission.submission_text);
 }
 
-function toSubmission(student, record, assignment) {
+const joinedAfterDeadline = (student, assignment) =>
+  Boolean(student.enrolledAt && assignment.due_date) && new Date(student.enrolledAt) > new Date(assignment.due_date);
+
+function toSubmission(student, record, assignment, previousAttempts = []) {
   if (!record) {
-    // Joined the class after the deadline: not expected to submit.
-    const excused = Boolean(student.enrolledAt && assignment.due_date)
-      && new Date(student.enrolledAt) > new Date(assignment.due_date);
+    const beforeDeadline = Boolean(assignment.due_date) && new Date(assignment.due_date) > new Date();
     return {
       id: student.user_id,
       name: student.name,
-      status: excused ? "Excused" : "Missing",
+      status: beforeDeadline ? "Not submitted" : "Missing",
       isLate: false,
       submittedAt: "-",
       fileName: null,
@@ -107,14 +93,18 @@ function toSubmission(student, record, assignment) {
     submittedAtTime: turnedIn ? new Date(record.submitted_at).getTime() : 0,
     fileName: record.file_name ?? null,
     filePath: record.file_path ?? null,
+    fileSize: record.file_size ?? null,
     text: record.submission_text ?? "",
+    attempts: record.attempts ?? 0,
+    // Earlier attempts, kept when the student submitted again.
+    previousAttempts,
     grade: record.score === null ? null : Number(record.score),
     feedback: record.feedback ?? "",
   };
 }
 
 function summarizeAssignment(assignment, submissions) {
-  const submitted = submissions.filter((item) => item.status !== "Missing" && item.status !== "Excused").length;
+  const submitted = submissions.filter((item) => !["Missing", "Not submitted"].includes(item.status)).length;
   const graded = submissions.filter((item) => item.status === "Graded").length;
   return {
     ...assignment,
@@ -127,25 +117,11 @@ function summarizeAssignment(assignment, submissions) {
   };
 }
 
-function getMasteryStatus(percentage) {
-  if (percentage >= masteryThresholds.mastered) return "Mastered";
-  if (percentage >= masteryThresholds.proficient) return "Proficient";
-  if (percentage >= masteryThresholds.developing) return "Developing";
-  return "Needs Improvement";
-}
-
+// A student's gradebook average, by the shared rule in utils/grading.
 export function getStudentAverage(student, assessments) {
-  const graded = student.scores.reduce(
-    (summary, score, index) =>
-      score === null
-        ? summary
-        : {
-            earned: summary.earned + score,
-            possible: summary.possible + assessments[index].maxScore,
-          },
-    { earned: 0, possible: 0 },
-  );
-  return graded.possible ? Math.round((graded.earned / graded.possible) * 100) : null;
+  return gradeTotals(
+    student.cells.map((cell, index) => ({ ...cell, maxScore: assessments[index].maxScore })),
+  ).percent;
 }
 
 export function buildTeacherData(overview) {
@@ -156,6 +132,7 @@ export function buildTeacherData(overview) {
       name: `${row.first_name} ${row.last_name}`.trim(),
       firstName: row.first_name ?? "",
       lastName: row.last_name ?? "",
+      lrn: row.lrn ?? "",
       enrolledAt: row.enrolled_at ?? null,
     });
   }
@@ -163,6 +140,18 @@ export function buildTeacherData(overview) {
   const submissionsByAssignment = {};
   for (const row of overview.submissions) {
     (submissionsByAssignment[row.assignment_id] ??= {})[row.student_id] = row;
+  }
+
+  const attemptsBySubmission = {};
+  for (const row of overview.attempts ?? []) {
+    (attemptsBySubmission[row.submission_id] ??= []).push({
+      attemptNo: row.attempt_no,
+      text: row.submission_text ?? "",
+      fileName: row.file_name ?? null,
+      fileSize: row.file_size ?? null,
+      submittedAt: row.submitted_at ? formatDateTime(row.submitted_at) : "-",
+      late: Boolean(row.late),
+    });
   }
 
   // Given assignments drive every class page; pre-made ones (not given yet:
@@ -181,6 +170,7 @@ export function buildTeacherData(overview) {
         maxPoints: row.max_points,
         gradingPeriod: row.grading_period,
         competency: row.competency ?? "",
+        submissionType: row.submission_type ?? "text_file",
         given: false,
       };
       (premadeByClass[row.class_id] ??= []).push(premade);
@@ -200,12 +190,17 @@ export function buildTeacherData(overview) {
         maxPoints: row.max_points,
         gradingPeriod: row.grading_period,
         competency: row.competency ?? "",
+        submissionType: row.submission_type ?? "text_file",
         adminStatus: row.status,
         moduleId: row.module_id,
         allowLate: row.allow_late === undefined ? true : Boolean(row.allow_late),
         given: true,
       },
-      roster.map((student) => toSubmission(student, records[student.user_id], row)),
+      // A student who joined after the deadline was never given it (students
+      // do not see it either), so they are left off unless they have work.
+      roster
+        .filter((student) => records[student.user_id] || !joinedAfterDeadline(student, row))
+        .map((student) => toSubmission(student, records[student.user_id], row, attemptsBySubmission[records[student.user_id]?.submission_id] ?? [])),
     );
     (assignmentsByClass[row.class_id] ??= []).push(assignment);
     assignmentById[row.assignment_id] = assignment;
@@ -249,6 +244,9 @@ export function buildTeacherData(overview) {
       gradingPeriod: row.grading_period ?? gradingPeriods[0],
       published: Boolean(row.published),
       adminStatus: row.status,
+      position: row.position,
+      // Set when the teacher uploaded a cover picture (changes with it).
+      coverVersion: row.cover_version ?? null,
     });
   }
 
@@ -293,6 +291,11 @@ export function buildTeacherData(overview) {
   const getClassAssignments = (subject, section) => assignmentsByClass[section.id] ?? [];
   const getClassModules = (subject, section) => modulesByClass[section?.id] ?? [];
   const getModulesByClassId = (classId) => modulesByClass[classId] ?? [];
+  const archivedModulesByClass = {};
+  for (const row of overview.archivedModules ?? []) {
+    (archivedModulesByClass[row.class_id] ??= []).push({ id: row.module_id, title: row.title, gradingPeriod: row.grading_period, archivedAt: row.updated_at });
+  }
+  const getClassArchivedModules = (section) => archivedModulesByClass[section?.id] ?? [];
   const getClassPremade = (section) => premadeByClass[section?.id] ?? [];
   const getClassAnnouncements = (subject, section) => announcementsByClass[section.id] ?? [];
   const getClassRoster = (section) => rosterByClass[section.id] ?? [];
@@ -416,68 +419,99 @@ export function buildTeacherData(overview) {
       name: assignment.title,
       maxScore: assignment.maxPoints,
       competency: assignment.competency,
+      due: assignment.due,
     }));
-    const students = getClassRoster(section).map((student) => ({
-      id: student.user_id,
-      name: student.name,
-      scores: assignments.map(
-        (assignment) =>
-          assignment.submissions.find((submission) => submission.id === student.user_id)?.grade ?? null,
-      ),
-    }));
+    const students = getClassRoster(section).map((student) => {
+      // One cell per assignment: its state (see workStatus) and the score.
+      const cells = assignments.map((assignment) => {
+        const record = assignment.submissions.find((submission) => submission.id === student.user_id);
+        return { status: workStatus(record), score: record?.grade ?? null };
+      });
+      return {
+        id: student.user_id,
+        name: student.name,
+        lrn: student.lrn,
+        cells,
+        scores: cells.map((cell) => cell.score),
+      };
+    });
     return { assessments, students };
   };
 
-  // Mastery: assignments grouped by the learning competency the teacher set on them.
-  const getMasteryData = (subject, section, period = gradingPeriods[0]) => {
+  // Mastery (utils/mastery): the class's competencies in one grading period.
+  // A competency's class percent averages the students with counted work in
+  // it; overall class mastery averages the competencies. Built from the
+  // gradebook, so it changes as soon as a grade is saved.
+  const getMasteryData = (subject, section, period = currentGradingPeriod()) => {
     const { assessments, students } = getGradebookData(subject, section, period);
-    const competencies = [
-      ...new Set(assessments.map((assessment) => assessment.competency || "General")),
-    ];
+    const groups = new Map();
+    const untagged = [];
+    assessments.forEach((assessment, index) => {
+      const key = competencyKey(assessment.competency);
+      if (!key) {
+        untagged.push(assessment);
+        return;
+      }
+      if (!groups.has(key)) groups.set(key, { key, name: assessment.competency.trim(), indexes: [] });
+      groups.get(key).indexes.push(index);
+    });
 
-    return competencies.map((name) => {
-      const indexes = assessments
-        .map((assessment, index) => ((assessment.competency || "General") === name ? index : -1))
-        .filter((index) => index >= 0);
-      const studentPercentages = students.map((student) => {
-        const result = indexes.reduce(
-          (summary, index) =>
-            student.scores[index] === null
-              ? summary
-              : {
-                  earned: summary.earned + student.scores[index],
-                  possible: summary.possible + assessments[index].maxScore,
-                },
-          { earned: 0, possible: 0 },
-        );
-        return result.possible ? Math.round((result.earned / result.possible) * 100) : null;
-      });
-      const graded = studentPercentages.filter((value) => value !== null);
-      // No graded work yet: there is nothing to measure, which is not 0%.
-      const percentage = graded.length
-        ? Math.round(graded.reduce((total, value) => total + value, 0) / graded.length)
+    const competencies = [...groups.values()].map(({ key, name, indexes }) => {
+      const rows = students
+        .map((student) => {
+          const items = indexes.map((index) => ({ ...student.cells[index], maxScore: assessments[index].maxScore }));
+          const { percent } = gradeTotals(items);
+          return {
+            id: student.id,
+            name: student.name,
+            // Joined after every linked activity was due: not part of it.
+            assigned: items.some((item) => item.status !== "notAssigned"),
+            percentage: percent,
+            level: masteryLevel(percent),
+          };
+        })
+        .filter((row) => row.assigned);
+      const counted = rows.filter((row) => row.percentage !== null);
+      const percentage = counted.length
+        ? Math.round(counted.reduce((total, row) => total + row.percentage, 0) / counted.length)
         : null;
-
       return {
-        id: `${section.id}-${name}`,
+        id: `${section.id}-${key}`,
+        key,
         name,
         percentage,
-        status: percentage === null ? "No grades yet" : getMasteryStatus(percentage),
+        level: masteryLevel(percentage),
         linkedAssessments: indexes.map((index) => assessments[index]),
-        students: students.map((student, index) => ({
-          id: student.id,
-          name: student.name,
-          percentage: studentPercentages[index],
-          status: studentPercentages[index] === null ? "No grades yet" : getMasteryStatus(studentPercentages[index]),
-        })),
-        studentsBelowMastery: studentPercentages.filter(
-          (value) => value !== null && value < masteryThresholds.proficient,
-        ).length,
-        studentsWithEvidence: graded.length,
-        totalStudents: students.length,
+        students: rows,
+        studentsCounted: counted.length,
+        totalStudents: rows.length,
+        studentsBelow: counted.filter((row) => row.percentage < masteryThresholds.proficient).length,
+        // Fewer than half the students counted: the percent may still change a lot.
+        thin: counted.length > 0 && counted.length < rows.length / 2,
       };
     });
+    const measured = competencies.filter((item) => item.percentage !== null);
+    const overall = measured.length
+      ? Math.round(measured.reduce((total, item) => total + item.percentage, 0) / measured.length)
+      : null;
+    // Students with at least one counted (graded or missing) competency activity.
+    const studentsWithGrades = new Set(
+      competencies.flatMap((item) => item.students.filter((row) => row.percentage !== null).map((row) => row.id)),
+    ).size;
+    return { competencies, untagged, overall, studentsWithGrades, students: students.map(({ id, name }) => ({ id, name })) };
   };
+
+  // Learning competencies already used in each subject (by any teacher), one
+  // spelling each, for the assignment form's list.
+  const competenciesBySubject = {};
+  for (const row of overview.competencies ?? []) {
+    const key = competencyKey(row.competency);
+    if (!key) continue;
+    const list = (competenciesBySubject[row.subject_id] ??= new Map());
+    if (!list.has(key)) list.set(key, row.competency.trim());
+  }
+  const getSubjectCompetencies = (subjectId) =>
+    [...(competenciesBySubject[subjectId]?.values() ?? [])].sort((a, b) => a.localeCompare(b));
 
   return {
     teacherSubjects,
@@ -486,6 +520,7 @@ export function buildTeacherData(overview) {
     findSection,
     getClassAssignments,
     getClassModules,
+    getClassArchivedModules,
     getModulesByClassId,
     getClassPremade,
     getClassAnnouncements,
@@ -495,10 +530,13 @@ export function buildTeacherData(overview) {
     getTeacherScheduleForDate,
     getGradebookData,
     getMasteryData,
+    getSubjectCompetencies,
   };
 }
 
 export const emptyOverview = {
+  competencies: [],
+  attempts: [],
   hiddenTerms: [],
   materials: [],
   lessonProgress: [],
@@ -555,6 +593,7 @@ export const teacherRequests = {
   createModule: (classId, form) => API.post(`/teacher/classes/${classId}/modules`, modulePayload(form)),
   updateModule: (moduleId, changes) => API.put(`/teacher/modules/${moduleId}`, changes),
   archiveModule: (moduleId) => API.patch(`/teacher/modules/${moduleId}/archive`),
+  restoreModule: (moduleId) => API.patch(`/teacher/modules/${moduleId}/restore`),
   lesson: (lessonId) => API.get(`/teacher/lessons/${lessonId}`).then((response) => response.data.data),
   // The caller checks the size first (see maxUploadBytes in sharedApi).
   saveHandout: async (moduleId, file) => {
@@ -566,6 +605,9 @@ export const teacherRequests = {
     );
   },
   removeHandout: (moduleId) => API.delete(`/teacher/modules/${moduleId}/handout`),
+  // image: the cropped picture as a data URL (the server resizes it).
+  saveCover: (moduleId, image) => API.put(`/teacher/modules/${moduleId}/cover`, { image }, { timeout: 5 * 60_000 }),
+  removeCover: (moduleId) => API.delete(`/teacher/modules/${moduleId}/cover`),
   addMaterial: async (moduleId, title, file) => {
     const data = await readFileAsDataUrl(file);
     return API.post(
@@ -599,6 +641,7 @@ function assignmentPayload(form) {
     max_points: Number(form.maxPoints),
     grading_period: form.gradingPeriod,
     competency: form.competency.trim(),
+    submission_type: form.submissionType,
     module_id: form.moduleId ? Number(form.moduleId) : null,
     give: form.give !== false,
     allow_late: form.allowLate !== false,

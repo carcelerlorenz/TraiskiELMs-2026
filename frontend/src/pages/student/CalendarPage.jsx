@@ -1,102 +1,109 @@
-import { useState } from "react";
-import {
-  ArrowLeft,
-  CalendarDays,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-} from "lucide-react";
+import { useCallback, useMemo } from "react";
+import { ArrowLeft } from "lucide-react";
+import CalendarBoard from "../../components/CalendarBoard";
 import { useStudentData } from "../../contexts/studentData";
 import useCurrentTime from "../../hooks/useCurrentTime";
-import {
-  getMonthMeta,
-  getSchoolDateParts,
-  parsePortalDate,
-  shiftMonth,
-} from "../../utils/dateTime";
+import { getSchoolDateParts } from "../../utils/dateTime";
+import { clock, inClassRange, useSchedule } from "../../utils/schedule";
 
-const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-function getCalendarEvents(enrolledSubjects, courseAssignments) {
-  return enrolledSubjects.flatMap((subject) =>
-    (courseAssignments[subject.code] ?? []).map((assignment) => ({
-      id: `${subject.code}-${assignment.id}`,
-      date: parsePortalDate(assignment.due),
-      time: new Date(assignment.dueDate).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" }),
-      title: assignment.title,
-      type: assignment.status === "To submit" ? "Upcoming" : "Assignment",
-      course: subject.name,
-    })),
-  );
+// The student's deadlines on the calendar's kinds.
+const kindOf = { online_quiz: "quiz", assignment: "assignment", exam: "exam" };
+
+// Where every kind of calendar item goes, in one place, so the month grid,
+// the week view, the agenda and the "Selected date" panel all agree:
+//   class          the subject, on its Modules tab
+//   assignment     that assignment inside its subject
+//   online quiz    the quiz's lesson inside its subject
+//   personal note  handled by the calendar itself (it opens for editing)
+// Anything with no subject to open gets no destination, and the calendar
+// shows its details instead of a dead card.
+function calendarItemLink(event, subjectByCode) {
+  const subject = subjectByCode.get(event.code);
+  if (!subject) return null;
+  if (event.assignmentId) return { subject, tab: "Assignments", open: { assignmentId: event.assignmentId } };
+  if (event.lessonId) return { subject, tab: "Modules", open: { lessonId: event.lessonId } };
+  if (event.kind === "class") return { subject, tab: "Modules", open: null };
+  return null;
 }
 
-function CalendarPage({ initialSelectedDate, onBack }) {
-  const { enrolledSubjects, courseAssignments } = useStudentData();
-  const calendarEvents = getCalendarEvents(enrolledSubjects, courseAssignments);
-  const currentTime = useCurrentTime();
-  const today = getSchoolDateParts(currentTime);
-  const initialMonthOffset = initialSelectedDate
-    ? (initialSelectedDate.year - today.year) * 12 +
-      initialSelectedDate.monthIndex -
-      today.monthIndex
-    : 0;
-  const [calendarOffset, setCalendarOffset] = useState(initialMonthOffset);
-  const [selection, setSelection] = useState(() =>
-    initialSelectedDate
-      ? {
-          monthKey: `${initialSelectedDate.year}-${initialSelectedDate.monthIndex}`,
-          day: initialSelectedDate.day,
-        }
-      : null,
+// The student's calendar: their section's classes, assignment and online
+// quiz deadlines of their subjects, and their own private notes.
+function CalendarPage({ initialSelectedDate, onNavigate, onBack }) {
+  const { calendarEvents, enrolledSubjects } = useStudentData();
+  const today = getSchoolDateParts(useCurrentTime());
+  const { slots } = useSchedule();
+  const subjectByCode = useMemo(
+    () => new Map(enrolledSubjects.map((subject) => [subject.code, subject])),
+    [enrolledSubjects],
   );
-  const safeCalendarOffset = Number.isInteger(calendarOffset)
-    ? calendarOffset
-    : initialMonthOffset;
-  const calendarView = shiftMonth(
-    today.year,
-    today.monthIndex,
-    safeCalendarOffset,
-  );
-  const month = getMonthMeta(calendarView.year, calendarView.monthIndex);
-  const monthKey = `${month.year}-${month.monthIndex}`;
-  const selectedDay =
-    selection &&
-    typeof selection === "object" &&
-    selection.monthKey === monthKey
-      ? selection.day
-      : safeCalendarOffset === 0
-        ? today.day
-        : 1;
-  const leadingDays = Array(month.firstWeekday).fill(null);
-  const monthDays = Array.from({ length: month.days }, (_, index) => index + 1);
-  const selectedEvents = calendarEvents.filter(
-    (event) =>
-      event.date?.getFullYear() === month.year &&
-      event.date?.getMonth() === month.monthIndex &&
-      event.date?.getDate() === selectedDay,
-  );
-  const taskDateCount = new Set(
-    calendarEvents
-      .filter(
-        (event) =>
-          event.date?.getFullYear() === month.year &&
-          event.date?.getMonth() === month.monthIndex,
-      )
-      .map((event) => event.date.getDate()),
-  ).size;
-  const selectedDate = new Date(month.year, month.monthIndex, selectedDay);
-  const selectedDateLabel = new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  }).format(selectedDate);
 
-  const changeMonth = (amount) => {
-    setCalendarOffset((current) =>
-      (Number.isInteger(current) ? current : initialMonthOffset) + amount,
-    );
-    setSelection(null);
-  };
+  // Classes repeat every week between the 2nd Term's dates (utils/schedule).
+  const classEvents = useCallback(
+    (year, monthIndex) => {
+      const days = new Date(year, monthIndex + 1, 0).getDate();
+      return slots
+        .filter((slot) => slot.kind !== "break")
+        .flatMap((slot) =>
+          Array.from({ length: days }, (_, index) => index + 1)
+            .filter((day) => new Date(year, monthIndex, day).getDay() === slot.weekday && inClassRange(year, monthIndex, day))
+            .map((day) => {
+              const time = `${clock(slot.start)} – ${clock(slot.end)}`;
+              const subtitle = [slot.kind === "asynchronous" ? "Asynchronous" : "", slot.room, slot.teacher].filter(Boolean).join(" • ");
+              const link = calendarItemLink({ kind: "class", code: slot.code }, subjectByCode);
+              return {
+                id: `class-${slot.id}-${year}-${monthIndex}-${day}`,
+                year,
+                monthIndex,
+                day,
+                kind: "class",
+                chip: slot.code,
+                title: slot.label || slot.subject,
+                subtitle,
+                time,
+                // "BIO2 – Biology 2 · 7:00 – 9:00 AM · Room 2A"
+                tooltip: [`${slot.code} – ${slot.label || slot.subject}`, time, slot.room].filter(Boolean).join(" · "),
+                onOpen: link && onNavigate
+                  ? () => onNavigate("Modules", link.subject, link.tab, link.open)
+                  : undefined,
+                // Nothing to open (a subject this student is not in): the
+                // calendar shows what it knows instead of a dead card.
+                details: link ? null : { title: slot.label || slot.subject, lines: [subtitle, time].filter(Boolean) },
+              };
+            }),
+        );
+    },
+    [slots, subjectByCode, onNavigate],
+  );
+
+  const eventsForMonth = useCallback(
+    (year, monthIndex) => [
+      ...classEvents(year, monthIndex),
+      ...calendarEvents
+        .filter((event) => event.date?.getFullYear() === year && event.date?.getMonth() === monthIndex)
+        .map((event) => {
+          const link = calendarItemLink(event, subjectByCode);
+          return {
+            id: event.id,
+            year,
+            monthIndex,
+            day: event.date.getDate(),
+            kind: kindOf[event.kind] ?? "assignment",
+            chip: event.title,
+            title: event.title,
+            // The status only when it adds something ("Assignment (graded)").
+            subtitle: [event.course, ["Assignment due", "Online quiz"].includes(event.type) ? "" : event.type].filter(Boolean).join(" • "),
+            time: event.time,
+            // What hovering its chip in the grid shows.
+            tooltip: [event.title, event.course].filter(Boolean).join(" – "),
+            onOpen: link && onNavigate
+              ? () => onNavigate("Modules", link.subject, link.tab, link.open)
+              : undefined,
+            details: link ? null : { title: event.title, lines: [event.course, event.type, event.time, event.notes].filter(Boolean) },
+          };
+        }),
+    ],
+    [calendarEvents, classEvents, subjectByCode, onNavigate],
+  );
 
   return (
     <div className="space-y-5">
@@ -115,185 +122,18 @@ function CalendarPage({ initialSelectedDate, onBack }) {
             Schedule
           </p>
           <h1 className="mt-1 text-2xl font-bold text-stone-900 sm:text-3xl">
-            Academic Calendar
+            Academic calendar
           </h1>
         </div>
       </section>
 
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <article className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 px-4 py-4 sm:px-6 sm:py-5">
-            <div className="flex items-center gap-3">
-              <div className="grid h-11 w-11 place-items-center rounded-xl bg-amber-50 text-school-red">
-                <CalendarDays className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-xs font-semibold text-stone-500">
-                  Month view
-                </p>
-                <h2 className="text-xl font-bold text-stone-900">
-                  {month.name} {month.year}
-                </h2>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => changeMonth(-1)}
-                aria-label="Previous month"
-                className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => changeMonth(1)}
-                aria-label="Next month"
-                className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-              <span className="hidden rounded-full bg-school-gold/15 px-3 py-1.5 text-xs font-bold text-school-red sm:inline-flex">
-                {taskDateCount} {taskDateCount === 1 ? "date" : "dates"} with tasks
-              </span>
-            </div>
-          </div>
-
-          <div className="p-2 sm:p-5">
-            <div>
-              <div className="grid grid-cols-7 border-b border-stone-200 text-center text-[11px] font-bold uppercase tracking-wider text-stone-400">
-                {weekdays.map((weekday) => (
-                  <div key={weekday} className="py-2 sm:py-3">
-                    {weekday}
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-7 gap-0.5 pt-2 sm:gap-1.5">
-                {leadingDays.map((_, index) => (
-                  <div
-                    key={`blank-${index}`}
-                    className="min-h-14 rounded-lg border border-transparent p-1.5 text-xs text-stone-300 sm:min-h-24 sm:rounded-xl sm:p-3 sm:text-sm"
-                  />
-                ))}
-
-                {monthDays.map((day) => {
-                  const dayEvents = calendarEvents.filter(
-                    (event) =>
-                      event.date?.getFullYear() === month.year &&
-                      event.date?.getMonth() === month.monthIndex &&
-                      event.date?.getDate() === day,
-                  );
-                  const isSelected = selectedDay === day;
-
-                  return (
-                    <button
-                      key={day}
-                      type="button"
-                      onClick={() => setSelection({ monthKey, day })}
-                      className={`group min-h-14 overflow-hidden rounded-lg border p-1.5 text-left transition sm:min-h-24 sm:rounded-xl sm:p-3 ${
-                        isSelected
-                          ? "border-school-red bg-school-red text-white shadow-md"
-                          : "border-stone-200 bg-stone-50 text-stone-700 hover:border-school-red hover:bg-amber-50"
-                      }`}
-                      aria-pressed={isSelected}
-                      aria-label={`Select ${month.name} ${day}, ${month.year}${dayEvents.length ? `, ${dayEvents.length} scheduled` : ""}`}
-                    >
-                      <span className="text-xs font-bold sm:text-sm">{day}</span>
-
-                      {dayEvents.length > 0 && (
-                        <span className="mt-1 flex gap-0.5 sm:hidden" aria-hidden="true">
-                          {dayEvents.slice(0, 2).map((event) => (
-                            <span
-                              key={`${event.time}-${event.title}-marker`}
-                              className={`h-1.5 w-1.5 rounded-full ${isSelected ? "bg-white" : "bg-school-red"}`}
-                            />
-                          ))}
-                        </span>
-                      )}
-
-                      {dayEvents.length > 0 && (
-                        <span className="mt-3 hidden space-y-1.5 sm:block">
-                          {dayEvents.slice(0, 2).map((event) => (
-                            <span
-                              key={`${event.time}-${event.title}`}
-                              className={`block truncate rounded-md px-2 py-1 text-[10px] font-bold ${
-                                isSelected
-                                  ? "bg-white/15 text-white"
-                                  : "bg-school-gold/20 text-school-red"
-                              }`}
-                            >
-                              {event.title}
-                            </span>
-                          ))}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <aside className="self-start overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-          <div className="bg-school-red px-5 py-5 text-white">
-            <p className="text-xs font-bold uppercase tracking-wider text-amber-200">
-              Selected date
-            </p>
-            <h2 className="mt-1 text-xl font-bold">{selectedDateLabel}</h2>
-            <p className="mt-1 text-sm text-red-100">
-              {selectedEvents.length === 0
-                ? "No scheduled work"
-                : `${selectedEvents.length} ${selectedEvents.length === 1 ? "item" : "items"} scheduled`}
-            </p>
-          </div>
-
-          {selectedEvents.length > 0 ? (
-            <div className="divide-y divide-stone-100">
-              {selectedEvents.map((event) => (
-                <div key={`${event.time}-${event.title}`} className="p-5">
-                  <div className="flex gap-3">
-                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-50 text-school-red">
-                      <CheckCircle2 className="h-5 w-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="font-bold leading-5 text-stone-900">
-                        {event.title}
-                      </p>
-                      <p className="mt-1 text-xs leading-5 text-stone-500">
-                        {event.course}
-                      </p>
-                      <div className="mt-3 flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-600">
-                          <Clock3 className="h-3.5 w-3.5" />
-                          {event.time}
-                        </span>
-                        <span className="rounded-full bg-school-gold/15 px-2.5 py-1 text-[11px] font-bold text-school-red">
-                          {event.type}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="px-6 py-12 text-center">
-              <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-amber-50 text-school-red">
-                <CalendarDays className="h-5 w-5" />
-              </div>
-              <p className="mt-4 font-bold text-stone-800">
-                Nothing due this day
-              </p>
-              <p className="mt-1 text-sm leading-6 text-stone-500">
-                Select a marked date to view its activities and deadlines.
-              </p>
-            </div>
-          )}
-        </aside>
-      </section>
+      <CalendarBoard
+        today={{ year: today.year, monthIndex: today.monthIndex, day: today.day }}
+        initialDate={initialSelectedDate && { year: initialSelectedDate.year, monthIndex: initialSelectedDate.monthIndex, day: initialSelectedDate.day }}
+        eventsForMonth={eventsForMonth}
+        legendKinds={["class", "assignment", "quiz"]}
+        emptyHint="No deadlines."
+      />
     </div>
   );
 }

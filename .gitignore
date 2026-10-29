@@ -4,3 +4,14 @@ node_modules/
 .DS_Store
 *.sql
 !backend/migrations/*.sql
+
+# Local notes with real demo passwords (never commit)
+*.local.md
+
+# Browser test screenshots
+tests/e2e/screenshots/
+tests/e2e/*.png
+
+# The school's own data and database backups never go in git
+backend/backups/
+data/schedules/

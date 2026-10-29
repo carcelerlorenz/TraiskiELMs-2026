@@ -1,7 +1,7 @@
 import { useMemo } from "react";
-import { CalendarClock, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck, Lightbulb } from "lucide-react";
+import { CalendarClock, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
-import { formatSchoolDate } from "../../utils/dateTime";
+import { formatDateTime } from "../../utils/dateTime";
 
 const dayMs = 24 * 60 * 60 * 1000;
 const dueSoonDays = 3;
@@ -9,7 +9,7 @@ const missingLookbackDays = 14;
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const formatDue = (time) =>
-  formatSchoolDate(new Date(time), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  formatDateTime(time);
 
 function waitingFor(time, now) {
   const days = Math.floor((now - time) / dayMs);
@@ -19,9 +19,8 @@ function waitingFor(time, now) {
 // The teacher's To-do, styled like the student one: short rows that open into
 // the assignments behind them. Each assignment opens that exact class.
 // `openGroup` is controlled by the dashboard so the "To Grade" card can open it.
-export default function TeacherTodo({ now, onOpenClass, onNavigate, openGroup, onOpenGroupChange, ref }) {
-  const { teacherSubjects, getClassAssignments, profile } = useTeacherData();
-  const needsPhoto = profile && !profile.avatar && !profile.pendingAvatar;
+export default function TeacherTodo({ now, onOpenClass, openGroup, onOpenGroupChange, ref }) {
+  const { teacherSubjects, getClassAssignments } = useTeacherData();
 
   const groups = useMemo(() => {
     const items = teacherSubjects.flatMap((subject) =>
@@ -66,7 +65,7 @@ export default function TeacherTodo({ now, onOpenClass, onNavigate, openGroup, o
     return [
       { key: "grade", icon: ClipboardCheck, label: `${plural(submissionsToGrade, "submission")} to grade`, items: toGrade },
       { key: "due", icon: CalendarClock, label: `${plural(dueSoon.length, "assignment")} due in ${dueSoonDays} days`, items: dueSoon },
-      { key: "missing", icon: CircleAlert, label: `${plural(missing.length, "assignment")} with missing work`, items: missing },
+      { key: "missing", icon: CircleAlert, label: `${plural(missing.length, "assignment")} not handed in by some students`, items: missing },
     ].filter((group) => group.items.length > 0);
   }, [getClassAssignments, now, teacherSubjects]);
 
@@ -78,16 +77,6 @@ export default function TeacherTodo({ now, onOpenClass, onNavigate, openGroup, o
       </div>
 
       <div className="divide-y divide-stone-100">
-        {needsPhoto && (
-          <button
-            type="button"
-            onClick={() => onNavigate("Profile")}
-            className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold text-school-red transition-colors duration-200 hover:bg-amber-100"
-          >
-            <Lightbulb className="h-4 w-4 shrink-0" />
-            Add a profile photo
-          </button>
-        )}
 
         {groups.map(({ key, icon: Icon, label, items }) => {
           const isOpen = openGroup === key;
@@ -129,7 +118,7 @@ export default function TeacherTodo({ now, onOpenClass, onNavigate, openGroup, o
           );
         })}
 
-        {!needsPhoto && groups.length === 0 && (
+        {groups.length === 0 && (
           <p className="flex items-center gap-3 px-4 py-4 text-sm text-stone-500">
             <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600" />
             You're all caught up. Nothing to grade or follow up.

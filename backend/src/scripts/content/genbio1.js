@@ -7,7 +7,7 @@ export default {
         {
             title: "Course Foundations",
             description: "Introduction to the cell",
-            term: "Prelim",
+            term: "1st Term",
             assignment: "Microscopy Activity",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -93,7 +93,7 @@ export default {
         {
             title: "Cell Structure and Function",
             description: "Organelles and their roles",
-            term: "Prelim",
+            term: "1st Term",
             assignment: "Cell Structure Lab Report",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -181,11 +181,11 @@ export default {
         {
             title: "Application and Review",
             description: "Laboratory tasks and assessment preparation",
-            term: "Midterm",
+            term: "1st Term",
             assignment: "Application and Review Activity",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
-                ["p", "This Learning Activity is your class assignment, \"Application and Review Activity\". It helps you prepare for the midterm assessment. You can do it at home or in class with only paper, a pen, and a calculator. Submit your work in the Assignments tab before the deadline your teacher sets."],
+                ["p", "This Learning Activity is your class assignment, \"Application and Review Activity\". It helps you prepare for the term assessment. You can do it at home or in class with only paper, a pen, and a calculator. Submit your work in the Assignments tab before the deadline your teacher sets."],
                 ["h", "Part A: Safe or unsafe?"],
                 ["p", "For each situation, write SAFE or UNSAFE and give the reason."],
                 ["bullet", "1. A student carries the microscope by the arm with one hand."],
@@ -286,7 +286,7 @@ export default {
         {
             title: "Cell Transport",
             description: "Diffusion, osmosis, and active transport",
-            term: "Midterm",
+            term: "2nd Term",
             assignment: "Cell Transport Investigation",
             handout: {
                 objectives: [
@@ -428,7 +428,7 @@ export default {
         {
             title: "The Cell Cycle",
             description: "Mitosis, meiosis, and their importance",
-            term: "Pre-final",
+            term: "2nd Term",
             assignment: "The Cell Cycle Activity",
             handout: {
                 objectives: [
@@ -573,7 +573,7 @@ export default {
         {
             title: "Biomolecules",
             description: "Carbohydrates, lipids, proteins, and nucleic acids",
-            term: "Pre-final",
+            term: "2nd Term",
             assignment: "Biomolecules Activity",
             handout: {
                 objectives: [
@@ -721,7 +721,7 @@ export default {
         {
             title: "Enzymes",
             description: "How enzymes work and what affects them",
-            term: "Final",
+            term: "3rd Term",
             assignment: "Enzymes Activity",
             handout: {
                 objectives: [
@@ -870,7 +870,7 @@ export default {
         {
             title: "Energy in Cells",
             description: "ATP, photosynthesis, and cellular respiration",
-            term: "Final",
+            term: "3rd Term",
             assignment: "Energy in Cells Activity",
             handout: {
                 objectives: [

@@ -6,26 +6,26 @@ dotenv.config();
 
 // Adds the demo logins (admin, teacher123, student123, and the second pair
 // teacher456 and student456 for testing teacher-to-teacher and
-// student-to-student messages) to a fresh database, so a new copy of the project can sign in and the example data
+// student-to-student messages) to a fresh database, so a new copy of the project can log in and the example data
 // (npm run seed:examples) has an admin to attach its records to.
 // Accounts whose username or email already exists are left alone.
 //
 // Run with: npm run seed:demo (after npm run migrate)
 
 // Same password rule as seedExamples.js: SEED_EXAMPLE_PASSWORD in .env, with
-// the easy default "12345" only allowed outside production.
-const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "12345");
+// the default "Srtvhs@2026" (it meets the password rule) only allowed outside production.
+const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "Srtvhs@2026");
 if (!password) {
     console.error("Set SEED_EXAMPLE_PASSWORD in .env before adding demo accounts in production.");
     process.exit(1);
 }
 
 const accounts = [
-    { first: "System", last: "Admin", username: "admin", email: "admin12345@srtvhs.edu.ph", role: "admin" },
-    { first: "Demo", last: "Teacher", username: "teacher123", email: "teacher123@srtvhs.edu.ph", role: "teacher" },
-    { first: "Demo", last: "Student", username: "student123", email: "student123@srtvhs.edu.ph", role: "student" },
-    { first: "Test", last: "Teacher", username: "teacher456", email: "teacher456@srtvhs.edu.ph", role: "teacher" },
-    { first: "Test", last: "Student", username: "student456", email: "student456@srtvhs.edu.ph", role: "student" },
+    { first: "System", last: "Administrator", username: "admin", email: "admin12345@srtvhs.edu.ph", role: "admin" },
+    { first: "Rowena", last: "Aquino", username: "teacher123", email: "teacher123@srtvhs.edu.ph", role: "teacher" },
+    { first: "Kyla Marie", last: "Bernardo", username: "student123", email: "student123@srtvhs.edu.ph", role: "student" },
+    { first: "Ma. Teresa", last: "Valdez", username: "teacher456", email: "teacher456@srtvhs.edu.ph", role: "teacher" },
+    { first: "Rafael", last: "Domingo", username: "student456", email: "student456@srtvhs.edu.ph", role: "student" },
 ];
 
 async function seedDemoAccounts() {
@@ -51,7 +51,7 @@ async function seedDemoAccounts() {
             );
             console.log(`${username}: added (${role}).`);
         }
-        console.log(`Sign in with admin, teacher123, student123, teacher456 or student456, password ${password}.`);
+        console.log(`Log in with admin, teacher123, student123, teacher456 or student456, password ${password}.`);
     } finally {
         await db.end();
     }

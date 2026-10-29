@@ -1,5 +1,6 @@
 import { Archive, Eye, EyeOff, FileStack } from "lucide-react";
 import { useMemo, useState } from "react";
+import { takeHandOff } from "../../utils/pageHandoff";
 import {
   AdminEmptyState,
   AdminPageHeader,
@@ -14,25 +15,27 @@ import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 const statusCopy = {
   Visible: {
     verb: "Restore",
-    detail: "This content will be visible to its class again.",
+    detail: "The content will be visible again.",
     variant: "success",
   },
   Hidden: {
     verb: "Hide",
-    detail: "Students will no longer see this content while it is under review. You can restore it later.",
+    detail: "The content will be hidden from students.",
     variant: "warning",
   },
   Archived: {
     verb: "Archive",
-    detail: "This content will be removed from active learning views but kept in monitoring records.",
+    detail: "The content will be archived.",
     variant: "danger",
   },
 };
 
 function ContentMonitoring({ store }) {
   const [query, setQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState("All types");
-  const [subjectFilter, setSubjectFilter] = useState("All subjects");
+  // set when opened from a subject in Reports
+  const [openedFor] = useState(() => takeHandOff("content-subject"));
+  const [typeFilter, setTypeFilter] = useState(openedFor ? "Assignment" : "All types");
+  const [subjectFilter, setSubjectFilter] = useState(openedFor ?? "All subjects");
   const [statusFilter, setStatusFilter] = useState("All statuses");
   const [pendingAction, setPendingAction] = useState(null);
   const [notice, setNotice] = useState("");

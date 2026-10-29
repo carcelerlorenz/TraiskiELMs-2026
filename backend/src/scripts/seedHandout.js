@@ -1,8 +1,8 @@
 // Loaded first so UPLOADS_DIR is set before utils/files.js reads it.
 import "dotenv/config";
-import fs from "fs/promises";
 import mysql from "mysql2/promise";
-import { resolveUpload, saveUpload } from "../utils/files.js";
+import pool from "../config/database.js";
+import { resolveUpload, saveUpload, uploadOnDisk } from "../utils/files.js";
 import { handouts } from "./handoutContent.js";
 
 // Attaches a sample handout PDF to every module from npm run seed:examples
@@ -243,10 +243,7 @@ async function seedHandouts() {
         let skipped = 0;
         let restored = 0;
         const missing = new Set();
-        const fileExists = (relativePath) => {
-            const fullPath = relativePath && resolveUpload(relativePath);
-            return fullPath ? fs.access(fullPath).then(() => true, () => false) : Promise.resolve(false);
-        };
+        const fileExists = (relativePath) => uploadOnDisk(relativePath && resolveUpload(relativePath));
         for (const module of modules) {
             if (module.handout_name && await fileExists(module.handout_path)) {
                 skipped += 1;
@@ -285,6 +282,9 @@ async function seedHandouts() {
         }
     } finally {
         await db.end();
+        // utils/files.js keeps each file in the database through the shared
+        // pool; left open, it would keep this script from exiting.
+        await pool.end();
     }
 }
 

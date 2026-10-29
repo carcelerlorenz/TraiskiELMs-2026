@@ -3,6 +3,7 @@ import cors from "cors";
 import userRoutes from "./routes/user.routes.js";
 import subjectRoutes from "./routes/subject.routes.js";
 import authRoutes from "./routes/auth.routes.js";
+import schoolMailRoutes from "./routes/schoolMail.routes.js";
 import announcementRoutes from './routes/announcement.routes.js';
 import notificationRoutes from './routes/notification.routes.js';
 import messageRoutes from './routes/message.routes.js';
@@ -12,6 +13,11 @@ import supportRoutes from './routes/support.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import teacherRoutes from './routes/teacher.routes.js';
 import studentRoutes from './routes/student.routes.js';
+import slideRoutes from './routes/slide.routes.js';
+import calendarNoteRoutes from './routes/calendarNote.routes.js';
+import { authenticateToken } from "./middleware/auth.middleware.js";
+import { getGradingPeriods } from "./controllers/gradingPeriod.controller.js";
+import { getMySchedule } from "./controllers/schedule.controller.js";
 import {
     announcementLimit,
     apiLimit,
@@ -21,11 +27,13 @@ import {
     newConversationLimit,
     peerPostLimit,
     supportLimit,
+    recoveryLimit,
     uploadLimit,
     writeLimit
 } from "./middleware/rateLimit.js";
 import { limitTextFields } from "./middleware/limitTextFields.js";
 import { recordRequest } from "./utils/usageMonitor.js";
+import { messages } from "./utils/messages.js";
 
 const app = express();
 
@@ -58,7 +66,7 @@ const devOrigins = ["http://localhost:5173", "http://127.0.0.1:5173"];
 const corsOrigins = allowedOrigins?.length ? allowedOrigins : process.env.NODE_ENV === "production" ? [] : devOrigins;
 app.use(cors({ origin: corsOrigins, credentials: true }));
 if (!allowedOrigins?.length && process.env.NODE_ENV === "production") {
-    console.warn("CORS_ORIGIN is not set: only a frontend on the same site as this API can sign in. Set it to your frontend's URL in .env if it is on another site.");
+    console.warn("CORS_ORIGIN is not set: only a frontend on the same site as this API can log in. Set it to your frontend's URL in .env if it is on another site.");
 }
 
 // Usage tracking for alerts (see utils/usageMonitor.js).
@@ -69,7 +77,7 @@ app.use((req, res, next) => {
 
 // Limits are checked before a request body is read, so an abusive caller
 // cannot make the server download large bodies.
-const uploadPath = /^\/api\/(?:student\/assignments\/\d+\/submission|teacher\/modules\/\d+\/(?:handout|materials))$/;
+const uploadPath = /^\/api\/(?:student\/assignments\/\d+\/submission|teacher\/modules\/\d+\/(?:handout|materials|cover))$/;
 app.use("/api", apiLimit, writeLimit);
 app.use((req, res, next) => ((req.method === "PUT" || req.method === "POST") && uploadPath.test(req.path) ? uploadLimit(req, res, next) : next()));
 
@@ -78,17 +86,23 @@ const uploadBody = express.json({ limit: "15mb" });
 const profileBody = express.json({ limit: "5mb" });
 const jsonBody = express.json({ limit: "1mb" });
 app.use((req, res, next) => {
-    const parser = uploadPath.test(req.path) ? uploadBody : req.path === "/api/auth/me" ? profileBody : jsonBody;
+    // Pictures: your own photo (/auth/me), an ID photo the admin sets
+    // (/users/:id/photo), or a dashboard slide's picture (/slides).
+    const photoPath = req.path === "/api/auth/me" || /^\/api\/users\/\d+\/photo$/.test(req.path) || /^\/api\/slides(?:\/\d+)?$/.test(req.path);
+    const parser = uploadPath.test(req.path) ? uploadBody : photoPath ? profileBody : jsonBody;
     parser(req, res, next);
 });
 app.use(limitTextFields);
 
 // Per-action limits (they need the parsed body or apply to one route only).
 app.post("/api/auth/login", loginLimit);
-app.post("/api/auth/forgot-password", supportLimit);
+app.post("/api/auth/owner-login", loginLimit);
+app.post("/api/auth/recover/start", recoveryLimit);
+app.post("/api/auth/recover/text", recoveryLimit);
+app.post("/api/auth/recover/gmail", recoveryLimit);
+app.post("/api/auth/recover/verify", recoveryLimit);
 app.post("/api/messages/conversations/:id/messages", messageLimit);
 app.post("/api/messages/conversations/direct", newConversationLimit);
-app.post("/api/messages/conversations/group", newConversationLimit);
 app.post("/api/discussions", peerPostLimit);
 app.post("/api/discussions/reports", peerPostLimit);
 app.post("/api/discussions/:id/replies", peerPostLimit);
@@ -104,6 +118,7 @@ app.get("/", (req, res) => {
 app.use("/api/users", userRoutes);
 app.use("/api/subjects", subjectRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api/school-mail", schoolMailRoutes);
 
 app.use('/api/announcements', announcementRoutes);
 app.use('/api/notifications', notificationRoutes);
@@ -114,6 +129,10 @@ app.use('/api/support-concerns', supportRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/teacher', teacherRoutes);
 app.use('/api/student', studentRoutes);
+app.use('/api/slides', slideRoutes);
+app.use('/api/calendar-notes', calendarNoteRoutes);
+app.get("/api/grading-periods", authenticateToken, getGradingPeriods);
+app.get("/api/schedule", authenticateToken, getMySchedule);
 
 // Unknown API paths answer in JSON like every other endpoint.
 app.use("/api", (req, res) => {
@@ -126,13 +145,13 @@ app.use("/api", (req, res) => {
 app.use((error, req, res, next) => {
     if (res.headersSent) return;
     if (error.type === "entity.too.large") {
-        return res.status(413).json({ success: false, message: "The request is too large." });
+        return res.status(413).json({ success: false, message: "Request too large." });
     }
     if (error.type === "entity.parse.failed") {
-        return res.status(400).json({ success: false, message: "The request could not be read." });
+        return res.status(400).json({ success: false, message: "Invalid request." });
     }
     console.error("Unhandled request error:", error);
-    res.status(500).json({ success: false, message: "Something went wrong. Please try again." });
+    res.status(500).json({ success: false, message: messages.connection });
 });
 
 export default app;

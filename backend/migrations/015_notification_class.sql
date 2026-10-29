@@ -8,8 +8,9 @@ ALTER TABLE notifications
 
 -- Earlier "<section> • <subject>" submission notices: find the class among the
 -- ones the teacher teaches, then the assignment named in the message.
+-- classes and notifications/subjects use different collations: compare in one.
 UPDATE notifications n
-JOIN classes c ON n.title = CONCAT(c.name, ' • ', (SELECT s.subject_code FROM subjects s WHERE s.subject_id = c.subject_id))
+JOIN classes c ON n.title COLLATE utf8mb4_unicode_ci = CONCAT(c.name, ' • ', (SELECT s.subject_code COLLATE utf8mb4_unicode_ci FROM subjects s WHERE s.subject_id = c.subject_id))
 SET n.class_id = c.class_id
 WHERE n.category = 'Assignment' AND n.class_id IS NULL
   AND (c.teacher_id = n.user_id

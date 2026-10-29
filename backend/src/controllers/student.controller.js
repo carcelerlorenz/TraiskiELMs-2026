@@ -1,7 +1,6 @@
-import fs from "fs/promises";
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
-import { contentTypeFor, removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
+import { contentTypeFor, removeUpload, resolveUpload, saveUpload, UploadError, uploadOnDisk } from "../utils/files.js";
 import { getClassTeacherIds, notifyUsers } from "../utils/notify.js";
 
 // An assignment a whose deadline passed before the student (enrollment e)
@@ -28,7 +27,7 @@ export async function getOverview(req, res) {
                     (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
                      FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
                      WHERE e.student_id = u.user_id AND c.status = 'active') AS class_name,
-                    p.contact_number, p.address, p.avatar,
+                    p.lrn, p.contact_number, p.address, p.avatar,
                     p.pending_avatar, p.pending_avatar_at, p.avatar_review_note
              FROM users u
              LEFT JOIN user_profiles p ON p.user_id = u.user_id
@@ -47,7 +46,7 @@ export async function getOverview(req, res) {
              JOIN subjects s ON s.subject_id = c.subject_id
              LEFT JOIN users t ON t.user_id = c.teacher_id
              LEFT JOIN user_profiles tp ON tp.user_id = t.user_id
-             WHERE e.student_id = ?
+             WHERE e.student_id = ? AND c.status = 'active'
              ORDER BY s.subject_name`,
             [studentId]
         );
@@ -58,7 +57,7 @@ export async function getOverview(req, res) {
         // School-wide announcements apply even before the student has classes.
         const [schoolAnnouncements] = await pool.query(
             `SELECT a.announcement_id, a.class_id, a.title, a.content, a.audience, a.created_at,
-                    CONCAT(u.first_name, ' ', u.last_name) AS author_name
+                    CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS author_name
              FROM announcements a
              LEFT JOIN users u ON u.user_id = a.created_by
              WHERE a.status = 'published' AND a.class_id IS NULL AND a.audience IN ('All users', 'Students')
@@ -70,7 +69,8 @@ export async function getOverview(req, res) {
         }
 
         const [assignments] = await pool.query(
-            `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.allow_late, a.max_points, a.created_at, a.competency
+            `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.allow_late, a.max_points, a.created_at, a.competency,
+                    a.submission_type, a.grading_period
              FROM assignments a
              JOIN class_enrollments e ON e.class_id = a.class_id AND e.student_id = ?
              WHERE a.class_id IN (?) AND a.status = 'visible' AND a.assigned_at IS NOT NULL AND NOT ${excused}
@@ -80,17 +80,32 @@ export async function getOverview(req, res) {
 
         const [submissions] = assignments.length
             ? await pool.query(
-                `SELECT submission_id, assignment_id, file_name, file_size, submission_text, status,
-                        attempts, score, feedback, submitted_at, checked_at
-                 FROM submissions
-                 WHERE student_id = ? AND assignment_id IN (?)`,
+                `SELECT s.submission_id, s.assignment_id, s.file_name, s.file_size, s.submission_text, s.status,
+                        s.attempts, s.score, s.feedback, s.submitted_at, s.late, s.checked_at, s.teacher_viewed_at,
+                        CONCAT_WS(' ', g.first_name, g.middle_name, g.last_name, g.suffix) AS graded_by_name
+                 FROM submissions s
+                 LEFT JOIN users g ON g.user_id = s.checked_by
+                 WHERE s.student_id = ? AND s.assignment_id IN (?)`,
                 [studentId, assignments.map((item) => item.assignment_id)]
+            )
+            : [[]];
+
+        // The student's own earlier attempts (kept when they submitted again).
+        const [attempts] = submissions.length
+            ? await pool.query(
+                `SELECT att.submission_id, att.attempt_no, att.submission_text, att.file_name, att.file_size, att.submitted_at, att.late
+                 FROM submission_attempts att
+                 JOIN submissions s ON s.submission_id = att.submission_id
+                 WHERE s.student_id = ?
+                 ORDER BY att.submission_id, att.attempt_no`,
+                [studentId]
             )
             : [[]];
 
         // Published modules, except those in a term the teacher has hidden.
         const [modules] = await pool.query(
-            `SELECT m.module_id, m.class_id, m.title, m.description, m.position, m.grading_period, m.handout_name, m.handout_size
+            `SELECT m.module_id, m.class_id, m.title, m.description, m.position, m.grading_period, m.handout_name, m.handout_size,
+                    LEFT(MD5(m.cover_path), 12) AS cover_version
              FROM modules m
              WHERE m.class_id IN (?) AND m.published = 1 AND m.status = 'visible'
                AND NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period)
@@ -140,7 +155,7 @@ export async function getOverview(req, res) {
 
         const [classAnnouncements] = await pool.query(
             `SELECT a.announcement_id, a.class_id, a.title, a.content, a.audience, a.created_at,
-                    CONCAT(u.first_name, ' ', u.last_name) AS author_name
+                    CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS author_name
              FROM announcements a
              LEFT JOIN users u ON u.user_id = a.created_by
              WHERE a.status = 'published' AND a.class_id IN (?)
@@ -170,7 +185,8 @@ export async function getOverview(req, res) {
                 moduleCompletions,
                 materials,
                 announcements: [...classAnnouncements, ...schoolAnnouncements],
-                classmates
+                classmates,
+                attempts
             }
         });
 
@@ -180,7 +196,7 @@ export async function getOverview(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to load your subjects."
+            message: "Failed to load subjects."
         });
     }
 }
@@ -196,11 +212,11 @@ export async function saveSubmission(req, res) {
         const { action } = req.body;
 
         if (!["draft", "submit"].includes(action)) {
-            return res.status(400).json({ success: false, message: "Choose to save a draft or submit." });
+            return res.status(400).json({ success: false, message: "Invalid action." });
         }
 
         const [[assignment]] = await pool.query(
-            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.allow_late, c.teacher_id, c.name AS class_name, s.subject_code
+            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.allow_late, a.submission_type, c.teacher_id, c.name AS class_name, s.subject_code
              FROM assignments a
              JOIN classes c ON c.class_id = a.class_id
              JOIN subjects s ON s.subject_id = c.subject_id
@@ -216,37 +232,71 @@ export async function saveSubmission(req, res) {
         if (late && !assignment.allow_late) {
             return res.status(400).json({
                 success: false,
-                message: "The deadline has passed, and your teacher is not accepting late work for this assignment."
+                message: "Past due. Late submissions not accepted."
             });
         }
 
         const [[existing]] = await pool.query(
-            "SELECT submission_id, status, attempts, file_name, file_path, submission_text FROM submissions WHERE assignment_id = ? AND student_id = ?",
+            `SELECT submission_id, status, attempts, file_name, file_path, file_type, file_size, submission_text, submitted_at, late
+             FROM submissions WHERE assignment_id = ? AND student_id = ?`,
             [assignment.assignment_id, studentId]
         );
 
         if (existing?.status === "checked") {
-            return res.status(400).json({ success: false, message: "This assignment is already graded and can no longer be changed." });
+            return res.status(400).json({ success: false, message: "Already graded." });
         }
         if (action === "draft" && existing?.status === "pending") {
-            return res.status(400).json({ success: false, message: "You already submitted this assignment. Submit again to replace it." });
+            return res.status(400).json({ success: false, message: "Already submitted." });
         }
         if (action === "submit" && (existing?.attempts ?? 0) >= maxAttempts) {
-            return res.status(400).json({ success: false, message: `You have used all ${maxAttempts} attempts for this assignment.` });
+            return res.status(400).json({ success: false, message: `No attempts remaining (${maxAttempts} used).` });
+        }
+
+        // What the teacher asked for: a written response, a file, or both.
+        const type = assignment.submission_type ?? "text_file";
+        if (type === "text" && req.body.file) {
+            return res.status(400).json({ success: false, message: "Written answer only." });
+        }
+        if (type === "file" && String(req.body.text ?? "").trim()) {
+            return res.status(400).json({ success: false, message: "File only." });
         }
 
         if (req.body.file) upload = await saveUpload("submissions", req.body.file);
 
         const text = req.body.text !== undefined ? String(req.body.text).trim() || null : existing?.submission_text ?? null;
         const fileName = upload?.fileName ?? existing?.file_name ?? null;
-        if (action === "submit" && !fileName && !text) {
+        const missingWork = action === "submit" && (
+            type === "text" ? !text
+                : type === "file" ? !fileName
+                    : !fileName && !text
+        );
+        if (missingWork) {
             if (upload) await removeUpload(upload.filePath);
-            return res.status(400).json({ success: false, message: "Add a file or a written answer before submitting." });
+            return res.status(400).json({
+                success: false,
+                message: type === "text" ? "Write your answer before submitting."
+                    : type === "file" ? "Add your file before submitting."
+                        : "Add a file or a written answer before submitting."
+            });
         }
 
         const fileColumns = upload
             ? [upload.fileName, upload.filePath, upload.fileType, upload.fileSize]
             : null;
+
+        // Submitting again: the earlier attempt is kept, with its file, so the
+        // teacher can look back at it.
+        const keepsEarlierAttempt = Boolean(existing) && action === "submit" && existing.status === "pending";
+        if (keepsEarlierAttempt) {
+            await pool.query(
+                `INSERT INTO submission_attempts
+                    (submission_id, attempt_no, submission_text, file_name, file_path, file_type, file_size, submitted_at, late)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON DUPLICATE KEY UPDATE attempt_no = attempt_no`,
+                [existing.submission_id, existing.attempts, existing.submission_text, existing.file_name, existing.file_path,
+                    existing.file_type, existing.file_size, existing.submitted_at, existing.late]
+            );
+        }
 
         if (existing) {
             await pool.query(
@@ -256,7 +306,8 @@ export async function saveSubmission(req, res) {
                      submission_text = ?,
                      ${fileColumns ? "file_name = ?, file_path = ?, file_type = ?, file_size = ?," : ""}
                      submitted_at = IF(? = 'pending', NOW(), submitted_at),
-                     late = IF(? = 'pending', ?, late)
+                     late = IF(? = 'pending', ?, late),
+                     teacher_viewed_at = IF(? = 'pending', NULL, teacher_viewed_at)
                  WHERE submission_id = ?`,
                 [
                     action === "submit" ? "pending" : "draft",
@@ -266,10 +317,11 @@ export async function saveSubmission(req, res) {
                     action === "submit" ? "pending" : "draft",
                     action === "submit" ? "pending" : "draft",
                     late ? 1 : 0,
+                    action === "submit" ? "pending" : "draft",
                     existing.submission_id
                 ]
             );
-            if (upload && existing.file_path) await removeUpload(existing.file_path);
+            if (upload && existing.file_path && !keepsEarlierAttempt) await removeUpload(existing.file_path);
         } else {
             await pool.query(
                 `INSERT INTO submissions
@@ -300,7 +352,7 @@ export async function saveSubmission(req, res) {
         }
 
         const [[saved]] = await pool.query(
-            `SELECT submission_id, assignment_id, file_name, file_size, submission_text, status, attempts, score, feedback, submitted_at
+            `SELECT submission_id, assignment_id, file_name, file_size, submission_text, status, attempts, score, feedback, submitted_at, teacher_viewed_at
              FROM submissions WHERE assignment_id = ? AND student_id = ?`,
             [assignment.assignment_id, studentId]
         );
@@ -323,35 +375,75 @@ export async function saveSubmission(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to save your work."
+            message: "Failed to save."
         });
     }
 }
 
 
-// DOWNLOAD a submitted file: the student who uploaded it, the class's teachers, or an admin.
+// Files a browser can show by itself; every other type is always downloaded.
+const viewableFile = /\.(pdf|png|jpe?g|gif|webp|txt)$/i;
+
+// The Content-Disposition header: "inline" shows the file in the browser,
+// "attachment" saves it. The name is kept as typed (UTF-8) with a plain copy
+// for old browsers.
+function disposition(type, fileName) {
+    const plain = String(fileName).replace(/[^\x20-\x7e]|["\\]/g, "_");
+    const encoded = encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    return `${type}; filename="${plain}"; filename*=UTF-8''${encoded}`;
+}
+
+// VIEW or DOWNLOAD a submitted file: the student who uploaded it, the class's
+// teachers, or an admin. ?view=1 shows a PDF, picture or text file in the
+// browser; anything else is sent as a download. The first time one of the
+// class's teachers opens it, the student sees "Viewed by your teacher".
+// With :attemptNo, the file of an earlier attempt (same access rules).
 export async function downloadSubmissionFile(req, res) {
     try {
+        const attemptNo = req.params.attemptNo;
         const [[row]] = await pool.query(
-            `SELECT sub.student_id, sub.file_name, sub.file_path, sub.file_type, a.class_id
-             FROM submissions sub
-             JOIN assignments a ON a.assignment_id = sub.assignment_id
-             WHERE sub.submission_id = ?`,
-            [req.params.id]
+            attemptNo
+                ? `SELECT sub.submission_id, sub.student_id, att.file_name, att.file_path, a.class_id,
+                          (SELECT c.status FROM classes c WHERE c.class_id = a.class_id) AS class_status
+                   FROM submission_attempts att
+                   JOIN submissions sub ON sub.submission_id = att.submission_id
+                   JOIN assignments a ON a.assignment_id = sub.assignment_id
+                   WHERE att.submission_id = ? AND att.attempt_no = ?`
+                : `SELECT sub.submission_id, sub.student_id, sub.file_name, sub.file_path, a.class_id,
+                          (SELECT c.status FROM classes c WHERE c.class_id = a.class_id) AS class_status
+                   FROM submissions sub
+                   JOIN assignments a ON a.assignment_id = sub.assignment_id
+                   WHERE sub.submission_id = ?`,
+            [req.params.id, attemptNo]
         );
 
         const { role, user_id } = req.user;
-        const allowed = row && (role === "admin" || row.student_id === user_id
-            || (role === "teacher" && row.class_id && (await getClassTeacherIds(row.class_id)).includes(user_id)));
+        const classTeacher = Boolean(row) && role === "teacher" && Boolean(row.class_id)
+            && (await getClassTeacherIds(row.class_id)).includes(user_id);
+        // Files of an archived class stay saved; only the admin opens them until it is restored.
+        const allowed = row && (role === "admin" || (row.class_status === "active" && (row.student_id === user_id || classTeacher)));
         const fullPath = allowed && row.file_path ? resolveUpload(row.file_path) : null;
 
         if (!fullPath) {
             return res.status(404).json({ success: false, message: "File not found." });
         }
+        if (!(await fileOnDisk(fullPath))) return missingFile(res, role);
 
+        if (classTeacher && !attemptNo) {
+            await pool.query(
+                "UPDATE submissions SET teacher_viewed_at = NOW() WHERE submission_id = ? AND teacher_viewed_at IS NULL",
+                [row.submission_id]
+            );
+        }
+
+        const inline = req.query.view === "1" && viewableFile.test(row.file_name);
         // From the file name, never the type the uploader claimed.
         res.type(contentTypeFor(row.file_name));
-        res.download(fullPath, row.file_name, (error) => {
+        res.set({
+            "Content-Disposition": disposition(inline ? "inline" : "attachment", row.file_name),
+            "Cache-Control": "private, no-store"
+        });
+        res.sendFile(fullPath, (error) => {
             if (error && !res.headersSent) {
                 res.status(404).json({ success: false, message: "File not found." });
             }
@@ -363,15 +455,16 @@ export async function downloadSubmissionFile(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to download the file."
+            message: "Failed to open the file."
         });
     }
 }
 
 
-// A file the database lists but the uploads folder does not have (for example
-// a database copied from another computer without its uploads folder).
-const fileOnDisk = (fullPath) => fs.access(fullPath).then(() => true, () => false);
+// A file the database lists but neither the uploads folder nor stored_files
+// has (for example one uploaded before migration 061 on a host that has
+// since erased its uploads folder).
+const fileOnDisk = uploadOnDisk;
 function missingFile(res, role) {
     return res.status(404).json({
         success: false,
@@ -384,27 +477,37 @@ function missingFile(res, role) {
 
 // MODULE HANDOUT: students of the class see it once the module is published
 // and visible; the class's teachers and admins can always open it.
+// Handout/cover access: admins, the class's teachers, and enrolled students
+// while the module is published and its grading period is shown.
+const moduleAccessColumns = `m.class_id, m.published, m.status,
+    (SELECT c.status FROM classes c WHERE c.class_id = m.class_id) AS class_status,
+    NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period) AS term_shown`;
+
+async function canOpenModule(row, { role, user_id }) {
+    if (!row) return false;
+    if (role === "admin") return true;
+    // An archived class can't be opened until the admin restores it.
+    if (row.class_status !== "active") return false;
+    if (role === "teacher") return (await getClassTeacherIds(row.class_id)).includes(user_id);
+    if (role !== "student" || !row.published || row.status !== "visible" || !row.term_shown) return false;
+    const [[enrollment]] = await pool.query(
+        "SELECT 1 FROM class_enrollments WHERE class_id = ? AND student_id = ?",
+        [row.class_id, user_id]
+    );
+    return Boolean(enrollment);
+}
+
 export async function downloadModuleHandout(req, res) {
     try {
         const [[row]] = await pool.query(
-            `SELECT m.class_id, m.published, m.status, m.handout_name, m.handout_path, m.handout_type,
-                    NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period) AS term_shown
+            `SELECT ${moduleAccessColumns}, m.handout_name, m.handout_path, m.handout_type
              FROM modules m
              WHERE m.module_id = ?`,
             [req.params.id]
         );
 
-        const { role, user_id } = req.user;
-        let allowed = Boolean(row) && role === "admin";
-        if (row && role === "teacher") {
-            allowed = (await getClassTeacherIds(row.class_id)).includes(user_id);
-        } else if (row && role === "student" && row.published && row.status === "visible" && row.term_shown) {
-            const [[enrollment]] = await pool.query(
-                "SELECT 1 FROM class_enrollments WHERE class_id = ? AND student_id = ?",
-                [row.class_id, user_id]
-            );
-            allowed = Boolean(enrollment);
-        }
+        const { role } = req.user;
+        const allowed = await canOpenModule(row, req.user);
         const fullPath = allowed && row.handout_path ? resolveUpload(row.handout_path) : null;
 
         if (!fullPath) {
@@ -431,6 +534,27 @@ export async function downloadModuleHandout(req, res) {
 }
 
 
+// The ?v= in the URL changes with the picture, so it can be cached.
+export async function getModuleCover(req, res) {
+    try {
+        const [[row]] = await pool.query(
+            `SELECT ${moduleAccessColumns}, m.cover_path FROM modules m WHERE m.module_id = ?`,
+            [req.params.id]
+        );
+        const fullPath = row?.cover_path && (await canOpenModule(row, req.user)) ? resolveUpload(row.cover_path) : null;
+        if (!fullPath || !(await fileOnDisk(fullPath))) {
+            return res.status(404).json({ success: false, message: "No cover image." });
+        }
+        res.set("Cache-Control", "private, max-age=604800");
+        res.type("image/webp").sendFile(fullPath);
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Module cover error:", error);
+        res.status(500).json({ success: false, message: "Failed to load the cover image." });
+    }
+}
+
+
 // LESSONS: a lesson the student may open (their class's published, visible
 // module), with its saved progress; null otherwise. An activity's assignment
 // only counts while students can see it.
@@ -441,6 +565,7 @@ async function findStudentLesson(studentId, lessonId) {
                 p.completed_at, p.score, p.total, p.attempts, p.quiz_started_at, p.opened_at
          FROM module_lessons l
          JOIN modules m ON m.module_id = l.module_id
+         JOIN classes c ON c.class_id = m.class_id AND c.status = 'active'
          JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
          LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
          LEFT JOIN lesson_progress p ON p.lesson_id = l.lesson_id AND p.student_id = e.student_id
@@ -494,29 +619,9 @@ function quizState(lesson) {
     };
 }
 
-// Time a student must spend on a reading before marking it finished: about
-// half the time to read its words at 200 words a minute, from 20 seconds to
-// 2 minutes. A page with no words needs none.
-function minReadSeconds(lesson) {
-    const words = JSON.stringify(Array.isArray(lesson.body) ? lesson.body : [])
-        .replace(/"(type|kind|src|url|level|id)":"[^"]*"/g, " ")
-        .split(/[^A-Za-z0-9\u00C0-\u024F]+/)
-        .filter((word) => word.length > 1).length;
-    if (words < 20) return 0;
-    return Math.min(120, Math.max(20, Math.round((words / 200) * 60 * 0.5)));
-}
-
 const readsTo = (lesson) => lesson.kind === "reading"
     || (lesson.kind === "activity" && !lesson.assignment_id)
     || (lesson.kind === "quiz" && !quizItems(lesson).length);
-
-// Seconds still to wait before this reading can be marked finished.
-function readingSecondsLeft(lesson) {
-    const min = minReadSeconds(lesson);
-    if (!min || lesson.completed_at) return 0;
-    const opened = lesson.opened_at ? new Date(lesson.opened_at).getTime() : Date.now();
-    return Math.max(0, Math.ceil(min - (Date.now() - opened) / 1000));
-}
 
 const progressOf = (lesson) => ({
     completed_at: lesson.completed_at ?? null,
@@ -551,9 +656,9 @@ export async function getLesson(req, res) {
                 assignment_id: lesson.assignment_id,
                 ...quizState(lesson),
                 progress: progressOf(lesson),
-                reading: readsTo(lesson)
-                    ? { min_seconds: minReadSeconds(lesson), seconds_left: readingSecondsLeft(lesson) }
-                    : null
+                // A page the student finishes with a button rather than by
+                // submitting something. There is no wait before it any more.
+                reading: readsTo(lesson) ? {} : null
             }
         });
 
@@ -568,25 +673,17 @@ export async function getLesson(req, res) {
     }
 }
 
-// Marks a reading done once the student has spent enough time on it (see
-// minReadSeconds). Activities linked to an assignment and quizzes with
-// questions are done when submitted instead.
+// Marks a reading done. Activities linked to an assignment and quizzes with
+// questions are done when submitted instead. A reading used to be held back
+// until the student had been on the page for a worked-out number of seconds;
+// that wait is gone, so it can be marked finished straight away.
 export async function completeLesson(req, res) {
     try {
         const lesson = await findStudentLesson(req.user.user_id, req.params.id);
         if (!lesson) return res.status(404).json({ success: false, message: "Lesson not found." });
         if ((lesson.kind === "quiz" && quizItems(lesson).length) || (lesson.kind === "activity" && lesson.assignment_id)) {
-            return res.status(400).json({ success: false, message: "This lesson is completed by submitting it." });
+            return res.status(400).json({ success: false, message: "Complete this lesson by submitting it." });
         }
-        const secondsLeft = readingSecondsLeft(lesson);
-        if (secondsLeft > 0) {
-            return res.status(400).json({
-                success: false,
-                message: `Keep reading: you can mark this lesson finished in ${secondsLeft} seconds.`,
-                seconds_left: secondsLeft
-            });
-        }
-
         await pool.query(
             `INSERT INTO lesson_progress (lesson_id, student_id, completed_at)
              VALUES (?, ?, NOW())
@@ -602,7 +699,7 @@ export async function completeLesson(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to save your progress."
+            message: "Failed to save progress."
         });
     }
 }
@@ -614,10 +711,10 @@ export async function startQuiz(req, res) {
         let lesson = await findStudentLesson(req.user.user_id, req.params.id);
         if (!lesson) return res.status(404).json({ success: false, message: "Lesson not found." });
         if (lesson.kind !== "quiz" || !quizItems(lesson).length) {
-            return res.status(400).json({ success: false, message: "This lesson has no quiz." });
+            return res.status(400).json({ success: false, message: "No quiz." });
         }
         let timing = quizTiming(lesson);
-        if (timing.closed) return res.status(400).json({ success: false, message: "The deadline for this quiz has passed." });
+        if (timing.closed) return res.status(400).json({ success: false, message: "Quiz closed." });
 
         // A timed attempt that ran out without being submitted still counts.
         if (timing.limitMs && timing.startedAt && !timing.running) {
@@ -629,7 +726,7 @@ export async function startQuiz(req, res) {
             timing = quizTiming(lesson);
         }
         if (lesson.max_attempts && (lesson.attempts ?? 0) >= lesson.max_attempts && !timing.running) {
-            return res.status(400).json({ success: false, message: `You have used all ${lesson.max_attempts} attempts for this quiz.` });
+            return res.status(400).json({ success: false, message: `No attempts remaining (${lesson.max_attempts} used).` });
         }
 
         if (timing.limitMs && !timing.running) {
@@ -660,29 +757,29 @@ export async function submitQuiz(req, res) {
         const items = quizItems(lesson);
         const answers = req.body.answers;
         if (lesson.kind !== "quiz" || !items.length) {
-            return res.status(400).json({ success: false, message: "This lesson has no quiz." });
+            return res.status(400).json({ success: false, message: "No quiz." });
         }
         const timing = quizTiming(lesson);
         const now = Date.now();
         if (timing.limitMs) {
             if (!timing.startedAt) {
-                return res.status(400).json({ success: false, message: "Start the quiz before submitting answers." });
+                return res.status(400).json({ success: false, message: "Quiz not started." });
             }
             if (now > timing.endsAt + quizGraceMs) {
-                return res.status(400).json({ success: false, message: "Time ran out for this attempt. Start the quiz again to retake it." });
+                return res.status(400).json({ success: false, message: "Time expired." });
             }
         } else if (timing.dueAt && now > timing.dueAt + quizGraceMs) {
-            return res.status(400).json({ success: false, message: "The deadline for this quiz has passed." });
+            return res.status(400).json({ success: false, message: "Quiz closed." });
         }
         // A running timed attempt was already allowed to start.
         if (lesson.max_attempts && (lesson.attempts ?? 0) >= lesson.max_attempts && !timing.startedAt) {
-            return res.status(400).json({ success: false, message: `You have used all ${lesson.max_attempts} attempts for this quiz.` });
+            return res.status(400).json({ success: false, message: `No attempts remaining (${lesson.max_attempts} used).` });
         }
 
         const validAnswer = (answer, index) =>
             (answer === null && timing.limitMs) || (Number.isInteger(answer) && answer >= 0 && answer < items[index].choices.length);
         if (!Array.isArray(answers) || answers.length !== items.length || !answers.every(validAnswer)) {
-            return res.status(400).json({ success: false, message: "Answer every question before submitting." });
+            return res.status(400).json({ success: false, message: "All questions are required." });
         }
 
         const results = items.map((item, index) => ({
@@ -728,14 +825,17 @@ export async function submitQuiz(req, res) {
 }
 
 
-// FINISH A MODULE: recorded only when every lesson the student can see is done
-// (readings finished, activities submitted, quizzes taken), so the teacher
-// knows who really finished. Otherwise the answer lists what is left.
+// FINISH A MODULE: pressing Finish ticks off the readings the student has
+// not marked yet and records the module as finished. Work that has to be
+// handed in — an activity's assignment, a quiz with questions — is never
+// ticked for them; the answer names what is still outstanding so the page
+// can say so without blocking the way out.
 export async function finishModule(req, res) {
     try {
         const studentId = req.user.user_id;
         const [[module]] = await pool.query(
             `SELECT m.module_id, m.title FROM modules m
+             JOIN classes c ON c.class_id = m.class_id AND c.status = 'active'
              JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
              WHERE m.module_id = ? AND m.published = 1 AND m.status = 'visible' AND NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period)`,
             [studentId, req.params.id]
@@ -756,28 +856,55 @@ export async function finishModule(req, res) {
              ORDER BY l.position, l.lesson_id`,
             [studentId, module.module_id]
         );
-        const unfinished = lessons.filter((lesson) =>
-            lesson.kind === "activity" && lesson.assignment_id ? !lesson.submitted
-                : lesson.kind === "quiz" && lesson.question_count > 0 ? !(lesson.attempts > 0)
-                    : !lesson.completed_at
+        // "Finish module" used to refuse and list what was left, which left a
+        // student stuck on a page they had already read: the only way out was
+        // to walk back through every reading and tick each one. Pressing
+        // Finish now says "I have been through this", so the readings tick
+        // themselves.
+        //
+        // Only the readings. A quiz never taken and an assignment never
+        // handed in keep their real state, because a made-up attempt or
+        // submission would show up in the gradebook and in Mastery as work
+        // the student never did. Finishing a module is a place marker, not a
+        // grade, so it does not pretend otherwise.
+        const readings = lessons.filter(
+            (lesson) =>
+                !lesson.completed_at
+                && !(lesson.kind === "activity" && lesson.assignment_id)
+                && !(lesson.kind === "quiz" && lesson.question_count > 0)
         );
-        if (unfinished.length) {
-            return res.status(400).json({
-                success: false,
-                message: `Finish these first: ${unfinished.map((lesson) => lesson.title).join(", ")}.`,
-                unfinished: unfinished.map((lesson) => lesson.lesson_id)
-            });
+        if (readings.length) {
+            await pool.query(
+                `INSERT INTO lesson_progress (lesson_id, student_id, completed_at)
+                 VALUES ?
+                 ON DUPLICATE KEY UPDATE completed_at = COALESCE(completed_at, VALUES(completed_at))`,
+                [readings.map((lesson) => [lesson.lesson_id, studentId, new Date()])]
+            );
         }
 
         await pool.query(
             "INSERT IGNORE INTO module_completions (module_id, student_id) VALUES (?, ?)",
             [module.module_id, studentId]
         );
-        res.json({ success: true, message: `You finished ${module.title}.` });
+
+        // What is still genuinely outstanding, so the page can say so plainly
+        // instead of standing in the way.
+        const outstanding = lessons.filter((lesson) =>
+            lesson.kind === "activity" && lesson.assignment_id ? !lesson.submitted
+                : lesson.kind === "quiz" && lesson.question_count > 0 ? !(lesson.attempts > 0)
+                    : false
+        );
+        res.json({
+            success: true,
+            message: outstanding.length
+                ? `You finished ${module.title}. Still to hand in: ${outstanding.map((lesson) => lesson.title).join(", ")}.`
+                : `You finished ${module.title}.`,
+            outstanding: outstanding.map((lesson) => lesson.lesson_id)
+        });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Finish module error:", error);
-        res.status(500).json({ success: false, message: "Could not save that you finished the module. Please try again." });
+        res.status(500).json({ success: false, message: "Failed to finish the module." });
     }
 }
 
@@ -788,7 +915,8 @@ export async function finishModule(req, res) {
 export async function downloadModuleMaterial(req, res) {
     try {
         const [[row]] = await pool.query(
-            `SELECT mm.file_name, mm.file_path, m.class_id, m.published, m.status, NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period) AS term_shown
+            `SELECT mm.file_name, mm.file_path, m.class_id, m.published, m.status,
+                    (SELECT c.status FROM classes c WHERE c.class_id = m.class_id) AS class_status, NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period) AS term_shown
              FROM module_materials mm
              JOIN modules m ON m.module_id = mm.module_id
              WHERE mm.material_id = ?`,
@@ -796,7 +924,9 @@ export async function downloadModuleMaterial(req, res) {
         );
         const { role, user_id } = req.user;
         let allowed = Boolean(row) && role === "admin";
-        if (row && role === "teacher") {
+        if (row && role !== "admin" && row.class_status !== "active") {
+            allowed = false;
+        } else if (row && role === "teacher") {
             allowed = (await getClassTeacherIds(row.class_id)).includes(user_id);
         } else if (row && role === "student" && row.published && row.status === "visible" && row.term_shown) {
             const [[enrollment]] = await pool.query(

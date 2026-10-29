@@ -5,14 +5,13 @@ import {
   BookOpen,
   ChevronDown,
   CircleHelp,
-  Mail,
   MessageCircle,
   Search,
   Send,
   ShieldCheck,
-  Upload,
 } from "lucide-react";
 import LegalLinks from "../../components/LegalLinks";
+import MyRequests from "../../components/MyRequests";
 import {
   ConfirmDialog,
   EmptyState,
@@ -86,7 +85,7 @@ const helpGuides = [
 function HelpSupportPage({ onNavigate }) {
   const { actions } = useStudentData();
   const [search, setSearch] = useState("");
-  const [openFaq, setOpenFaq] = useState(0);
+  const [openFaq, setOpenFaq] = useState(null);
   const [form, setForm] = useState({
     category: "Technical issue",
     subject: "",
@@ -105,6 +104,8 @@ function HelpSupportPage({ onNavigate }) {
     [search],
   );
 
+  const [requestsVersion, setRequestsVersion] = useState(0);
+
   const submitRequest = () => {
     if (!form.subject.trim() || !form.message.trim()) return;
     setConfirmingRequest(true);
@@ -119,6 +120,7 @@ function HelpSupportPage({ onNavigate }) {
         priority: "normal",
       });
       setSubmitted(true);
+      setRequestsVersion((version) => version + 1);
       setSubmitError("");
       setForm({ category: "Technical issue", subject: "", message: "" });
       setConfirmingRequest(false);
@@ -152,11 +154,11 @@ function HelpSupportPage({ onNavigate }) {
         <div className="space-y-5">
           <article className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
             <h2 className="text-xl font-black text-stone-900">
-              Frequently Asked Questions
+              Frequently asked questions
             </h2>
             <label className="mt-4 flex items-center gap-2 rounded-xl bg-stone-100 px-3 py-2.5 text-stone-500">
               <Search className="h-4 w-4" />
-              <input
+              <input maxLength={100}
                 aria-label="Search help topics"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
@@ -172,7 +174,7 @@ function HelpSupportPage({ onNavigate }) {
                 >
                   <button
                     type="button"
-                    onClick={() => setOpenFaq(openFaq === index ? -1 : index)}
+                    onClick={() => setOpenFaq(openFaq === index ? null : index)}
                     className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left font-bold text-stone-800 hover:bg-amber-50"
                   >
                     <span>{question}</span>
@@ -260,7 +262,7 @@ function HelpSupportPage({ onNavigate }) {
               Still need help?
             </p>
             <h2 className="mt-1 text-xl font-black text-stone-900">
-              Contact Support
+              Contact support
             </h2>
           </div>
           <div className="space-y-4 p-5">
@@ -295,7 +297,7 @@ function HelpSupportPage({ onNavigate }) {
             </label>
             <label className="block text-sm font-bold text-stone-700">
               Subject
-              <input
+              <input maxLength={150}
                 value={form.subject}
                 onChange={(event) =>
                   setForm((current) => ({
@@ -309,7 +311,7 @@ function HelpSupportPage({ onNavigate }) {
             </label>
             <label className="block text-sm font-bold text-stone-700">
               Details
-              <textarea
+              <textarea maxLength={2000}
                 value={form.message}
                 onChange={(event) =>
                   setForm((current) => ({
@@ -324,34 +326,20 @@ function HelpSupportPage({ onNavigate }) {
             </label>
             <button
               type="button"
-              className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
-            >
-              <Upload className="h-4 w-4" /> Attach screenshot
-            </button>
-            <button
-              type="button"
               onClick={submitRequest}
               disabled={!form.subject.trim() || !form.message.trim()}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-school-red px-4 py-3 text-sm font-black text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300"
             >
               <Send className="h-4 w-4" /> Submit request
             </button>
-            <div className="border-t border-stone-100 pt-4">
-              <p className="flex items-center gap-2 text-sm font-bold text-stone-700">
-                <Mail className="h-4 w-4 text-school-red" />{" "}
-                support@srtvhs.edu.ph
-              </p>
-              <p className="mt-2 text-xs text-stone-500">
-                Support hours: Monday–Friday, 8:00 AM–5:00 PM
-              </p>
-            </div>
+            <MyRequests refreshKey={requestsVersion} />
           </div>
         </aside>
       </section>
       <LegalLinks onNavigate={onNavigate} />
       <ConfirmDialog
         open={confirmingRequest}
-        title="Submit This Support Request?"
+        title="Submit this help request?"
         message={`Your “${form.subject || "support"}” concern will be sent to the SRTVHS support team under ${form.category}.`}
         confirmLabel="Submit request"
         processingLabel="Submitting..."

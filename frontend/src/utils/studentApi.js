@@ -1,6 +1,8 @@
 import API from "./api";
-import { formatSchoolDate } from "./dateTime";
+import { formatDate, getSchoolDateParts, parsePortalDate } from "./dateTime";
+import { eventKindLabels } from "./calendarEvents";
 import { enrolledSubjects as sampleSubjects } from "../data/courseData";
+import { sectionGrade, sectionLabel, schedule } from "./schedule";
 
 // Student portal <-> backend. `buildStudentData` turns /student/overview into
 // the shapes the student pages used to import from the mock data files
@@ -14,24 +16,62 @@ const subjectImages = Object.fromEntries(
 const subjectImage = (subjectId, name) =>
   subjectImages[name.toLowerCase()] ?? sampleSubjects[subjectId % sampleSubjects.length].image;
 
-const formatDue = (value) =>
-  formatSchoolDate(new Date(value), { month: "short", day: "numeric", year: "numeric" });
-const formatShort = (value) =>
-  formatSchoolDate(new Date(value), { month: "short", day: "numeric" });
+const formatDue = formatDate;
 
 const fullName = (first, last) => `${first ?? ""} ${last ?? ""}`.trim();
 
-// "STEM 11-A" -> "Grade 11"
+// "EDISON" -> "Grade 11" (older names like "STEM 11-A" still read as Grade 11)
 function gradeFromSection(section) {
+  const known = sectionGrade(section);
+  if (known) return known;
   const match = /\b(11|12)\b/.exec(section ?? "");
   return match ? `Grade ${match[1]}` : "Senior High School";
 }
 
-// What a student reads for an assignment's status. "Missing" (past the
-// deadline, nothing submitted) reads as "Not submitted", so students see one
-// plain word instead of due / missing / overdue.
+// "STEM 12-Aristotle" -> "Grade 12 STEM"
+export function gradeAndStrand(section) {
+  // A known section reads "Grade 11 STEM · EDISON".
+  if (schedule.sections.some((item) => item.name === section)) return sectionLabel(section);
+  const grade = gradeFromSection(section);
+  const strand = /^([A-Za-z]+)\s*\d/.exec(section ?? "")?.[1];
+  return strand && grade !== "Senior High School" ? `${grade} ${strand.toUpperCase()}` : grade;
+}
+
+// One definition of an assignment still to do, used by the dashboard To-do
+// and by a subject's Assignments tab so their counts can never drift:
+// pending = nothing handed in and nothing graded. "To submit" is still within
+// its deadline; "Missing" is past it.
+export const isPendingAssignment = (assignment) =>
+  assignment?.status === "To submit" || assignment?.status === "Missing";
+
+// Handed in (on time or late) or already graded: never in the To-do.
+export const isDoneAssignment = (assignment) => !isPendingAssignment(assignment);
+
+// Past its deadline with nothing handed in: left out of the To-do.
+const isOverdueAssignment = (assignment) => assignment?.status === "Missing";
+
+// Every assignment of a subject the student can still act on, soonest
+// deadline first: the To-do leaves out the ones past their deadline, which
+// are the teacher's to open again.
+export const pendingAssignments = (assignments = []) =>
+  assignments
+    .filter((assignment) => isPendingAssignment(assignment) && !isOverdueAssignment(assignment))
+    .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+
+// What a student reads for an assignment's status. Nothing handed in reads
+// "Not submitted" whether or not the deadline has passed, so the dashboard
+// and the Assignments tab say the same thing about the same assignment.
 export function studentStatusLabel(status) {
-  return status === "Missing" || status === "To submit" ? "Not submitted" : status;
+  return status === "To submit" || status === "Missing" ? "Not submitted" : status;
+}
+
+// What the Assignments tab prints for one assignment. The assignment's own
+// status wins, so work handed in a moment ago reads "Submitted" (or
+// "Submitted late") at once; a draft that has not been handed in says so.
+export function assignmentStatusLabel(assignment, savedSubmission) {
+  if (isDoneAssignment(assignment)) return studentStatusLabel(assignment.status);
+  if (savedSubmission?.status === "Draft saved") return "Draft saved";
+  return studentStatusLabel(assignment.status);
 }
 
 // DepEd senior high: 75% is the passing grade.
@@ -41,20 +81,11 @@ export const passingPercent = 75;
 // finished, work submitted, average of graded work and whether it is passing,
 // the next deadline, the competency to review and the last activity.
 function subjectReport(assignments, modules, progressByLesson) {
-  const graded = assignments.filter((item) => item.score !== null);
-  const possible = graded.reduce((sum, item) => sum + item.maxScore, 0);
-  const average = possible ? Math.round((graded.reduce((sum, item) => sum + item.score, 0) / possible) * 100) : null;
-
-  const byCompetency = {};
-  for (const item of graded) {
-    const entry = (byCompetency[item.competency] ??= { earned: 0, possible: 0 });
-    entry.earned += item.score;
-    entry.possible += item.maxScore;
-  }
-  const weakest = Object.entries(byCompetency)
-    .map(([name, { earned, possible: max }]) => ({ name, percent: max ? Math.round((earned / max) * 100) : 0 }))
-    .filter((item) => item.percent < passingPercent)
-    .sort((a, b) => a.percent - b.percent)[0] ?? null;
+  // The teacher's rule (utils/grading and utils/mastery): missing work counts
+  // as 0; ungraded and not-yet-due work is not counted.
+  const workItems = assignments.map((item) => ({ ...item, status: item.gradeStatus }));
+  const average = gradeTotals(workItems).percent;
+  const weakest = studentMastery(workItems).find((item) => item.percent !== null && item.percent < passingPercent) ?? null;
 
   const now = Date.now();
   const open = assignments.filter((item) => item.status === "To submit" || item.status === "Missing");
@@ -105,20 +136,28 @@ export function buildStudentData(overview) {
       id: row.assignment_id,
       classId: row.class_id,
       title: row.title,
-      start: formatShort(row.created_at),
+      start: formatDue(row.created_at),
       due: formatDue(row.due_date),
       dueDate: row.due_date,
-      status: graded ? "Graded" : submitted ? "Submitted" : overdue ? "Missing" : "To submit",
+      status: graded
+        ? "Graded"
+        : submitted
+          ? (submission.late ? "Submitted late" : "Submitted")
+          : overdue ? "Missing" : "To submit",
       allowLate,
       // Past the deadline with late work not accepted: nothing more can be sent.
       closed: overdue && !allowLate && !graded,
       score: graded && submission.score !== null ? Number(submission.score) : null,
       maxScore: row.max_points,
-      competency: row.competency || "General",
+      competency: row.competency ?? "",
+      gradingPeriod: row.grading_period ?? "",
+      // The grading rule's state (utils/grading): what counts toward averages.
+      gradeStatus: graded ? "graded" : submitted ? "ungraded" : overdue ? "missing" : "notDue",
       submittedAt: submitted || graded ? submission.submitted_at : null,
       feedback: graded ? submission.feedback ?? "" : "",
-      type: "File upload",
-      instructions: row.description || "No instructions were added for this assignment.",
+      submissionType: row.submission_type ?? "text_file",
+      type: submissionTypeLabels[row.submission_type ?? "text_file"],
+      instructions: row.description || "No instructions.",
     };
   };
 
@@ -174,8 +213,9 @@ export function buildStudentData(overview) {
       title: row.title,
       description: row.description ?? "",
       term: row.grading_period,
-      // The term is named on the first module of each grading period.
-      startsTerm: list.at(-1)?.term !== row.grading_period,
+      position: row.position,
+      // Set when the teacher uploaded a cover picture (changes with it).
+      coverVersion: row.cover_version ?? null,
       lessons,
       done,
       percent: lessons.length ? Math.round((done / lessons.length) * 100) : 0,
@@ -212,7 +252,7 @@ export function buildStudentData(overview) {
         : lessons.length
           ? Math.round((lessonsDone / lessons.length) * 100)
           : assignments.length ? Math.round((done / assignments.length) * 100) : 0,
-      units: row.name,
+      units: sectionLabel(row.name),
       schedule: row.status === "active" ? days.trim() || "Schedule to be announced" : "Completed",
       fullSchedule: row.schedule ?? "",
       image: subjectImage(row.subject_id, row.subject_name),
@@ -230,6 +270,18 @@ export function buildStudentData(overview) {
     enrolledSubjects.map((subject) => [subject.code, subject.assignments]),
   );
 
+  const attemptsBySubmission = {};
+  for (const row of overview.attempts ?? []) {
+    (attemptsBySubmission[row.submission_id] ??= []).push({
+      attemptNo: row.attempt_no,
+      text: row.submission_text ?? "",
+      fileName: row.file_name ?? null,
+      fileSize: row.file_size ?? null,
+      submittedAt: row.submitted_at ? new Date(row.submitted_at).getTime() : null,
+      late: Boolean(row.late),
+    });
+  }
+
   // Keyed like the old localStorage record: `${subjectCode}:${assignmentId}`.
   const studentSubmissions = {};
   for (const subject of enrolledSubjects) {
@@ -241,12 +293,61 @@ export function buildStudentData(overview) {
         status: row.status === "checked" ? "Graded" : row.status === "pending" ? "Submitted for grading" : "Draft saved",
         attachmentName: row.file_name ?? "",
         fileSize: row.file_size ?? null,
+        viewedAt: row.teacher_viewed_at ? new Date(row.teacher_viewed_at).getTime() : null,
         text: row.submission_text ?? "",
         attempts: row.attempts,
         updatedAt: row.submitted_at ? new Date(row.submitted_at).getTime() : null,
+        late: Boolean(row.late),
+        gradedBy: row.status === "checked" ? row.graded_by_name ?? "" : "",
+        gradedAt: row.status === "checked" && row.checked_at ? new Date(row.checked_at).getTime() : null,
+        previousAttempts: attemptsBySubmission[row.submission_id] ?? [],
       };
     }
   }
+
+  // Everything on the student's calendar: their assignment deadlines and
+  // online quiz deadlines.
+  const subjectByClass = Object.fromEntries(enrolledSubjects.map((subject) => [subject.classId, subject]));
+  const atSchoolTime = (value) => new Date(value).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Manila" });
+  const calendarEvents = [
+    ...(overview.lessons ?? [])
+      .filter((row) => row.kind === "quiz" && row.question_count > 0 && row.due_at)
+      .flatMap((row) => {
+        const module = (overview.modules ?? []).find((item) => item.module_id === row.module_id);
+        const subject = module && subjectByClass[module.class_id];
+        if (!subject) return [];
+        const parts = getSchoolDateParts(new Date(row.due_at));
+        return [{
+          id: `quiz-${row.lesson_id}`,
+          // What the calendar needs to open it.
+          lessonId: row.lesson_id,
+          date: new Date(parts.year, parts.monthIndex, parts.day),
+          time: atSchoolTime(row.due_at),
+          title: row.title,
+          kind: "online_quiz",
+          type: (progressByLesson[row.lesson_id]?.attempts ?? 0) > 0 ? "Online quiz (done)" : eventKindLabels.online_quiz,
+          notes: `Answer it in ${module.title} before the deadline.`,
+          course: subject.name,
+          code: subject.code,
+        }];
+      }),
+    ...enrolledSubjects.flatMap((subject) =>
+      subject.assignments.map((assignment) => ({
+        id: `assignment-${subject.code}-${assignment.id}`,
+        // What the calendar needs to open it: the subject it belongs to and
+        // the assignment's own id.
+        assignmentId: assignment.id,
+        date: parsePortalDate(assignment.due),
+        time: assignment.dueDate ? atSchoolTime(assignment.dueDate) : "",
+        title: assignment.title,
+        kind: "assignment",
+        type: assignment.status === "To submit" ? "Assignment due" : `Assignment (${assignment.status.toLowerCase()})`,
+        notes: "",
+        course: subject.name,
+        code: subject.code,
+      })),
+    ),
+  ].filter((event) => event.date && !Number.isNaN(event.date.getTime()));
 
   // Upcoming due dates that still need work, e.g. ["Oct 5", "Oct 9"].
   const deadlineDates = [
@@ -292,6 +393,7 @@ export function buildStudentData(overview) {
     initials: name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase(),
     email: me.email ?? "",
     username: me.username ?? "",
+    lrn: me.lrn ?? "",
     section,
     gradeLevel: gradeFromSection(section),
     contactNumber: me.contact_number ?? "",
@@ -309,6 +411,7 @@ export function buildStudentData(overview) {
     courseAssignments,
     studentSubmissions,
     deadlineDates,
+    calendarEvents,
     schoolAnnouncements,
     findSubject,
     getCourseModules,
@@ -329,7 +432,10 @@ export const emptyStudentOverview = {
   classmates: [],
 };
 
-import { maxUploadBytes, readFileAsDataUrl } from "./sharedApi";
+import { maxUploadBytes, readFileAsDataUrl, submissionTypeLabels } from "./sharedApi";
+import { gradeTotals } from "./grading";
+import { studentMastery } from "./mastery";
+import { messages } from "./messages.js";
 
 export { maxUploadBytes };
 
@@ -341,7 +447,7 @@ export const studentRequests = {
     const payload = { action };
     if (text !== undefined) payload.text = text;
     if (file) {
-      if (file.size > maxUploadBytes) throw new Error("Files must be 10 MB or smaller.");
+      if (file.size > maxUploadBytes) throw new Error(messages.fileTooLarge);
       payload.file = { name: file.name, type: file.type, data: await readFileAsDataUrl(file) };
     }
     // Up to 10 MB may take minutes on slow mobile data.

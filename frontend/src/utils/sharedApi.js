@@ -8,7 +8,21 @@ export const notificationRequests = {
   list: () => API.get("/notifications").then((response) => response.data.data),
   setRead: (id, isRead) => API.patch(`/notifications/${id}/read`, { is_read: isRead }),
   markAllRead: () => API.patch("/notifications/read-all"),
+  // The trash icon: moved to the Archive, not removed. `archived: false` puts
+  // it back.
+  setArchived: (id, archived) => API.patch(`/notifications/${id}/archive`, { archived }),
+  // "Delete permanently", offered in the Archive only.
   remove: (id) => API.delete(`/notifications/${id}`),
+};
+
+// School Mail: the signed-in person's own inbox (read-only, apart from read / unread).
+export const schoolMailRequests = {
+  list: () => API.get("/school-mail").then((response) => response.data.data),
+  // { unread, recent }: the header badge's count and the newest few messages.
+  summary: () => API.get("/school-mail/unread").then((response) => response.data.data),
+  open: (id) => API.get(`/school-mail/${id}`).then((response) => response.data.data),
+  setRead: (id, read) => API.patch(`/school-mail/${id}/read`, { read }).then((response) => response.data.data),
+  markAllRead: () => API.patch("/school-mail/read-all").then((response) => response.data.data),
 };
 
 export const messageRequests = {
@@ -18,8 +32,6 @@ export const messageRequests = {
     API.get(`/messages/conversations/${conversationId}/messages`).then((response) => response.data.data),
   startDirect: (userId) =>
     API.post("/messages/conversations/direct", { user_id: userId }).then((response) => response.data.data.conversation_id),
-  createGroup: (name, memberIds) =>
-    API.post("/messages/conversations/group", { name, member_ids: memberIds }).then((response) => response.data.data.conversation_id),
   send: (conversationId, body) =>
     API.post(`/messages/conversations/${conversationId}/messages`, { body }).then((response) => response.data.data),
   updateSettings: (conversationId, settings) => API.patch(`/messages/conversations/${conversationId}/settings`, settings),
@@ -28,8 +40,19 @@ export const messageRequests = {
   deleteMessage: (messageId) => API.delete(`/messages/messages/${messageId}`),
 };
 
+// Personal calendar notes (only the signed-in user's own).
+export const calendarNoteRequests = {
+  list: () => API.get("/calendar-notes").then((response) => response.data.data),
+  create: (note) => API.post("/calendar-notes", note).then((response) => response.data.data),
+  update: (noteId, note) => API.put(`/calendar-notes/${noteId}`, note).then((response) => response.data.data),
+  remove: (noteId) => API.delete(`/calendar-notes/${noteId}`),
+};
+
 export const discussionRequests = {
   list: () => API.get("/discussions").then((response) => response.data.data),
+  // New posts (any subject) since the user last opened Peer Learning.
+  activity: () => API.get("/discussions/activity").then((response) => response.data.data),
+  markSeen: () => API.post("/discussions/seen"),
   create: (discussion) => API.post("/discussions", discussion),
   reply: (discussionId, content) => API.post(`/discussions/${discussionId}/replies`, { content }),
   toggleLike: (discussionId) => API.post(`/discussions/${discussionId}/like`),
@@ -58,9 +81,13 @@ async function fileErrorMessage(error, fallback) {
   return apiErrorMessage(error, fallback);
 }
 
-export async function downloadSubmissionFile(submissionId, fileName) {
+// A submitted file's address; attemptNo picks an earlier attempt's file.
+const submissionFilePath = (submissionId, attemptNo) =>
+  attemptNo ? `/student/submissions/${submissionId}/attempts/${attemptNo}/file` : `/student/submissions/${submissionId}/file`;
+
+export async function downloadSubmissionFile(submissionId, fileName, attemptNo = null) {
   try {
-    const response = await API.get(`/student/submissions/${submissionId}/file`, { responseType: "blob", timeout: 5 * 60_000 });
+    const response = await API.get(submissionFilePath(submissionId, attemptNo), { responseType: "blob", timeout: 5 * 60_000 });
     const url = URL.createObjectURL(response.data);
     const link = document.createElement("a");
     link.href = url;
@@ -70,9 +97,99 @@ export async function downloadSubmissionFile(submissionId, fileName) {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
-    throw new Error(await fileErrorMessage(error, "The file could not be downloaded."), { cause: error });
+    throw new Error(await fileErrorMessage(error, "Download failed."), { cause: error });
   }
 }
+
+// A submitted file to show in TraiSki's viewer (only PDFs, pictures and text
+// files are sent for viewing).
+export async function fetchSubmissionPreview(submissionId, attemptNo = null) {
+  try {
+    const response = await API.get(submissionFilePath(submissionId, attemptNo), { params: { view: 1 }, responseType: "blob", timeout: 5 * 60_000 });
+    return response.data;
+  } catch (error) {
+    throw new Error(await fileErrorMessage(error, "Failed to open the file."), { cause: error });
+  }
+}
+
+const fileExtension = (fileName) => (/\.([a-z0-9]+)$/i.exec(fileName ?? "")?.[1] ?? "").toLowerCase();
+
+// How a file can be previewed: "pdf", "image", "text", "docx", "xlsx",
+// "office" (older Word/Excel and PowerPoint: download only) or "other".
+export function filePreviewKind(fileName) {
+  const extension = fileExtension(fileName);
+  if (extension === "pdf") return "pdf";
+  if (["png", "jpg", "jpeg", "gif", "webp"].includes(extension)) return "image";
+  if (extension === "txt") return "text";
+  if (extension === "docx") return "docx";
+  if (extension === "xlsx") return "xlsx";
+  if (["doc", "ppt", "pptx", "xls"].includes(extension)) return "office";
+  return "other";
+}
+
+// Times a student may submit one assignment (the server enforces it too).
+export const submissionAttemptLimit = 2;
+
+// What students hand in for an assignment (the teacher's choice).
+export const submissionTypeLabels = {
+  text: "Written answer",
+  file: "File upload",
+  text_file: "Written answer or file",
+};
+
+// Which parts of a submission to show: a part the assignment requires always
+// shows (with "No ... submitted" when empty); an optional part ("written
+// answer or file") shows only when the student handed it in.
+export function submissionParts(type, hasText, hasFile) {
+  if (type === "text") return { showsText: true, showsFile: hasFile };
+  if (type === "file") return { showsText: hasText, showsFile: true };
+  const nothing = !hasText && !hasFile;
+  return { showsText: hasText || nothing, showsFile: hasFile || nothing };
+}
+
+export function countWords(text) {
+  const trimmed = String(text ?? "").trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
+const fileTypeLabels = {
+  pdf: "PDF", doc: "Word", docx: "Word", ppt: "PowerPoint", pptx: "PowerPoint", xls: "Excel", xlsx: "Excel",
+  txt: "Text", png: "PNG image", jpg: "JPG image", jpeg: "JPG image", gif: "GIF image", webp: "WebP image", zip: "ZIP",
+};
+export const fileTypeLabel = (fileName) => fileTypeLabels[fileExtension(fileName)] ?? "File";
+
+export function formatFileSize(bytes) {
+  if (!bytes && bytes !== 0) return "";
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// A protected file (a module's handout or material) for TraiSki's viewer.
+export async function fetchFileBlob(path) {
+  try {
+    const response = await API.get(path, { responseType: "blob", timeout: 5 * 60_000 });
+    return response.data;
+  } catch (error) {
+    throw new Error(await fileErrorMessage(error, "Failed to open the file."), { cause: error });
+  }
+}
+
+// Saves a protected file under its own name.
+export async function downloadFile(path, fileName) {
+  const blob = await fetchFileBlob(path).catch((error) => {
+    throw new Error(error.message.replace("opened", "downloaded"), { cause: error });
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName || "file";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export const moduleHandoutPath = (moduleId) => `/student/modules/${moduleId}/handout`;
+export const moduleMaterialPath = (materialId) => `/student/materials/${materialId}/file`;
 
 // Opens a teacher's material (PowerPoint, extra handout) like a handout.
 export function openModuleMaterial(materialId, fileName) {
@@ -106,7 +223,7 @@ async function openModuleFile(path, fileName) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
     viewer?.close();
-    throw new Error(await fileErrorMessage(error, "The file could not be opened."), { cause: error });
+    throw new Error(await fileErrorMessage(error, "Failed to open the file."), { cause: error });
   }
 }
 
@@ -114,7 +231,7 @@ export function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("The file could not be read. Please choose it again."));
+    reader.onerror = () => reject(new Error("Invalid file."));
     reader.readAsDataURL(file);
   });
 }

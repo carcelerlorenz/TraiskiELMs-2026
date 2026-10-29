@@ -6,6 +6,8 @@ import {
   teacherRequests,
 } from "../utils/teacherApi";
 import useVisibleInterval from "./useVisibleInterval";
+import { loadGradingPeriods } from "../utils/gradingPeriods";
+import { loadSchedule } from "../utils/schedule";
 
 function toProfile(row) {
   return {
@@ -28,7 +30,7 @@ function toProfile(row) {
 const blank = { key: null, overview: emptyOverview, profile: null, error: "" };
 
 // Loads the signed-in teacher's classes and profile from the backend.
-// `sessionKey` identifies the sign-in (null when no teacher is signed in), so a
+// `sessionKey` identifies the sign-in (null when no teacher is logged in), so a
 // new sign-in never shows the previous teacher's data. Actions write through
 // the API and then reload; they throw an Error whose message is ready to show.
 export default function useTeacherStore(sessionKey) {
@@ -38,10 +40,10 @@ export default function useTeacherStore(sessionKey) {
 
   useEffect(() => {
     if (!sessionKey) return;
-    Promise.all([teacherRequests.overview(), teacherRequests.profile()]).then(
+    Promise.all([teacherRequests.overview(), teacherRequests.profile(), loadGradingPeriods(), loadSchedule()]).then(
       ([overview, profile]) => setState({ key: sessionKey, overview, profile: toProfile(profile), error: "" }),
       (error) =>
-        setState({ ...blank, key: sessionKey, error: apiErrorMessage(error, "Your classes could not be loaded.") }),
+        setState({ ...blank, key: sessionKey, error: apiErrorMessage(error, "Failed to load classes.") }),
     );
   }, [sessionKey]);
 
@@ -52,17 +54,17 @@ export default function useTeacherStore(sessionKey) {
         (error) =>
           setState((previous) => ({
             ...previous,
-            error: apiErrorMessage(error, "Your classes could not be loaded."),
+            error: apiErrorMessage(error, "Failed to load classes."),
           })),
       ),
     [],
   );
 
   const retry = useCallback(() => {
-    Promise.all([teacherRequests.overview(), teacherRequests.profile()]).then(
+    Promise.all([teacherRequests.overview(), teacherRequests.profile(), loadGradingPeriods(), loadSchedule()]).then(
       ([overview, profile]) => setState({ key: sessionKey, overview, profile: toProfile(profile), error: "" }),
       (error) =>
-        setState((previous) => ({ ...previous, error: apiErrorMessage(error, "Your classes could not be loaded.") })),
+        setState((previous) => ({ ...previous, error: apiErrorMessage(error, "Failed to load classes.") })),
     );
   }, [sessionKey]);
 
@@ -96,17 +98,17 @@ export default function useTeacherStore(sessionKey) {
 
     return {
       createAssignment: (classId, form) =>
-        run(() => teacherRequests.createAssignment(classId, form), "Could not create the assignment."),
+        run(() => teacherRequests.createAssignment(classId, form), "Failed to create the assignment."),
       updateAssignment: (assignmentId, form) =>
-        run(() => teacherRequests.updateAssignment(assignmentId, form), "Could not save the assignment."),
+        run(() => teacherRequests.updateAssignment(assignmentId, form), "Failed to save the assignment."),
       archiveAssignment: (assignmentId) =>
-        run(() => teacherRequests.archiveAssignment(assignmentId), "Could not archive the assignment."),
+        run(() => teacherRequests.archiveAssignment(assignmentId), "Failed to archive the assignment."),
       giveAssignment: (assignmentId, details) =>
-        run(() => teacherRequests.giveAssignment(assignmentId, details), "Could not give the assignment."),
+        run(() => teacherRequests.giveAssignment(assignmentId, details), "Failed to give the assignment."),
       takeBackAssignment: (assignmentId) =>
-        run(() => teacherRequests.takeBackAssignment(assignmentId), "Could not take back the assignment."),
+        run(() => teacherRequests.takeBackAssignment(assignmentId), "Failed to take back the assignment."),
       saveQuizSettings: (lessonId, settings) =>
-        run(() => teacherRequests.saveQuizSettings(lessonId, settings), "Could not save the quiz settings."),
+        run(() => teacherRequests.saveQuizSettings(lessonId, settings), "Failed to save the quiz settings."),
       // Sends the grade time this teacher last saw. If another teacher graded
       // it since, the server refuses; the page reloads to show their grade.
       saveGrade: async (assignmentId, studentId, score, feedback) => {
@@ -117,39 +119,49 @@ export default function useTeacherStore(sessionKey) {
           await teacherRequests.saveGrade(assignmentId, studentId, score, feedback, seen?.checked_at ?? null);
         } catch (error) {
           if (error.response?.data?.code === "GRADE_CHANGED") await reload();
-          throw new Error(apiErrorMessage(error, "Could not save the grade."), { cause: error });
+          throw new Error(apiErrorMessage(error, "Failed to save grade."), { cause: error });
         }
         await reload();
       },
       createModule: (classId, form) =>
-        run(() => teacherRequests.createModule(classId, form), "Could not create the module."),
-      updateModule: (moduleId, changes) =>
-        run(() => teacherRequests.updateModule(moduleId, changes), "Could not save the module."),
+        run(async () => {
+          const response = await teacherRequests.createModule(classId, form);
+          if (form.cover) await teacherRequests.saveCover(response.data.data.module_id, form.cover);
+        }, "Failed to create the module."),
+      // cover: undefined = keep, null = remove, data URL = replace
+      updateModule: (moduleId, changes, cover) =>
+        run(async () => {
+          await teacherRequests.updateModule(moduleId, changes);
+          if (cover) await teacherRequests.saveCover(moduleId, cover);
+          else if (cover === null) await teacherRequests.removeCover(moduleId);
+        }, "Failed to save the module."),
       archiveModule: (moduleId) =>
-        run(() => teacherRequests.archiveModule(moduleId), "Could not archive the module."),
+        run(() => teacherRequests.archiveModule(moduleId), "Failed to archive the module."),
+      restoreModule: (moduleId) =>
+        run(() => teacherRequests.restoreModule(moduleId), "Failed to restore the module."),
       saveHandout: (moduleId, file) =>
-        run(() => teacherRequests.saveHandout(moduleId, file), "Could not upload the handout."),
+        run(() => teacherRequests.saveHandout(moduleId, file), "Upload failed."),
       removeHandout: (moduleId) =>
-        run(() => teacherRequests.removeHandout(moduleId), "Could not remove the handout."),
+        run(() => teacherRequests.removeHandout(moduleId), "Failed to remove the handout."),
       addMaterial: (moduleId, title, file) =>
-        run(() => teacherRequests.addMaterial(moduleId, title, file), "Could not upload the file."),
+        run(() => teacherRequests.addMaterial(moduleId, title, file), "Upload failed."),
       removeMaterial: (materialId) =>
-        run(() => teacherRequests.removeMaterial(materialId), "Could not remove the file."),
+        run(() => teacherRequests.removeMaterial(materialId), "Failed to remove the file."),
       // Posts the same announcement to each of the given sections.
       postAnnouncement: (sections, title, message) =>
         run(
           () => Promise.all(sections.map((section) => teacherRequests.postAnnouncement(section, title, message))),
-          "Could not post the announcement.",
+          "Failed to post the announcement.",
         ),
       setTermHidden: (section, period, hidden) =>
-        run(() => teacherRequests.setTermHidden(section.id, period, hidden), "Could not change what students see."),
+        run(() => teacherRequests.setTermHidden(section.id, period, hidden), "Failed to update visibility."),
       removeAnnouncement: (announcementId) =>
-        run(() => teacherRequests.removeAnnouncement(announcementId), "Could not remove the announcement."),
+        run(() => teacherRequests.removeAnnouncement(announcementId), "Failed to remove the announcement."),
       submitConcern: async (concern) => {
         try {
           await teacherRequests.submitConcern(concern);
         } catch (error) {
-          throw new Error(apiErrorMessage(error, "Could not send your concern."), { cause: error });
+          throw new Error(apiErrorMessage(error, "Failed to submit help request."), { cause: error });
         }
       },
       saveProfile: async (changes) => {
@@ -157,7 +169,7 @@ export default function useTeacherStore(sessionKey) {
           const row = await teacherRequests.saveProfile(changes);
           setState((previous) => ({ ...previous, profile: toProfile(row) }));
         } catch (error) {
-          throw new Error(apiErrorMessage(error, "Could not save your profile."), { cause: error });
+          throw new Error(apiErrorMessage(error, "Failed to save profile."), { cause: error });
         }
       },
     };

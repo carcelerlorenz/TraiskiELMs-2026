@@ -1,13 +1,14 @@
 import bcrypt from "bcrypt";
 import mysql from "mysql2/promise";
 import dotenv from "dotenv";
+import { sampleAnswer } from "./sampleAnswers.js";
 
 dotenv.config();
 
 // Adds the portal's example school data (the sample people, classes, work,
 // posts and messages the frontend used to show) as real database records.
 // Every example person gets an account: username firstname.lastname,
-// password from SEED_EXAMPLE_PASSWORD (12345 outside production). Nothing
+// password from SEED_EXAMPLE_PASSWORD (Srtvhs@2026 outside production). Nothing
 // existing is changed or removed, except that the
 // student123 demo login is also enrolled in the STEM 11-A classes, and the
 // teacher123 demo logins co-teach the teacher portal's example classes
@@ -24,8 +25,8 @@ dotenv.config();
 // Run with: npm run seed:examples (after npm run migrate)
 
 // Password for the new example accounts: SEED_EXAMPLE_PASSWORD in .env. The
-// easy default "12345" is only allowed outside production.
-const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "12345");
+// default "Srtvhs@2026" is only allowed outside production.
+const password = process.env.SEED_EXAMPLE_PASSWORD || (process.env.NODE_ENV === "production" ? "" : "Srtvhs@2026");
 if (!password) {
     console.error("Set SEED_EXAMPLE_PASSWORD in .env before adding example accounts in production.");
     process.exit(1);
@@ -128,7 +129,7 @@ const moduleTopics = {
 const feedbackLines = ["Well organized and clearly explained.", "Good work. Review the rubric for the last item.", "Complete and accurate.", "Nice effort. Add more supporting details next time."];
 
 // The sections the teacher portal used to show for its one example teacher
-// (Adrian Cruz, signed in as teacher123@srtvhs.edu.ph).
+// (Adrian Cruz, logged in as teacher123@srtvhs.edu.ph).
 const teachingLoad = [
     ["ORALCOM", "STEM 11-A"], ["ORALCOM", "STEM 11-B"], ["ORALCOM", "STEM 11-C"],
     ["GENMATH", "STEM 11-A"], ["GENMATH", "STEM 11-B"],
@@ -232,9 +233,9 @@ async function addSchoolExamples(db) {
                 const created = at(Math.min(dueDays, 0) - 7);
                 const assignmentId = await insert(
                     `INSERT INTO assignments (subject_id, class_id, created_by, title, description, due_date, max_points, grading_period, competency, status, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, 'Prelim', ?, 'visible', ?)`,
+                     VALUES (?, ?, ?, ?, ?, ?, ?, '1st Term', ?, 'visible', ?)`,
                     [subjectIds[record.code], record.classId, record.teacherId, title,
-                        `Complete ${title.toLowerCase()} using the instructions discussed in class. Show your work clearly and upload one PDF copy before the deadline.`,
+                        `Complete ${title.toLowerCase()} using the instructions discussed in class. Show your work clearly and submit it before the deadline.`,
                         due, points, competency, created]
                 );
 
@@ -258,7 +259,7 @@ async function addSchoolExamples(db) {
                     await db.query(
                         `INSERT INTO submissions (assignment_id, student_id, submission_text, status, attempts, score, feedback, submitted_at, checked_at, checked_by)
                          VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
-                        [assignmentId, student.id, `${student.first}'s answer for ${title}.`, plan.graded ? "checked" : "pending",
+                        [assignmentId, student.id, sampleAnswer(title, seedIndex, student.first), plan.graded ? "checked" : "pending",
                             plan.graded ? Math.min(points, plan.score) : null, plan.graded ? feedbackLines[seedIndex % feedbackLines.length] : null,
                             submittedAt, plan.graded ? at(dueDays + 2) : null, plan.graded ? record.teacherId : null]
                     );
@@ -270,8 +271,8 @@ async function addSchoolExamples(db) {
         for (const record of classRecords.filter((item) => item.status === "active" && moduleTopics[item.code])) {
             for (const [index, [title, description]] of moduleTopics[record.code].entries()) {
                 await db.query(
-                    "INSERT INTO modules (class_id, title, description, lessons, position, published, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    [record.classId, title, description, JSON.stringify([`${index + 1}.1 Lesson Guide`, `${index + 1}.2 Learning Activity`, `${index + 1}.3 Knowledge Check`]),
+                    "INSERT INTO modules (class_id, title, description, lessons, position, grading_period, published, created_by) VALUES (?, ?, ?, ?, ?, '1st Term', ?, ?)",
+                    [record.classId, title, description, JSON.stringify([`${index + 1}.1 Lesson Guide`, `${index + 1}.2 Learning Activity`, `${index + 1}.3 Quiz`]),
                         index + 1, index < 2 ? 1 : 0, record.teacherId]
                 );
             }
@@ -283,8 +284,8 @@ async function addSchoolExamples(db) {
             "INSERT INTO announcements (created_by, title, content, audience, class_id, status, created_at) VALUES ?",
             [[
                 [adminId, "STEM General Assembly", "The STEM assembly will be held on Friday at 9:00 AM.", "All users", null, "published", at(0, -2)],
-                [adminId, "Faculty Portal Maintenance", "Teacher tools will undergo a short maintenance window after class hours.", "Teachers", null, "published", at(-1, -4)],
-                [adminId, "STEM 11-A Submission Reminder", "Complete all missing first-quarter activities before the review week.", "STEM 11-A", oral11A.classId, "published", at(-14)],
+                [adminId, "Teacher Portal Maintenance", "Teacher tools will undergo a short maintenance window after class hours.", "Teachers", null, "published", at(-1, -4)],
+                [adminId, "STEM 11-A Submission Reminder", "Complete all missing first-term activities before the review week.", "STEM 11-A", oral11A.classId, "published", at(-14)],
                 ...["STEM 11-A", "STEM 11-B", "STEM 11-C"].flatMap((section) => {
                     const record = classOf("ORALCOM", section);
                     return [
@@ -351,10 +352,10 @@ async function addSchoolExamples(db) {
         });
         await addDiscussion({
             author: "bea.villanueva", subject: "ELS", type: "Resource", title: "Laboratory safety reviewer", body: "Here is a summary based on our class notes and the posted module.", created: at(-1),
-            replies: [{ author: "nicole.ramos", text: "The linked file looks unrelated and suspicious.", reports: [{ by: "daniel.santos", reason: "Suspicious or harmful link", details: "The comment appears to refer students to an unrelated external file." }] }]
+            replies: [{ author: "nicole.ramos", text: "Full reviewer here, just download and open it: https://free-reviewer-download.example/lab-safety.exe", reports: [{ by: "daniel.santos", reason: "Suspicious or harmful link", details: "The comment appears to refer students to an unrelated external file." }] }]
         });
         await addDiscussion({
-            author: "joshua.cruz", subject: "GENMATH", type: "Resource", title: "Repeated promotional link", body: "Visit this unrelated page for prizes.", status: "hidden", created: at(-14),
+            author: "joshua.cruz", subject: "GENMATH", type: "Resource", title: "Repeated promotional link", body: "Get free load and prizes, just log in here: https://free-load-prizes.example/claim", status: "hidden", created: at(-14),
             reports: [
                 { by: "maria.reyes", reason: "Spam or unrelated content", details: "Promotional content unrelated to the lesson." },
                 { by: "nicole.ramos", reason: "Suspicious or harmful link", details: "The link may be unsafe." },
@@ -402,7 +403,7 @@ async function addSchoolExamples(db) {
             "INSERT INTO activity_logs (actor_id, action, target, category, created_at) VALUES ?",
             [[
                 [adminId, "Class created", "STEM 12-B • Personal Development", "Class", at(-15)],
-                [adminId, "Account deactivated", "Bea Villanueva", "User", at(-14)],
+                [adminId, "Account archived", "Bea Villanueva", "User", at(-14)],
                 [adminId, "Content hidden", "Functions Problem Set", "Content", at(-1, -3)],
                 [adminId, "Support concern updated", "Adrian Cruz • In Progress", "Support", at(-1, -2)],
                 [adminId, "Announcement posted", "STEM General Assembly", "Announcement", at(0, -2)],
@@ -413,7 +414,7 @@ async function addSchoolExamples(db) {
 
         const studentTotal = Object.values(sections).flat().length;
         console.log(`Added example data: ${teachers.length} teachers, ${studentTotal} students, ${subjects.length} subjects, ${classes.length} classes.`);
-        console.log(`Sign in with any example account, e.g. adrian.cruz or juan.delacruz, password ${password}.`);
+        console.log(`Log in with any example account, e.g. adrian.cruz or juan.delacruz, password ${password}.`);
     } catch (error) {
         await db.rollback().catch(() => {});
         throw error;
@@ -510,7 +511,7 @@ async function addTeacherExamples(db) {
                 .slice(0, 3)
                 .map((item, index) => [teacherId, `${item.class_name} • ${item.subject_code}`, `${item.first_name} ${item.last_name} submitted ${item.title}`, "Assignment", "Assignments", item.class_id, item.assignment_id, index < 2 ? 0 : 1, item.submitted_at]),
             [teacherId, "Peer Learning", "A discussion in Oral Communication was reported for review.", "Community", "Peer Learning", null, null, 1, at(0, -3)],
-            [teacherId, "School announcement", "Faculty Portal Maintenance", "Announcement", null, null, null, 1, at(-1, -4)],
+            [teacherId, "School announcement", "Teacher Portal Maintenance", "Announcement", null, null, null, 1, at(-1, -4)],
         ]);
         await db.query(
             "INSERT INTO notifications (user_id, title, message, category, link_page, class_id, assignment_id, is_read, created_at) VALUES ?",

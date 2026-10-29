@@ -1,6 +1,9 @@
 import dotenv from "dotenv";
+import { refreshGradingPeriods } from "./utils/gradingPeriods.js";
 import app from "./app.js";
 import pool from "./config/database.js";
+import { smsDemoMode } from "./utils/sms.js";
+import { startRetentionJob } from "./utils/privacy.js";
 
 dotenv.config();
 
@@ -46,8 +49,14 @@ async function startServer() {
 
         connection.release();
 
+        // The admin's grading periods (utils/gradingPeriods.js).
+        await refreshGradingPeriods();
+
         const server = app.listen(PORT, () => {
             console.log(`TraiSki server running on port ${PORT}`);
+            if (smsDemoMode) {
+                console.warn("SMS is in demo mode (no SEMAPHORE_API_KEY or PHILSMS_API_TOKEN): codes are not texted. They show on the page only for a browser on this computer, never in production. Do not put TraiSki online like this.");
+            }
         });
 
         // Stalled clients cannot hold connections open: headers must arrive
@@ -55,6 +64,9 @@ async function startServer() {
         // included) within 5 minutes.
         server.headersTimeout = 20_000;
         server.requestTimeout = 300_000;
+
+        // Deletes records past their retention period (utils/privacy.js).
+        startRetentionJob();
 
     } catch (error) {
 

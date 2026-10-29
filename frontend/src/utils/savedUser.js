@@ -16,3 +16,11 @@ export function savedUserName() {
 export function savedUserFirstName() {
   return savedUser()?.first_name?.trim() ?? "";
 }
+
+// The System Owner (super admin): the one admin who manages admin accounts.
+export const savedUserIsOwner = () => Boolean(savedUser()?.isOwner);
+
+// The Super Admin and admins log in with the password alone, so theirs needs
+// 12 characters (the server checks the same).
+export const savedUserMinPasswordLength = () =>
+  savedUserIsOwner() || String(savedUser()?.role ?? "").toLowerCase() === "admin" ? 12 : 8;

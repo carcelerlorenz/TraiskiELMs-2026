@@ -11,10 +11,16 @@
     "migrate": "node src/scripts/migrate.js",
     "seed:demo": "node src/scripts/seedDemoAccounts.js",
     "seed:examples": "node src/scripts/seedExamples.js",
+    "seed:answers": "node src/scripts/refreshSampleAnswers.js",
+    "seed:grade12": "node src/scripts/seedGrade12.js",
     "seed:lessons": "node src/scripts/seedLessons.js",
     "seed:handout": "node src/scripts/seedHandout.js",
+    "seed:photos": "node src/scripts/seedSamplePhotos.js",
+    "seed:owner": "node src/scripts/seedOwner.js",
     "sync:rubrics": "node src/scripts/syncRubrics.js",
     "backup": "node src/scripts/backup.js",
+    "uploads:store": "node src/scripts/storeUploads.js",
+    "sync:live": "node src/scripts/syncFromLive.js",
     "test": "node --test"
   },
   "keywords": [],
@@ -26,7 +32,9 @@
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "jsonwebtoken": "^9.0.3",
-    "mysql2": "^3.24.4"
+    "mysql2": "^3.24.4",
+    "nodemailer": "^10.2.1",
+    "sharp": "^0.35.5"
   },
   "devDependencies": {
     "nodemon": "^3.1.14"

@@ -1,12 +1,15 @@
+import fs from "fs/promises";
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { getClassStudentIds, notifyUsers } from "../utils/notify.js";
 import { taughtBy } from "../utils/classAccess.js";
-import { gradingPeriods, syncLessonRows } from "../utils/lessons.js";
-import { removeUpload, saveUpload, UploadError } from "../utils/files.js";
+import { syncLessonRows } from "../utils/lessons.js";
+import { currentGradingPeriod, gradingPeriods } from "../utils/gradingPeriods.js";
+import { handoutExtensions, removeUpload, resolveUpload, saveUpload, UploadError, uploadOnDisk } from "../utils/files.js";
+import { saveCoverImage } from "../utils/images.js";
 import { syncActivityPoints } from "../utils/rubric.js";
-import { maskBlockedWords } from "../utils/profanity.js";
+import { rejectInappropriate } from "../utils/profanity.js";
 
 // Returns the class if it is active and taught (or co-taught) by this teacher, otherwise null.
 async function findOwnClass(teacherId, classId) {
@@ -23,11 +26,11 @@ async function findOwnClass(teacherId, classId) {
 async function findOwnAssignment(teacherId, assignmentId) {
     const [rows] = await pool.query(
         `SELECT a.assignment_id, a.title, a.class_id, a.module_id, a.max_points, a.assigned_at,
-                s.subject_code, s.subject_name, c.name AS class_name
+                c.subject_id, s.subject_code, s.subject_name, c.name AS class_name
          FROM assignments a
          JOIN classes c ON c.class_id = a.class_id
          JOIN subjects s ON s.subject_id = c.subject_id
-         WHERE a.assignment_id = ? AND ${taughtBy} AND a.status <> 'archived'`,
+         WHERE a.assignment_id = ? AND ${taughtBy} AND a.status <> 'archived' AND c.status = 'active'`,
         [assignmentId, teacherId, teacherId]
     );
     return rows[0] ?? null;
@@ -38,7 +41,7 @@ async function findOwnModule(teacherId, moduleId) {
         `SELECT m.module_id, m.title, m.class_id, m.lessons, m.grading_period
          FROM modules m
          JOIN classes c ON c.class_id = m.class_id
-         WHERE m.module_id = ? AND ${taughtBy} AND m.status <> 'archived'`,
+         WHERE m.module_id = ? AND ${taughtBy} AND m.status <> 'archived' AND c.status = 'active'`,
         [moduleId, teacherId, teacherId]
     );
     return rows[0] ?? null;
@@ -56,13 +59,17 @@ function badRequest(res, message) {
 class UserError extends Error {}
 
 // `needsDue`: given assignments need a deadline; pre-made ones have none yet.
+// What students hand in: a written response, a file, or both.
+const submissionTypes = ["text", "file", "text_file"];
+
 function validateAssignment(body, { needsDue = true } = {}) {
     const maxPoints = Number(body.max_points ?? 100);
     if (!body.title?.trim()) return "Assignment title is required.";
-    if (body.title.trim().length > 200) return "The title must be 200 characters or fewer.";
-    if (needsDue && (!body.due_date || Number.isNaN(new Date(body.due_date).getTime()))) return "A valid due date is required.";
-    if (!Number.isInteger(maxPoints) || maxPoints < 1 || maxPoints > 1000) return "Points must be a whole number from 1 to 1000.";
-    if (body.grading_period && !gradingPeriods.includes(body.grading_period)) return "Choose a valid grading period.";
+    if (body.title.trim().length > 200) return "Title: maximum 200 characters.";
+    if (needsDue && (!body.due_date || Number.isNaN(new Date(body.due_date).getTime()))) return "Invalid due date.";
+    if (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100) return "Points must be 10 to 100.";
+    if (body.grading_period && !gradingPeriods.includes(body.grading_period)) return "Invalid grading period.";
+    if (body.submission_type && !submissionTypes.includes(body.submission_type)) return "Submission type is required.";
     return "";
 }
 
@@ -107,14 +114,15 @@ export async function getOverview(req, res) {
         if (classIds.length === 0) {
             return res.status(200).json({
                 success: true,
-                data: { classes: [], roster: [], assignments: [], submissions: [], modules: [], announcements: [], hiddenTerms: [], lessonProgress: [], moduleCompletions: [], materials: [] }
+                data: { classes: [], roster: [], assignments: [], submissions: [], modules: [], announcements: [], hiddenTerms: [], lessonProgress: [], moduleCompletions: [], materials: [], competencies: [], attempts: [] }
             });
         }
 
         const [roster] = await pool.query(
-            `SELECT e.class_id, e.enrolled_at, u.user_id, u.first_name, u.last_name
+            `SELECT e.class_id, e.enrolled_at, u.user_id, u.first_name, u.last_name, p.lrn
              FROM class_enrollments e
              JOIN users u ON u.user_id = e.student_id
+             LEFT JOIN user_profiles p ON p.user_id = u.user_id
              WHERE e.class_id IN (?) AND u.status = 'active'
              ORDER BY u.last_name, u.first_name`,
             [classIds]
@@ -122,7 +130,7 @@ export async function getOverview(req, res) {
 
         const [assignments] = await pool.query(
             `SELECT assignment_id, class_id, module_id, title, description, due_date, allow_late, max_points,
-                    grading_period, competency, status, assigned_at, created_at
+                    grading_period, competency, submission_type, status, assigned_at, created_at
              FROM assignments
              WHERE class_id IN (?) AND status <> 'archived'
              ORDER BY due_date, assignment_id`,
@@ -132,20 +140,63 @@ export async function getOverview(req, res) {
         const assignmentIds = assignments.map((item) => item.assignment_id);
         const [submissions] = assignmentIds.length
             ? await pool.query(
-                `SELECT submission_id, assignment_id, student_id, file_name, file_path,
-                        submission_text, status, score, feedback, submitted_at, late, checked_at
+                `SELECT submission_id, assignment_id, student_id, file_name, file_path, file_size,
+                        submission_text, status, attempts, score, feedback, submitted_at, late, checked_at, teacher_viewed_at
                  FROM submissions
                  WHERE assignment_id IN (?) AND status <> 'draft'`,
                 [assignmentIds]
             )
             : [[]];
 
+        // Earlier attempts of these submissions (kept when a student submits again).
+        const submissionIds = submissions.map((row) => row.submission_id);
+        const [attempts] = submissionIds.length
+            ? await pool.query(
+                `SELECT submission_id, attempt_no, submission_text, file_name, file_size, submitted_at, late
+                 FROM submission_attempts
+                 WHERE submission_id IN (?)
+                 ORDER BY submission_id, attempt_no`,
+                [submissionIds]
+            )
+            : [[]];
+
+        // Older submissions were saved without their size: read it from the
+        // file once and keep it.
+        for (const row of submissions) {
+            if (!row.file_path || row.file_size !== null) continue;
+            const fullPath = resolveUpload(row.file_path);
+            const stat = (await uploadOnDisk(fullPath)) ? await fs.stat(fullPath).catch(() => null) : null;
+            if (!stat) continue;
+            row.file_size = stat.size;
+            await pool.query("UPDATE submissions SET file_size = ? WHERE submission_id = ?", [stat.size, row.submission_id]);
+        }
+
+        // Learning competencies already used in these subjects (by any
+        // teacher), for the assignment form's list.
+        const [competencies] = await pool.query(
+            `SELECT DISTINCT subject_id, competency
+             FROM assignments
+             WHERE subject_id IN (SELECT subject_id FROM classes WHERE class_id IN (?))
+               AND competency IS NOT NULL AND competency <> '' AND status <> 'archived'
+             ORDER BY competency`,
+            [classIds]
+        );
+
         const [modules] = await pool.query(
             `SELECT module_id, class_id, title, description, lessons, position, grading_period, published, status,
-                    handout_name, handout_size
+                    handout_name, handout_size, LEFT(MD5(cover_path), 12) AS cover_version
              FROM modules
              WHERE class_id IN (?) AND status <> 'archived'
              ORDER BY position, module_id`,
+            [classIds]
+        );
+
+        // Archived modules, so the teacher can restore one archived by mistake.
+        const [archivedModules] = await pool.query(
+            `SELECT module_id, class_id, title, grading_period, updated_at
+             FROM modules
+             WHERE class_id IN (?) AND status = 'archived'
+             ORDER BY updated_at DESC`,
             [classIds]
         );
 
@@ -201,7 +252,7 @@ export async function getOverview(req, res) {
 
         res.status(200).json({
             success: true,
-            data: { classes, roster, assignments, submissions, modules, lessons, announcements, hiddenTerms, lessonProgress, moduleCompletions, materials }
+            data: { classes, roster, assignments, submissions, modules, archivedModules, lessons, announcements, hiddenTerms, lessonProgress, moduleCompletions, materials, competencies, attempts }
         });
 
     } catch (error) {
@@ -210,7 +261,7 @@ export async function getOverview(req, res) {
 
         res.status(500).json({
             success: false,
-            message: "Failed to load your classes."
+            message: "Failed to load classes."
         });
     }
 }
@@ -272,6 +323,19 @@ async function inTransaction(work) {
 }
 
 
+// "Minerals & Rocks" and "minerals and rocks" are one competency: a name that
+// matches one already used in the subject takes that spelling.
+const competencyKey = (name) => String(name ?? "").toLowerCase().replace(/&/g, " and ").replace(/\s+/g, " ").trim();
+async function subjectCompetency(subjectId, raw) {
+    const name = String(raw ?? "").replace(/\s+/g, " ").trim().slice(0, 150);
+    if (!name) return null;
+    const [rows] = await pool.query(
+        "SELECT DISTINCT competency FROM assignments WHERE subject_id = ? AND competency IS NOT NULL",
+        [subjectId]
+    );
+    return rows.find((row) => competencyKey(row.competency) === competencyKey(name))?.competency ?? name;
+}
+
 // CREATE ASSIGNMENT in one of the teacher's classes.
 // body: title, description, due_date, max_points, grading_period, competency,
 //       module_id (optional: the module it belongs to; its term is used),
@@ -282,9 +346,11 @@ export async function createAssignment(req, res) {
         if (!classRecord) return notFound(res, "Class not found.");
 
         const give = req.body.give !== false;
-        const problem = validateAssignment(req.body, { needsDue: give });
+        const problem = validateAssignment(req.body, { needsDue: give })
+            || (give && new Date(req.body.due_date).getTime() <= Date.now() ? "The deadline must be later than now." : "");
         if (problem) return badRequest(res, problem);
         const title = req.body.title.trim();
+        const competency = await subjectCompetency(classRecord.subject_id, req.body.competency);
 
         let moduleRecord = null;
         if (req.body.module_id) {
@@ -302,13 +368,13 @@ export async function createAssignment(req, res) {
                 if (lessons.includes(title)) {
                     throw new UserError(`“${moduleRecord.title}” already has a page named “${title}”. Use a different title.`);
                 }
-                if (lessons.length >= 50) throw new UserError("This module already has 50 pages.");
+                if (lessons.length >= 50) throw new UserError("Maximum 50 pages per module.");
             }
 
             const [result] = await connection.query(
                 `INSERT INTO assignments
-                    (subject_id, class_id, module_id, created_by, title, description, due_date, allow_late, max_points, grading_period, competency, assigned_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    (subject_id, class_id, module_id, created_by, title, description, due_date, allow_late, max_points, grading_period, competency, submission_type, assigned_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     classRecord.subject_id,
                     classRecord.class_id,
@@ -319,8 +385,9 @@ export async function createAssignment(req, res) {
                     give ? new Date(req.body.due_date) : null,
                     req.body.allow_late === false ? 0 : 1,
                     Number(req.body.max_points ?? 100),
-                    moduleRecord?.grading_period ?? (req.body.grading_period || gradingPeriods[0]),
-                    req.body.competency?.trim() || null,
+                    moduleRecord?.grading_period ?? (req.body.grading_period || currentGradingPeriod()),
+                    competency,
+                    req.body.submission_type || "text_file",
                     give ? new Date() : null
                 ]
             );
@@ -380,7 +447,7 @@ export async function updateAssignment(req, res) {
             return badRequest(res, `A student already has ${Number(highest.score)} points. Points cannot be lower than that.`);
         }
 
-        let gradingPeriod = req.body.grading_period || gradingPeriods[0];
+        let gradingPeriod = req.body.grading_period || currentGradingPeriod();
         if (assignment.module_id) {
             const [[module]] = await pool.query("SELECT grading_period FROM modules WHERE module_id = ?", [assignment.module_id]);
             if (module) gradingPeriod = module.grading_period;
@@ -389,7 +456,8 @@ export async function updateAssignment(req, res) {
         await inTransaction(async (connection) => {
             await connection.query(
                 `UPDATE assignments
-                 SET title = ?, description = ?, due_date = ?, allow_late = ?, max_points = ?, grading_period = ?, competency = ?
+                 SET title = ?, description = ?, due_date = ?, allow_late = ?, max_points = ?, grading_period = ?, competency = ?,
+                     submission_type = COALESCE(?, submission_type)
                  WHERE assignment_id = ?`,
                 [
                     title,
@@ -398,7 +466,8 @@ export async function updateAssignment(req, res) {
                     req.body.allow_late === false ? 0 : 1,
                     maxPoints,
                     gradingPeriod,
-                    req.body.competency?.trim() || null,
+                    await subjectCompetency(assignment.subject_id, req.body.competency),
+                    req.body.submission_type || null,
                     assignment.assignment_id
                 ]
             );
@@ -409,7 +478,7 @@ export async function updateAssignment(req, res) {
             if (page) {
                 const lessons = lessonTitlesOf(page);
                 if (title !== assignment.title && lessons.includes(title)) {
-                    throw new UserError(`This module already has a page named “${title}”. Use a different title.`);
+                    throw new UserError("Page title already exists.");
                 }
                 await connection.query(
                     "UPDATE module_lessons SET title = ?, body = ? WHERE lesson_id = ?",
@@ -456,8 +525,8 @@ export async function giveAssignment(req, res) {
         if (!req.body.due_date || Number.isNaN(dueDate.getTime())) return badRequest(res, "Choose the deadline date and time.");
         if (dueDate.getTime() <= Date.now()) return badRequest(res, "The deadline must be later than now.");
         const maxPoints = Number(req.body.max_points ?? assignment.max_points);
-        if (!Number.isInteger(maxPoints) || maxPoints < 1 || maxPoints > 1000) {
-            return badRequest(res, "Points must be a whole number from 1 to 1000.");
+        if (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100) {
+            return badRequest(res, "Points must be 10 to 100.");
         }
 
         const [result] = await pool.query(
@@ -470,7 +539,7 @@ export async function giveAssignment(req, res) {
         await logActivity(req, "Assignment given", `${assignment.title} • ${assignment.class_name}`, "Content");
         await notifyAssignmentGiven(assignment);
 
-        res.status(200).json({ success: true, message: "Assignment given to the class." });
+        res.status(200).json({ success: true, message: "Assignment given." });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Give assignment error:", error);
@@ -569,7 +638,7 @@ export async function saveGrade(req, res) {
         // refuse instead of silently replacing their grade.
         if (req.body.based_on !== undefined) {
             const [[current]] = await pool.query(
-                `SELECT s.checked_at, s.score, CONCAT(u.first_name, ' ', u.last_name) AS grader
+                `SELECT s.checked_at, s.score, CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS grader
                  FROM submissions s LEFT JOIN users u ON u.user_id = s.checked_by
                  WHERE s.assignment_id = ? AND s.student_id = ?`,
                 [assignment.assignment_id, studentId]
@@ -642,7 +711,7 @@ export async function createModule(req, res) {
         if (!classRecord) return notFound(res, "Class not found.");
         if (!req.body.title?.trim()) return badRequest(res, "Module title is required.");
         if (req.body.grading_period && !gradingPeriods.includes(req.body.grading_period)) {
-            return badRequest(res, "Choose a valid grading period.");
+            return badRequest(res, "Invalid grading period.");
         }
         const lessons = cleanLessons(req.body.lessons);
 
@@ -665,7 +734,7 @@ export async function createModule(req, res) {
                     req.body.description || null,
                     JSON.stringify(lessons),
                     last.position + 1,
-                    req.body.grading_period || gradingPeriods[0],
+                    req.body.grading_period || currentGradingPeriod(),
                     req.body.published ? 1 : 0,
                     req.user.user_id
                 ]
@@ -727,7 +796,7 @@ export async function updateModule(req, res) {
             values.push(JSON.stringify(lessons));
         }
         if (req.body.grading_period !== undefined) {
-            if (!gradingPeriods.includes(req.body.grading_period)) return badRequest(res, "Choose a valid grading period.");
+            if (!gradingPeriods.includes(req.body.grading_period)) return badRequest(res, "Invalid grading period.");
             fields.push("grading_period = ?");
             values.push(req.body.grading_period);
         }
@@ -807,6 +876,31 @@ export async function archiveModule(req, res) {
 }
 
 
+// RESTORE AN ARCHIVED MODULE: back in the class as it was (only teachers
+// archive modules, so the class's teacher may undo it).
+export async function restoreModule(req, res) {
+    try {
+        const [[moduleRecord]] = await pool.query(
+            `SELECT m.module_id, m.title
+             FROM modules m
+             JOIN classes c ON c.class_id = m.class_id
+             WHERE m.module_id = ? AND ${taughtBy} AND m.status = 'archived' AND c.status = 'active'`,
+            [req.params.id, req.user.user_id, req.user.user_id]
+        );
+        if (!moduleRecord) return notFound(res, "Archived module not found.");
+
+        await pool.query("UPDATE modules SET status = 'visible' WHERE module_id = ?", [moduleRecord.module_id]);
+        await logActivity(req, "Module restored", moduleRecord.title, "Content");
+
+        res.status(200).json({ success: true, message: "Module restored." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Restore module error:", error);
+        res.status(500).json({ success: false, message: "Failed to restore the module." });
+    }
+}
+
+
 // LESSON PREVIEW: the lesson as students see it, plus the quiz answers and how
 // far the class has got.
 export async function getLesson(req, res) {
@@ -819,7 +913,7 @@ export async function getLesson(req, res) {
              JOIN modules m ON m.module_id = l.module_id
              JOIN classes c ON c.class_id = m.class_id
              LEFT JOIN assignments a ON a.assignment_id = l.assignment_id AND a.status <> 'archived'
-             WHERE l.lesson_id = ? AND ${taughtBy} AND m.status <> 'archived'`,
+             WHERE l.lesson_id = ? AND ${taughtBy} AND m.status <> 'archived' AND c.status = 'active'`,
             [req.params.id, req.user.user_id, req.user.user_id]
         );
         if (!lesson) return notFound(res, "Lesson not found.");
@@ -881,7 +975,7 @@ export async function saveModuleHandout(req, res) {
         const module = await findOwnModule(req.user.user_id, req.params.id);
         if (!module) return notFound(res, "Module not found.");
 
-        const saved = await saveUpload("modules", req.body.file);
+        const saved = await saveUpload("modules", req.body.file, { allow: handoutExtensions });
         const [[old]] = await pool.query("SELECT handout_path FROM modules WHERE module_id = ?", [module.module_id]);
         await pool.query(
             "UPDATE modules SET handout_name = ?, handout_path = ?, handout_type = ?, handout_size = ? WHERE module_id = ?",
@@ -921,6 +1015,46 @@ export async function removeModuleHandout(req, res) {
     }
 }
 
+// MODULE COVER: body { image: data URL }
+export async function saveModuleCover(req, res) {
+    try {
+        const module = await findOwnModule(req.user.user_id, req.params.id);
+        if (!module) return notFound(res, "Module not found.");
+
+        const coverPath = await saveCoverImage(req.body.image);
+        const [[old]] = await pool.query("SELECT cover_path FROM modules WHERE module_id = ?", [module.module_id]);
+        await pool.query("UPDATE modules SET cover_path = ? WHERE module_id = ?", [coverPath, module.module_id]);
+        await removeUpload(old?.cover_path);
+        await logActivity(req, "Module cover changed", module.title, "Content");
+
+        res.status(200).json({ success: true, message: "Cover image saved." });
+    } catch (error) {
+        if (error instanceof UploadError) return badRequest(res, error.message);
+        if (dbErrorResponse(res, error)) return;
+        console.error("Save module cover error:", error);
+        res.status(500).json({ success: false, message: "Failed to save the cover image." });
+    }
+}
+
+export async function removeModuleCover(req, res) {
+    try {
+        const module = await findOwnModule(req.user.user_id, req.params.id);
+        if (!module) return notFound(res, "Module not found.");
+
+        const [[old]] = await pool.query("SELECT cover_path FROM modules WHERE module_id = ?", [module.module_id]);
+        if (!old?.cover_path) return notFound(res, "This module has no cover picture.");
+        await pool.query("UPDATE modules SET cover_path = NULL WHERE module_id = ?", [module.module_id]);
+        await removeUpload(old.cover_path);
+        await logActivity(req, "Module cover removed", module.title, "Content");
+
+        res.status(200).json({ success: true, message: "Cover image removed." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Remove module cover error:", error);
+        res.status(500).json({ success: false, message: "Failed to remove the cover image." });
+    }
+}
+
 
 // QUIZ SETTINGS for a knowledge check: body { time_limit_minutes, due_at,
 // max_attempts }, each null for none. The timer runs from when a student
@@ -932,7 +1066,7 @@ export async function saveQuizSettings(req, res) {
              FROM module_lessons l
              JOIN modules m ON m.module_id = l.module_id
              JOIN classes c ON c.class_id = m.class_id
-             WHERE l.lesson_id = ? AND ${taughtBy} AND m.status <> 'archived'`,
+             WHERE l.lesson_id = ? AND ${taughtBy} AND m.status <> 'archived' AND c.status = 'active'`,
             [req.params.id, req.user.user_id, req.user.user_id]
         );
         if (!lesson) return notFound(res, "Lesson not found.");
@@ -981,9 +1115,10 @@ export async function messageStudents(req, res) {
         const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
         if (!assignment) return notFound(res, "Assignment not found.");
 
-        // Blocked words are hidden here too, as in every chat message.
-        const body = (await maskBlockedWords(String(req.body.body ?? "").trim())).text;
-        if (!body) return badRequest(res, "Write a message first.");
+        // The same check as every chat message.
+        const body = String(req.body.body ?? "").trim();
+        if (!body) return badRequest(res, "Message is required.");
+        if (await rejectInappropriate(req, res, "Message to students", body)) return;
         if (body.length > 5000) return badRequest(res, "Messages must be 5000 characters or fewer.");
         const ids = [...new Set((Array.isArray(req.body.student_ids) ? req.body.student_ids : []).map(Number))];
         if (!ids.length || ids.length > 200 || !ids.every(Number.isInteger)) return badRequest(res, "Choose the students to message.");
@@ -1057,7 +1192,7 @@ export async function setTermHidden(req, res) {
         if (!classRecord) return notFound(res, "Class not found.");
         const period = gradingPeriods.find((item) => item === req.params.period);
         if (!period) {
-            return res.status(400).json({ success: false, message: "Choose Prelim, Midterm, Pre-final or Final." });
+            return res.status(400).json({ success: false, message: "Invalid grading period." });
         }
 
         const hidden = req.body.hidden !== false;
@@ -1084,7 +1219,7 @@ export async function setTermHidden(req, res) {
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Hide term error:", error);
-        res.status(500).json({ success: false, message: "Could not change what students see. Please try again." });
+        res.status(500).json({ success: false, message: "Failed to update visibility." });
     }
 }
 
@@ -1097,7 +1232,7 @@ export async function addModuleMaterial(req, res) {
         if (!module) return notFound(res, "Module not found.");
         const title = String(req.body.title ?? "").trim().slice(0, 200);
 
-        const saved = await saveUpload("modules", req.body.file);
+        const saved = await saveUpload("modules", req.body.file, { allow: handoutExtensions });
         const [result] = await pool.query(
             `INSERT INTO module_materials (module_id, title, file_name, file_path, file_type, file_size, uploaded_by)
              VALUES (?, ?, ?, ?, ?, ?, ?)`,

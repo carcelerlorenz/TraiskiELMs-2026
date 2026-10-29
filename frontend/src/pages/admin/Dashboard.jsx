@@ -2,10 +2,10 @@ import {
   BookOpen,
   ChevronRight,
   CircleHelp,
+  Cloud,
   EyeOff,
   FileStack,
   GraduationCap,
-  ImageUp,
   ListChecks,
   Megaphone,
   School,
@@ -13,13 +13,24 @@ import {
   UserPlus,
   UsersRound,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import {
   AdminPageHeader,
   AdminStatCard,
   AdminStatusBadge,
 } from "../../components/admin/AdminUI";
+import SubmissionsBySubject from "./SubmissionsBySubject";
+import StorageCard from "./StorageCard";
+import { adminRequests } from "../../utils/adminApi";
 
 function AdminDashboard({ store, onNavigate }) {
+  // Cloud storage: null while loading, "failed" when it could not be read.
+  const [storage, setStorage] = useState(null);
+  useEffect(() => {
+    adminRequests.storage().then(setStorage, () => setStorage("failed"));
+  }, []);
+  // Storage near its limit goes first in "Needs your attention".
+  const storageAlert = storage && storage !== "failed" && storage.level !== "ok" ? storage : null;
   const students = store.users.filter((user) => user.role === "Student");
   const teachers = store.users.filter((user) => user.role === "Teacher");
   const activeModules = store.content.filter(
@@ -29,11 +40,11 @@ function AdminDashboard({ store, onNavigate }) {
     (item) => item.status !== "Resolved",
   ).length;
   const stats = [
-    ["Student Accounts", students.length, UsersRound, "User Management"],
-    ["Teacher Accounts", teachers.length, GraduationCap, "User Management"],
-    ["Subjects / Classes", `${store.subjects.length} / ${store.classes.length}`, School, "Classes & Subjects"],
-    ["Active Modules", activeModules, BookOpen, "Content Monitoring"],
-    ["Pending Concerns", pendingConcerns, CircleHelp, "Help & Support"],
+    ["Student accounts", students.length, UsersRound, "User Management"],
+    ["Teacher accounts", teachers.length, GraduationCap, "User Management"],
+    ["Subjects / classes", `${store.subjects.filter((subject) => subject.status === "Active").length} / ${store.classes.filter((item) => item.status === "Active").length}`, School, "Classes & Subjects"],
+    ["Active modules", activeModules, BookOpen, "Content Monitoring"],
+    ["Open help requests", pendingConcerns, CircleHelp, "Help & Support"],
   ];
   const quickActions = [
     ["Add user account", "Create a student or teacher account", UserPlus, "User Management"],
@@ -46,8 +57,9 @@ function AdminDashboard({ store, onNavigate }) {
   // with nothing waiting are left out.
   const isActive = (user) => user.status === "Active";
   const attention = [
-    [store.photoRequests.length, "profile photo waiting for approval", "profile photos waiting for approval", ImageUp, "User Management", "Review"],
-    [pendingConcerns, "support concern to answer", "support concerns to answer", CircleHelp, "Help & Support", "Answer"],
+    [pendingConcerns, "help request to answer", "help requests to answer", CircleHelp, "Help & Support", "Answer"],
+    [store.peerPosts.filter((post) => post.status === "Waiting for approval").length,
+      "Peer Learning post to approve", "Peer Learning posts to approve", ShieldCheck, "Peer Moderation", "Review"],
     [store.peerPosts.filter((post) => post.reports > 0 || post.comments.some((comment) => (comment.reportEntries ?? []).some((report) => report.status !== "Resolved"))).length,
       "reported Peer Learning discussion", "reported Peer Learning discussions", ShieldCheck, "Peer Moderation", "Check"],
     [store.content.filter((item) => item.status === "Hidden").length, "hidden module or assignment to review", "hidden modules or assignments to review", EyeOff, "Content Monitoring", "Review"],
@@ -84,7 +96,19 @@ function AdminDashboard({ store, onNavigate }) {
             <h2 className="text-xl font-semibold text-stone-900">Needs your attention</h2>
           </div>
         </header>
-        {attention.length === 0 ? (
+        {storageAlert && (
+          <button type="button" onClick={() => onNavigate("Audit Logs")} className={`group flex w-full items-center gap-3 border-b border-stone-100 px-5 py-3.5 text-left ${storageAlert.level === "critical" ? "bg-red-50 hover:bg-red-100" : "hover:bg-amber-50"}`}>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-50 text-school-red">
+              <Cloud className="h-4.5 w-4.5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <b className="block text-sm text-stone-900">Cloud storage is {storageAlert.percent}% full</b>
+              <span className="block text-xs text-stone-500">Ask to remove old backups on the Cloud storage card below</span>
+            </span>
+            <span className="shrink-0 rounded-lg bg-school-red px-3 py-1.5 text-xs font-semibold text-white group-hover:bg-school-red-dark">View</span>
+          </button>
+        )}
+        {attention.length === 0 && !storageAlert ? (
           <p className="flex items-center gap-3 px-5 py-5 text-sm text-stone-600">
             <ShieldCheck className="h-5 w-5 text-emerald-600" />
             You're all caught up. Nothing is waiting for you right now.
@@ -121,14 +145,14 @@ function AdminDashboard({ store, onNavigate }) {
         ))}
       </section>
 
-      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.8fr)]">
+      <section className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,0.8fr)]">
         <article className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
           <header className="flex items-center justify-between gap-3 border-b border-stone-100 px-5 py-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-school-red">Audit trail</p>
               <h2 className="mt-1 text-xl font-semibold text-stone-900">Recent activities</h2>
             </div>
-            <button type="button" onClick={() => onNavigate("Reports & Logs")} className="text-sm font-semibold text-school-red hover:underline">
+            <button type="button" onClick={() => onNavigate("Audit Logs")} className="text-sm font-semibold text-school-red hover:underline">
               View all
             </button>
           </header>
@@ -172,6 +196,10 @@ function AdminDashboard({ store, onNavigate }) {
           </div>
         </article>
       </section>
+
+      <StorageCard status={storage} onNavigate={onNavigate} />
+
+      <SubmissionsBySubject store={store} onNavigate={onNavigate} />
     </div>
   );
 }
