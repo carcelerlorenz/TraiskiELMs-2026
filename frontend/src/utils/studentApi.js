@@ -37,11 +37,39 @@ export function gradeAndStrand(section) {
   return strand && grade !== "Senior High School" ? `${grade} ${strand.toUpperCase()}` : grade;
 }
 
-// What a student reads for an assignment's status. "Missing" (past the
-// deadline, nothing submitted) reads as "Not submitted", so students see one
-// plain word instead of due / missing / overdue.
+// One definition of an assignment still to do, used by the dashboard To-do
+// and by a subject's Assignments tab so their counts can never drift:
+// pending = nothing handed in and nothing graded. "To submit" is still within
+// its deadline; "Missing" is past it.
+export const isPendingAssignment = (assignment) =>
+  assignment?.status === "To submit" || assignment?.status === "Missing";
+
+// Handed in (on time or late) or already graded: never in the To-do.
+export const isDoneAssignment = (assignment) => !isPendingAssignment(assignment);
+
+export const isOverdueAssignment = (assignment) => assignment?.status === "Missing";
+
+// Every pending assignment of a subject, soonest deadline first.
+export const pendingAssignments = (assignments = []) =>
+  assignments
+    .filter(isPendingAssignment)
+    .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+
+// What a student reads for an assignment's status. Past its deadline with
+// nothing handed in reads "Overdue", so the dashboard and the Assignments tab
+// say the same thing about the same assignment.
 export function studentStatusLabel(status) {
-  return status === "Missing" || status === "To submit" ? "Not submitted" : status;
+  if (status === "Missing") return "Overdue";
+  return status === "To submit" ? "Not submitted" : status;
+}
+
+// What the Assignments tab prints for one assignment. The assignment's own
+// status wins, so work handed in a moment ago reads "Submitted" (or
+// "Submitted late") at once; a draft that has not been handed in says so.
+export function assignmentStatusLabel(assignment, savedSubmission) {
+  if (isDoneAssignment(assignment)) return studentStatusLabel(assignment.status);
+  if (savedSubmission?.status === "Draft saved") return "Draft saved";
+  return studentStatusLabel(assignment.status);
 }
 
 // DepEd senior high: 75% is the passing grade.
@@ -109,7 +137,11 @@ export function buildStudentData(overview) {
       start: formatDue(row.created_at),
       due: formatDue(row.due_date),
       dueDate: row.due_date,
-      status: graded ? "Graded" : submitted ? "Submitted" : overdue ? "Missing" : "To submit",
+      status: graded
+        ? "Graded"
+        : submitted
+          ? (submission.late ? "Submitted late" : "Submitted")
+          : overdue ? "Missing" : "To submit",
       allowLate,
       // Past the deadline with late work not accepted: nothing more can be sent.
       closed: overdue && !allowLate && !graded,
@@ -285,6 +317,8 @@ export function buildStudentData(overview) {
         const parts = getSchoolDateParts(new Date(row.due_at));
         return [{
           id: `quiz-${row.lesson_id}`,
+          // What the calendar needs to open it.
+          lessonId: row.lesson_id,
           date: new Date(parts.year, parts.monthIndex, parts.day),
           time: atSchoolTime(row.due_at),
           title: row.title,
@@ -298,6 +332,9 @@ export function buildStudentData(overview) {
     ...enrolledSubjects.flatMap((subject) =>
       subject.assignments.map((assignment) => ({
         id: `assignment-${subject.code}-${assignment.id}`,
+        // What the calendar needs to open it: the subject it belongs to and
+        // the assignment's own id.
+        assignmentId: assignment.id,
         date: parsePortalDate(assignment.due),
         time: assignment.dueDate ? atSchoolTime(assignment.dueDate) : "",
         title: assignment.title,

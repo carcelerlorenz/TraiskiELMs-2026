@@ -638,7 +638,7 @@ export async function saveGrade(req, res) {
         // refuse instead of silently replacing their grade.
         if (req.body.based_on !== undefined) {
             const [[current]] = await pool.query(
-                `SELECT s.checked_at, s.score, CONCAT(u.first_name, ' ', u.last_name) AS grader
+                `SELECT s.checked_at, s.score, CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS grader
                  FROM submissions s LEFT JOIN users u ON u.user_id = s.checked_by
                  WHERE s.assignment_id = ? AND s.student_id = ?`,
                 [assignment.assignment_id, studentId]

@@ -12,7 +12,7 @@ dotenv.config();
 // published modules, two per grading period, each with three lesson pages:
 //   n.1 Lesson Guide       reading (the module handout's objectives and text)
 //   n.2 Learning Activity  activity, linked to the module's assignment
-//   n.3 Knowledge Check    five-question quiz
+//   n.3 Quiz               five-question quiz
 // Missing modules are added; existing ones are moved into place and
 // published. Lessons a teacher renamed are left alone, and content already
 // saved in a lesson is never replaced, except that an activity page gets the
@@ -29,9 +29,11 @@ dotenv.config();
 const lessonTitles = (position) => [
     `${position}.1 Lesson Guide`,
     `${position}.2 Learning Activity`,
-    `${position}.3 Knowledge Check`,
+    `${position}.3 Quiz`,
 ];
-const seededTitle = /^\d+\.[123] (Lesson Guide|Learning Activity|Knowledge Check)$/;
+// "Knowledge Check" was this page's old name (migration 058 renamed it);
+// still matched so lessons seeded before the rename count as untouched.
+const seededTitle = /^\d+\.[123] (Lesson Guide|Learning Activity|Quiz|Knowledge Check)$/;
 
 const lessonGuide = ({ objectives, content }) => [
     ["h", "Learning objectives"],

@@ -8,7 +8,7 @@ import {
   Search,
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
-import { gradeAndStrand } from "../../utils/studentApi";
+import { isOverdueAssignment, pendingAssignments } from "../../utils/studentApi";
 import { savedUserFirstName } from "../../utils/savedUser";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import useMediaQuery from "../../hooks/useMediaQuery";
@@ -16,30 +16,35 @@ import useRememberedState from "../../hooks/useRememberedState";
 import { formatDate, formatSchoolDate, getAcademicContext, getGreeting, getMonthMeta, getSchoolDateParts, shiftMonth } from "../../utils/dateTime";
 import DashboardSlides from "../../components/DashboardSlides";
 
-// Unsubmitted work (before or after its deadline), per subject, soonest due
-// first: [{ subject, count, next }], where `next` is the most urgent one.
+// "7 pending · 4 subjects": what the To-do is counting, so it is not read as
+// every assignment a subject has. The Assignments tab of a subject lists all
+// of its work, graded included; only the pending ones are counted here.
+const pendingLabel = (total, subjects) =>
+  `${total} pending · ${subjects} ${subjects === 1 ? "subject" : "subjects"}`;
+
+// Pending work per subject (utils/studentApi: nothing handed in, nothing
+// graded), soonest due first: [{ subject, count, next }], where `next` is the
+// most urgent one. The Assignments tab counts the same assignments.
 function getTaskSubjects(enrolledSubjects, courseAssignments) {
   return enrolledSubjects
     .map((subject) => {
-      const tasks = (courseAssignments[subject.code] ?? [])
-        .filter((assignment) => assignment.status === "To submit" || assignment.status === "Missing")
-        .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+      const tasks = pendingAssignments(courseAssignments[subject.code] ?? []);
       return { subject, count: tasks.length, next: tasks[0] };
     })
     .filter((item) => item.count > 0)
     .sort((a, b) => new Date(a.next.dueDate) - new Date(b.next.dueDate));
 }
 
-// Every unsubmitted assignment, soonest deadline first, grouped by day
-// (Today, Tomorrow, then each date). `past` marks days already gone.
+// The same pending assignments, soonest deadline first, grouped by day
+// (Today, Tomorrow, then each date), so "By date" and "By subject" always
+// add up to the same total. `past` marks days already gone.
 function getDeadlineGroups(enrolledSubjects, courseAssignments, now) {
   const dayKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   const today = dayKey(now);
   const tomorrow = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
   const tasks = enrolledSubjects
     .flatMap((subject) =>
-      (courseAssignments[subject.code] ?? [])
-        .filter((assignment) => assignment.status === "To submit" || assignment.status === "Missing")
+      pendingAssignments(courseAssignments[subject.code] ?? [])
         .map((assignment) => ({ subject, assignment, due: new Date(assignment.dueDate) })),
     )
     .filter((task) => !Number.isNaN(task.due.getTime()))
@@ -70,11 +75,12 @@ function Dashboard({
     calendarEvents,
   } = useStudentData();
   const taskGroups = [
-    { key: "assignments", label: (count) => `${count} ${count === 1 ? "assignment" : "assignments"}`, icon: ClipboardList, color: "text-school-red" },
+    { key: "assignments", icon: ClipboardList, color: "text-school-red" },
   ]
     .map((group) => {
       const subjects = getTaskSubjects(enrolledSubjects, courseAssignments);
-      return { ...group, subjects, total: subjects.reduce((sum, item) => sum + item.count, 0) };
+      const total = subjects.reduce((sum, item) => sum + item.count, 0);
+      return { ...group, subjects, total, label: pendingLabel(total, subjects.length) };
     })
     .filter((group) => group.total > 0);
   const [openTaskGroup, setOpenTaskGroup] = useState(null);
@@ -337,12 +343,12 @@ function Dashboard({
 
                 {/* Course information */}
                 <div className="shrink-0 p-4">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     <span className="text-sm font-medium text-stone-600">
                       {subject.schedule}
                     </span>
 
-                    <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-school-red">
+                    <span className="text-sm font-medium text-stone-600">
                       {subject.units}
                     </span>
                   </div>
@@ -365,19 +371,6 @@ function Dashboard({
                         style={{ width: `${subject.progress}%` }}
                       />
                     </div>
-                  </div>
-
-                  {/* Footer */}
-                  <div className="mt-4 flex items-center justify-between border-t border-stone-100 pt-3">
-                    <span className="text-sm font-medium text-stone-500">
-                      {courseTab === "completed"
-                        ? "Subject completed"
-                        : gradeAndStrand(subject.section)}
-                    </span>
-
-                    <span className="text-sm font-semibold text-school-red">
-                      {courseTab === "completed" ? "Review →" : "Continue →"}
-                    </span>
                   </div>
                 </div>
               </button>
@@ -493,7 +486,7 @@ function Dashboard({
             </div>
             <div className="divide-y divide-stone-100">
 
-              {taskGroups.map(({ key, label, icon: Icon, color, subjects, total }) => {
+              {taskGroups.map(({ key, label, icon: Icon, color, subjects }) => {
                 const isOpen = openTaskGroup === key;
                 return (
                   <div key={key}>
@@ -504,7 +497,7 @@ function Dashboard({
                       className={`flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-semibold transition-colors duration-200 hover:bg-amber-100 ${color}`}
                     >
                       <Icon className="h-4 w-4 shrink-0" />
-                      <span className="flex-1">{label(total)}</span>
+                      <span className="flex-1">{label}</span>
                       <ChevronDown className={`h-4 w-4 transition ${isOpen ? "rotate-180" : ""}`} />
                     </button>
                     {isOpen && (
@@ -522,7 +515,11 @@ function Dashboard({
                                 {subject.name}
                               </span>
                               <span className="block truncate text-xs text-stone-500">
-                                {next.title} · due {next.due}
+                                {next.title} ·{" "}
+                                {isOverdueAssignment(next) && (
+                                  <span className="font-semibold text-school-red">Overdue · </span>
+                                )}
+                                due {next.due}
                               </span>
                             </span>
                             <span className="grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-stone-200 px-1.5 text-xs font-bold text-stone-700">
@@ -539,7 +536,7 @@ function Dashboard({
               {!taskGroups.length && (
                 <p className="flex items-center gap-3 px-4 py-4 text-sm text-stone-500">
                   <CircleCheck className="h-4 w-4 shrink-0 text-emerald-600" />
-                  You're all caught up. Nothing to do right now.
+                  You&apos;re all caught up! Nothing to hand in right now.
                 </p>
               )}
             </div>
@@ -577,6 +574,10 @@ function TodoSwitch({ value, onChange }) {
 // that has deadlines; it opens on the nearest upcoming one, and earlier
 // days (shown in red) are a step back.
 function DeadlineList({ groups, switcher, onOpen }) {
+  // The same pending assignments "By subject" counts, so both views of the
+  // To-do show one total and it is the one in the subject list.
+  const total = groups.reduce((sum, group) => sum + group.tasks.length, 0);
+  const subjectCount = new Set(groups.flatMap((group) => group.tasks.map((task) => task.subject.code))).size;
   const upcoming = groups.findIndex((group) => !group.past);
   const firstUpcoming = upcoming === -1 ? Math.max(0, groups.length - 1) : upcoming;
   const [chosen, setChosen] = useState(null);
@@ -597,6 +598,9 @@ function DeadlineList({ groups, switcher, onOpen }) {
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-school-red">To-do</p>
             <h2 className="mt-1 text-lg font-semibold text-stone-900">Deadlines</h2>
+            <p className="mt-0.5 text-sm font-semibold text-school-red">
+              {pendingLabel(total, subjectCount)}
+            </p>
           </div>
           {group && (
             <div className="flex shrink-0 items-center gap-1.5">

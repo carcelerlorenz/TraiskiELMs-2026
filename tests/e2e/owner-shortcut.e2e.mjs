@@ -1,70 +1,114 @@
-// Browser test: owner shortcut. Run from tests/e2e (see README).
-import { chromium } from "playwright-core";
+// Browser test: the hidden way to the "System owner login". Run from
+// tests/e2e (see README).
+//
+// The bottom-right corner of the window, tapped 6 times. The corner is the
+// same place on a phone and on a computer. It replaced two separate secrets
+// (3 wall lights in the photo on a computer, 5 taps on the logo's flame on a
+// phone). It replaced two separate secrets (3
+// wall lights in the photo on a computer, 5 taps on the logo's flame on a
+// phone). It is only a shortcut to the form: the server decides who may log
+// in either way.
+import { chromium, devices } from "playwright-core";
 let pass = 0, total = 0;
 const check = (n, ok, x = "") => { total++; if (ok) pass++; console.log(ok ? "PASS" : "FAIL", n, x); };
-const lights = [[303, 1323], [866, 1133], [875, 1478]]; // in the 1400 x 2489 webp
-const b = await chromium.launch(); const errors = [];
-const open = async (w, h) => {
-  const p = await b.newPage({ viewport: { width: w, height: h } });
-  p.on("pageerror", (e) => errors.push(e.message));
-  await p.goto("http://localhost:5173/"); await p.waitForTimeout(1500);
-  return p;
+
+const browser = await chromium.launch();
+const errors = [];
+const dialogOpen = (page) => page.getByRole("dialog", { name: "System owner login" }).isVisible().catch(() => false);
+// The invisible square pinned to the bottom-right corner.
+const spots = (page) => page.locator("span[aria-hidden=true].fixed.bottom-0.right-0");
+const tapMany = async (page, spot, times, gap = 130) => {
+  for (let i = 0; i < times; i += 1) { await spot.click(); await page.waitForTimeout(gap); }
 };
-const dialogOpen = (p) => p.getByRole("dialog", { name: "System owner login" }).isVisible().catch(() => false);
-const spots = (p) => p.locator("section span[aria-hidden=true].z-10");
-const clickLights = async (p, order, gap = 200) => {
-  for (const i of order) { await spots(p).nth(i).click(); await p.waitForTimeout(gap); }
-};
+
 try {
-  for (const [w, h] of [[1366, 768], [1920, 1080], [2560, 1440]]) {
-    const p = await open(w, h);
-    check(`${w}x${h}: 3 hotspots`, await spots(p).count() === 3);
-    // where the light really is on screen, from the image's box and cover crop
-    const img = await p.locator("img[alt^='San Rafael']").boundingBox();
-    const scale = Math.max(img.width / 1400, img.height / 2489);
-    const offX = img.x + (img.width - 1400 * scale) / 2, offY = img.y + (img.height - 2489 * scale) / 2;
-    for (let i = 0; i < 3; i++) {
-      const box = await spots(p).nth(i).boundingBox();
-      const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
-      const ex = offX + lights[i][0] * scale, ey = offY + lights[i][1] * scale;
-      check(`${w}x${h}: light ${i + 1} centered (off by ${Math.hypot(cx - ex, cy - ey).toFixed(1)} px, spot ${box.width.toFixed(0)} px)`, Math.hypot(cx - ex, cy - ey) < 2);
-      await p.screenshot({ path: `spot-${w}-${i + 1}.png`, clip: { x: cx - 40, y: cy - 40, width: 80, height: 80 } });
-    }
-    const style = await spots(p).first().evaluate((el) => { const s = getComputedStyle(el); return { cursor: s.cursor, outline: s.outlineStyle, title: el.title, tab: el.tabIndex, bg: s.backgroundColor }; });
-    check(`${w}x${h}: invisible (no cursor, outline, tooltip, focus)`, ["auto", "default"].includes(style.cursor) && style.outline === "none" && !style.title && style.tab === -1 && style.bg === "rgba(0, 0, 0, 0)", JSON.stringify(style));
-    if (w === 1366) {
-      // the flame does nothing on desktop
-      const flame = p.locator("span.relative.grid.rounded-full span[aria-hidden=true]");
-      check("desktop: no flame spot", await flame.count() === 0);
-      await clickLights(p, [0, 1, 2, 0, 1]);
-      check("5 of 6 clicks: nothing yet", !(await dialogOpen(p)));
-      await clickLights(p, [2]); await p.waitForTimeout(400);
-      check("1-2-3-1-2-3: 'System owner login' opens", await dialogOpen(p));
-      await p.screenshot({ path: "lights-open.png" });
-      await p.keyboard.press("Escape"); await p.waitForTimeout(400);
-      await p.waitForTimeout(2300); await clickLights(p, [0, 1, 2, 0, 2, 1, 2]); await p.waitForTimeout(400);
-      check("wrong light (3 instead of 2): no pop-up", !(await dialogOpen(p)));
-      await clickLights(p, [0, 1, 2]); await p.waitForTimeout(2300); await clickLights(p, [0, 1, 2]); await p.waitForTimeout(400);
-      check("pause over 2 seconds: no pop-up", !(await dialogOpen(p)));
-      await p.waitForTimeout(2300); await clickLights(p, [0, 1, 2, 0, 1, 2], 1300); await p.waitForTimeout(300);
-      check("all gaps under 2 s but over 6 s in total: no pop-up", !(await dialogOpen(p)));
-      await p.waitForTimeout(2300); await p.mouse.click(300, 300); await p.mouse.click(600, 600);
-      await clickLights(p, [0, 1, 2, 0, 1, 2]); await p.waitForTimeout(400);
-      check("after a failed try, the right sequence still works", await dialogOpen(p));
-    }
-    await p.close();
+  // ------------------------------------------------------------ a phone
+  const phone = await browser.newContext({ ...devices["Pixel 7"] });
+  const mobile = await phone.newPage();
+  mobile.on("pageerror", (e) => errors.push(e.message));
+  await mobile.goto("http://localhost:5173/");
+  await mobile.waitForTimeout(2000);
+
+  const onPhone = spots(mobile).filter({ visible: true });
+  check("phone: the corner has a tap spot", (await onPhone.count()) >= 1, `${await onPhone.count()} visible`);
+  check("phone: it is hidden from screen readers", (await onPhone.first().getAttribute("aria-hidden")) === "true");
+  check("phone: it cannot be reached with Tab", (await onPhone.first().getAttribute("tabindex")) === null);
+  check("phone: double-tap zoom will not swallow the taps", /manipulation/.test(await onPhone.first().evaluate((el) => getComputedStyle(el).touchAction)), await onPhone.first().evaluate((el) => getComputedStyle(el).touchAction));
+
+  // Five taps are not enough.
+  for (let i = 0; i < 5; i += 1) { await onPhone.first().tap(); await mobile.waitForTimeout(120); }
+  check("phone: five taps do nothing", !(await dialogOpen(mobile)));
+  // The sixth opens it, by real touch.
+  await onPhone.first().tap();
+  await mobile.waitForTimeout(700);
+  check("phone: six taps open the System owner login", await dialogOpen(mobile));
+
+  // A pause in the middle of the six starts the count over.
+  await mobile.reload();
+  await mobile.waitForTimeout(2000);
+  const again = spots(mobile).filter({ visible: true }).first();
+  for (let i = 0; i < 3; i += 1) { await again.tap(); await mobile.waitForTimeout(120); }
+  await mobile.waitForTimeout(3400);
+  for (let i = 0; i < 3; i += 1) { await again.tap(); await mobile.waitForTimeout(120); }
+  check("phone: a pause over 3 seconds starts the count over", !(await dialogOpen(mobile)));
+  for (let i = 0; i < 3; i += 1) { await again.tap(); await mobile.waitForTimeout(120); }
+  await mobile.waitForTimeout(700);
+  check("phone: finishing the six without a pause opens it", await dialogOpen(mobile));
+  await phone.close();
+
+  // -------------------------------------------------------- a computer
+  for (const [w, h] of [[1366, 768], [1920, 1080]]) {
+    const context = await browser.newContext({ viewport: { width: w, height: h } });
+    const page = await context.newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto("http://localhost:5173/");
+    await page.waitForTimeout(1800);
+
+    const spot = spots(page).filter({ visible: true }).first();
+    check(`${w}x${h}: the corner has a tap spot`, (await spot.count()) === 1);
+    await tapMany(page, spot, 5);
+    check(`${w}x${h}: five clicks do nothing`, !(await dialogOpen(page)));
+    await spot.click();
+    await page.waitForTimeout(700);
+    check(`${w}x${h}: six clicks open the System owner login`, await dialogOpen(page));
+    await context.close();
   }
-  // phones and small windows: the flame
-  for (const [w, h] of [[390, 844], [900, 700]]) {
-    const p = await open(w, h);
-    check(`${w}x${h}: no light spots`, await spots(p).count() === 0);
-    const flame = p.locator("span.relative.grid.rounded-full span[aria-hidden=true]").first();
-    for (let i = 0; i < 5; i++) await flame.click();
-    await p.waitForTimeout(400);
-    check(`${w}x${h}: flame 5 clicks opens the pop-up`, await dialogOpen(p));
-    await p.close();
+
+  // ------------------------------------------- nothing gives it away
+  const plain = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  const page = await plain.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("http://localhost:5173/");
+  await page.waitForTimeout(1800);
+  const spot = spots(page).filter({ visible: true }).first();
+  const where = await spot.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom), w: Math.round(r.width), h: Math.round(r.height) };
+  });
+  // A gap the width of the scrollbar is the page's edge, not a misplacement.
+  check("it sits in the bottom-right corner", where.right <= 20 && where.bottom === 0, JSON.stringify(where));
+  check("it is a small square, not a wide strip", where.w <= 80 && where.h <= 80, `${where.w}x${where.h}`);
+  // Nothing that can be pressed hides underneath it.
+  const covered = await page.evaluate(() => {
+    const el = document.elementFromPoint(innerWidth - 32, innerHeight - 32);
+    return el?.getAttribute("aria-hidden") === "true";
+  });
+  check("the corner is the thing under the pointer there", covered);
+  check("the Log in button still works with the spot on the page", await page.getByRole("button", { name: "Log in", exact: true }).isEnabled());
+  check("the spot shows no pointer cursor", (await spot.evaluate((el) => getComputedStyle(el).cursor)) !== "pointer");
+  check("it has no title to hover", (await spot.getAttribute("title")) === null);
+  check("the owner login is not on the page until it is opened", !(await dialogOpen(page)));
+  // Tabbing through the page never lands on it.
+  let landed = false;
+  for (let i = 0; i < 25; i += 1) {
+    await page.keyboard.press("Tab");
+    if (await page.evaluate(() => document.activeElement?.getAttribute("aria-hidden") === "true")) landed = true;
   }
+  check("tabbing never lands on it", !landed);
+  await plain.close();
+
+  check("no page errors", errors.length === 0, errors.join(" | "));
 } finally {
-  console.log(`${pass}/${total} passed; page errors:`, errors.length ? errors : "none");
-  await b.close();
+  await browser.close();
+  console.log(`${pass}/${total} passed`);
 }

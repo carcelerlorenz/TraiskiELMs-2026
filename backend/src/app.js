@@ -99,6 +99,7 @@ app.post("/api/auth/login", loginLimit);
 app.post("/api/auth/owner-login", loginLimit);
 app.post("/api/auth/recover/start", recoveryLimit);
 app.post("/api/auth/recover/text", recoveryLimit);
+app.post("/api/auth/recover/gmail", recoveryLimit);
 app.post("/api/auth/recover/verify", recoveryLimit);
 app.post("/api/messages/conversations/:id/messages", messageLimit);
 app.post("/api/messages/conversations/direct", newConversationLimit);

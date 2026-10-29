@@ -23,7 +23,7 @@ import {
 import usePaged from "../../hooks/usePaged";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
-import { schoolDomain, temporaryPassword } from "../../utils/accountHelpers";
+import { fullName, nameTemporaryPassword, schoolDomain, temporaryPassword } from "../../utils/accountHelpers";
 import SignInDetails from "../../components/admin/SignInDetails";
 import ImportAccounts from "./ImportAccounts";
 import IdPhotoCard from "./IdPhotoCard";
@@ -38,7 +38,15 @@ import { meetsPasswordRules, passwordRuleMessage } from "../../utils/passwordRul
 const emptyUser = {
   name: "",
   firstName: "",
+  middleName: "",
   lastName: "",
+  // undefined, not "": the suffix list opens on "Select suffix" so N/A has to
+  // be chosen on purpose.
+  suffix: undefined,
+  noMiddleName: false,
+  birthdate: "",
+  sex: "",
+  gmail: "",
   email: "",
   username: "",
   password: "",
@@ -146,7 +154,7 @@ function UserManagement({ store, onNavigate }) {
       setSaveError(`The temporary password is too weak. ${passwordRuleMessage}`);
       return;
     }
-    const user = { ...editing, name: `${editing.firstName.trim()} ${editing.lastName.trim()}` };
+    const user = { ...editing, name: fullName({ ...editing, middleName: editing.noMiddleName ? "" : editing.middleName }, { initial: true }) };
     // A new account: confirm the role first; it can't be changed later.
     if (!user.dbId) {
       setConfirmation({
@@ -178,15 +186,22 @@ function UserManagement({ store, onNavigate }) {
     setViewing(null);
     setPasswordNotice("");
     setPasswordResetError("");
-    setPasswordReset({ user, password: temporaryPassword(adminPasswordLength(user)), forceChange: true, done: false });
+    // Their own name, as the server will work it out: "Maria.Santos".
+    setPasswordReset({
+      user,
+      password: nameTemporaryPassword(user.firstName, user.lastName, user.lrn || user.employeeId || ""),
+      fromName: true,
+      forceChange: true,
+      done: false,
+    });
   };
 
   const submitPasswordReset = async () => {
-    const { user, password, forceChange } = passwordReset;
+    const { user, password, forceChange, fromName } = passwordReset;
     setResetting(true);
     setPasswordResetError("");
     try {
-      await store.actions.resetUserPassword(user.id, password, forceChange);
+      await store.actions.resetUserPassword(user.id, password, fromName || forceChange, fromName);
       setPasswordReset((current) => ({ ...current, done: true }));
     } catch (error) {
       setPasswordResetError(error.message);
@@ -335,9 +350,13 @@ function UserManagement({ store, onNavigate }) {
                   <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Temporary password</p>
                   <p className="mt-0.5 font-mono text-base font-semibold text-stone-900">{passwordReset.password}</p>
                 </div>
-                <button type="button" onClick={() => setPasswordReset((current) => ({ ...current, password: temporaryPassword(adminPasswordLength(current.user)) }))} className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red">Make another</button>
+                {/* A random one instead, for an account that should not have a
+                    password anyone could guess. */}
+                <button type="button" onClick={() => setPasswordReset((current) => ({ ...current, password: temporaryPassword(adminPasswordLength(current.user)), fromName: false }))} className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red">{passwordReset.fromName ? "Use a random one" : "Make another"}</button>
               </div>
-              <label className="flex items-start gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-600"><input type="checkbox" checked={passwordReset.forceChange} onChange={(event) => setPasswordReset((current) => ({ ...current, forceChange: event.target.checked }))} className="mt-1 h-4 w-4 accent-school-red" /><span><b className="block text-stone-800">They choose a new password at next login</b>Recommended, so only they know their password.</span></label>
+              {/* A password made from someone's name is easy to guess, so
+                  changing it at the next login is not optional. */}
+              <label className="flex items-start gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-600"><input type="checkbox" checked={passwordReset.fromName || passwordReset.forceChange} disabled={passwordReset.fromName} onChange={(event) => setPasswordReset((current) => ({ ...current, forceChange: event.target.checked }))} className="mt-1 h-4 w-4 accent-school-red disabled:opacity-60" /><span><b className="block text-stone-800">They choose a new password at next login</b>{passwordReset.fromName ? "Always on for a password made from their name: anyone who knows it could guess this one." : "Recommended, so only they know their password."}</span></label>
               {passwordResetError && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{passwordResetError}</p>}
             </div>
           )}

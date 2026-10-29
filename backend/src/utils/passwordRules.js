@@ -49,6 +49,24 @@ export function personalTemporaryPassword(lastName, number) {
     return `${letters.charAt(0).toUpperCase()}${letters.slice(1)}${String(number ?? "").toUpperCase()}`;
 }
 
+// The temporary password an admin hands out when resetting: the person's own
+// name, "Maria" + "Santos" -> "Maria.Santos". Easy to read out over a counter,
+// and like the first-login password above it does not have to pass the rule
+// (it is handed over in person and must be changed at the next login). A name
+// too short to be a password is filled out with the account's LRN or employee
+// id. Accents are dropped and anything that is not a letter is left out.
+export function nameTemporaryPassword(firstName, lastName, number = "") {
+    const part = (value) => {
+        const letters = String(value ?? "").normalize("NFD").replace(/[^A-Za-z]/g, "").toLowerCase();
+        return letters ? `${letters.charAt(0).toUpperCase()}${letters.slice(1)}` : "";
+    };
+    const name = [part(firstName), part(lastName)].filter(Boolean).join(".");
+    if (!name) return "";
+    const digits = String(number ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    // Short names (say "Jo.Yu") are padded so the password is never tiny.
+    return name.length >= 8 ? name : `${name}${digits}`.slice(0, 40) || name;
+}
+
 // Temporary passwords the admin hands out: 10 characters that pass the rule,
 // without look-alikes (0/O, 1/l/I) so they can be read aloud or copied by hand.
 const groups = ["ABCDEFGHJKMNPQRSTUVWXYZ", "abcdefghjkmnpqrstuvwxyz", "23456789", "@#!?"];

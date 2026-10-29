@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import {
-  CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
@@ -11,6 +10,7 @@ import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
 import { rulesFor } from "../utils/passwordRules";
 import { savedUserMinPasswordLength } from "../utils/savedUser";
+import FirstLoginSteps from "./FirstLoginSteps";
 import PasswordChecklist from "./PasswordChecklist";
 import { noPasteProps, typeAgainMessage } from "../utils/noPaste";
 
@@ -54,14 +54,13 @@ function PasswordField({
   );
 }
 
-function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
+function ChangePasswordPage({ onPasswordChanged, onContinue }) {
   const [form, setForm] = useState({ password: "", confirmPassword: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
   // A paste into "Confirm new password" was blocked: it must be typed.
   const [pasteBlocked, setPasteBlocked] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [success, setSuccess] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
 
@@ -84,7 +83,10 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
     try {
       await Promise.resolve(onPasswordChanged(form.password));
       setForm({ password: "", confirmPassword: "" });
-      setSuccess(true);
+      // Straight on to the next step the server names (linking an
+      // authenticator app). The portal does not open here, and there is no
+      // "password changed" screen in between: being done is the last step.
+      onContinue();
     } catch (error) {
       setSaveError(error.message || "Failed to change password.");
     } finally {
@@ -139,29 +141,8 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
               </div>
             </div>
 
-            {success ? (
-              <section className="mt-8 rounded-2xl border border-emerald-200 bg-white p-6 shadow-lg sm:p-8">
-                <span className="grid h-14 w-14 place-items-center rounded-full bg-emerald-50 text-emerald-700">
-                  <CheckCircle2 className="h-7 w-7" />
-                </span>
-                <h1 className="mt-5 text-2xl font-bold text-[#292524] sm:text-3xl">
-                  Password changed successfully
-                </h1>
-                <p className="mt-3 text-sm leading-6 text-[#6b625f]">
-                  Your temporary password has been replaced. You can now
-                  continue to your {account.role} portal.
-                </p>
-                <button
-                  type="button"
-                  onClick={onContinue}
-                  className="mt-6 w-full rounded-xl bg-school-red px-5 py-3.5 text-base font-semibold text-white shadow-lg shadow-school-red/20 hover:bg-school-red-dark"
-                >
-                  Continue to Portal
-                </button>
-              </section>
-            ) : (
-              <>
-                <div className="mt-8 flex items-center gap-3">
+            <FirstLoginSteps current={1} />
+                <div className="mt-6 flex items-center gap-3">
                   <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-red-50 text-school-red">
                     <KeyRound className="h-6 w-6" />
                   </span>
@@ -247,8 +228,6 @@ function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
                     {saving ? "Saving password..." : "Change password"}
                   </button>
                 </form>
-              </>
-            )}
           </div>
         </section>
       </div>

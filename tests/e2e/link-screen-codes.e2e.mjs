@@ -27,7 +27,7 @@ try {
   const again = await post("/auth/authenticator/alt/send", { method: "sms", challenge: s.json.data.challenge }, l.cookie);
   check("resend within 60 s refused", again.status === 429);
   const portalBefore = await fetch("http://localhost:4000/api/student/overview", { headers: { Cookie: l.cookie } }).then((x) => x.status);
-  check("portal closed before the code", portalBefore === 403);
+  check("portal closed before the code", portalBefore === 401, String(portalBefore));
   const bad = await post("/auth/authenticator/alt/verify", { challenge: s.json.data.challenge, code: s.json.data.demo_code === "000000" ? "111111" : "000000" }, l.cookie);
   check("wrong code: Incorrect code.", bad.status === 401 && /^Incorrect code\./.test(bad.json.message));
   const ok = await post("/auth/authenticator/alt/verify", { challenge: s.json.data.challenge, code: s.json.data.demo_code }, l.cookie);

@@ -26,7 +26,7 @@ export async function getMySchedule(req, res) {
         const [slots] = await pool.query(
             `SELECT sl.slot_id AS id, sl.section, sl.room, sl.weekday, TIME_FORMAT(sl.starts_at, '%H:%i') AS start, TIME_FORMAT(sl.ends_at, '%H:%i') AS end,
                     sl.kind, sl.label, sl.class_id, s.subject_name AS subject, s.subject_code AS code,
-                    CONCAT(t.first_name, ' ', t.last_name) AS teacher
+                    CONCAT_WS(' ', t.first_name, t.middle_name, t.last_name, t.suffix) AS teacher
              FROM schedule_slots sl
              LEFT JOIN classes c ON c.class_id = sl.class_id
              LEFT JOIN subjects s ON s.subject_id = c.subject_id
@@ -36,7 +36,7 @@ export async function getMySchedule(req, res) {
             params
         );
         const [sections] = await pool.query(
-            `SELECT sec.name, sec.grade_level, sec.room, CONCAT(a.first_name, ' ', a.last_name) AS adviser
+            `SELECT sec.name, sec.grade_level, sec.room, CONCAT_WS(' ', a.first_name, a.middle_name, a.last_name, a.suffix) AS adviser
              FROM sections sec LEFT JOIN users a ON a.user_id = sec.adviser_id ORDER BY sec.name`
         );
         res.json({ success: true, data: { slots, sections, range: classMeetingRange() } });
@@ -61,7 +61,7 @@ export async function getSectionSchedule(req, res) {
         const section = String(req.query.section ?? sections[0]?.name ?? "");
         const [slots] = await pool.query(
             `SELECT sl.slot_id AS id, sl.section, sl.room, sl.weekday, TIME_FORMAT(sl.starts_at, '%H:%i') AS start, TIME_FORMAT(sl.ends_at, '%H:%i') AS end,
-                    sl.kind, sl.class_id, s.subject_name AS subject, s.subject_code AS code, CONCAT(t.first_name, ' ', t.last_name) AS teacher
+                    sl.kind, sl.class_id, s.subject_name AS subject, s.subject_code AS code, CONCAT_WS(' ', t.first_name, t.middle_name, t.last_name, t.suffix) AS teacher
              FROM schedule_slots sl
              LEFT JOIN classes c ON c.class_id = sl.class_id
              LEFT JOIN subjects s ON s.subject_id = c.subject_id
@@ -70,7 +70,7 @@ export async function getSectionSchedule(req, res) {
             [section]
         );
         const [classes] = await pool.query(
-            `SELECT c.class_id, s.subject_name AS subject, CONCAT(t.first_name, ' ', t.last_name) AS teacher
+            `SELECT c.class_id, s.subject_name AS subject, CONCAT_WS(' ', t.first_name, t.middle_name, t.last_name, t.suffix) AS teacher
              FROM classes c JOIN subjects s ON s.subject_id = c.subject_id LEFT JOIN users t ON t.user_id = c.teacher_id
              WHERE c.name = ? AND c.status = 'active' ORDER BY s.subject_name`,
             [section]

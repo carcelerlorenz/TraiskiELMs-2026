@@ -41,6 +41,22 @@ export const passwordRuleMessage =
 
 // Temporary passwords the admin hands out: 10 characters that pass the rule,
 // without look-alikes (0/O, 1/l/I) so they can be read aloud or copied by hand.
+// The temporary password an admin hands out when resetting: the person's own
+// name, "Maria" + "Santos" -> "Maria.Santos". The same rule as the server's
+// (backend/src/utils/passwordRules.js), so the page shows exactly what the
+// server will save.
+export function nameTemporaryPassword(firstName, lastName, number = "") {
+  const part = (value) => {
+    const letters = String(value ?? "").normalize("NFD").replace(/[^A-Za-z]/g, "").toLowerCase();
+    return letters ? `${letters.charAt(0).toUpperCase()}${letters.slice(1)}` : "";
+  };
+  const name = [part(firstName), part(lastName)].filter(Boolean).join(".");
+  if (!name) return "";
+  const digits = String(number ?? "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  // Short names (say "Jo.Yu") are padded so the password is never tiny.
+  return name.length >= 8 ? name : `${name}${digits}`.slice(0, 40) || name;
+}
+
 const groups = ["ABCDEFGHJKMNPQRSTUVWXYZ", "abcdefghjkmnpqrstuvwxyz", "23456789", "@#!?"];
 const randomIndex = (size) => {
   const value = new Uint32Array(1);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, MessageSquareText, Smartphone } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Mail, MessageSquareText, Smartphone } from "lucide-react";
 import API from "../utils/api";
 import PasswordChecklist from "./PasswordChecklist";
 import { meetsPasswordRules, passwordRuleMessage } from "../utils/passwordRules";
@@ -38,6 +38,8 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [waitUntil, setWaitUntil] = useState(0);
+  // When a code sent to the Gmail runs out.
+  const [codeUntil, setCodeUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -45,6 +47,11 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     return () => window.clearInterval(timer);
   }, []);
   const secondsLeft = Math.max(0, Math.ceil((waitUntil - now) / 1000));
+  // "4:59" until the code expires, then nothing.
+  const codeSecondsLeft = codeUntil ? Math.max(0, Math.ceil((codeUntil - now) / 1000)) : null;
+  const codeClock = codeSecondsLeft === null
+    ? null
+    : `${Math.floor(codeSecondsLeft / 60)}:${String(codeSecondsLeft % 60).padStart(2, "0")}`;
 
   const run = async (request, fallback) => {
     setBusy(true);
@@ -72,7 +79,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     if (!data) return;
     setRecovery(data);
     // The server lists only methods OTP_CHANNEL allows and the account has set up.
-    setMethod(data.methods.sms ? "sms" : data.methods.app ? "app" : null);
+    setMethod(data.methods.sms ? "sms" : data.methods.app ? "app" : data.methods.gmail ? "gmail" : null);
     setSent(null);
     setPhone("");
     setCode("");
@@ -83,6 +90,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     setMethod(next);
     setSent(null);
     setCode("");
+    setCodeUntil(0);
     setError("");
     setInfo("");
   };
@@ -96,11 +104,22 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
   };
 
+  const emailCode = async (event) => {
+    event?.preventDefault();
+    const data = await run(() => API.post("/auth/recover/gmail", { challenge: recovery.challenge }).then((r) => r.data.data), messages.connection);
+    if (!data) return;
+    setSent(data);
+    setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
+    // When the code itself stops working, counted down under the box.
+    setCodeUntil(Date.now() + (data.expires_minutes ?? 5) * 60 * 1000);
+  };
+
   const resend = async () => {
     const data = await run(() => API.post("/auth/recover/resend", { challenge: recovery.challenge }).then((r) => r.data.data), messages.connection);
     if (!data) return;
     setSent(data);
     setWaitUntil(Date.now() + (data.resend_after ?? 60) * 1000);
+    if (method === "gmail") setCodeUntil(Date.now() + (data.expires_minutes ?? 5) * 60 * 1000);
     setInfo("Code sent.");
   };
 
@@ -158,11 +177,13 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
     </ol>
   );
 
-  const methods = recovery?.methods ?? { sms: null, app: false };
-  // Only the ways this account can use; nothing greyed out.
+  const methods = recovery?.methods ?? { sms: null, app: false, gmail: null };
+  // Only the ways this account can use; nothing greyed out. An account with
+  // no Gmail saved never sees that option.
   const methodOptions = [
     methods.sms && ["sms", MessageSquareText, "Text my mobile phone", `Number ending in ${methods.sms.slice(-2)}`],
     methods.app && ["app", Smartphone, "Enter a code from my authenticator app", "Google or Microsoft Authenticator"],
+    methods.gmail && ["gmail", Mail, "Send a code to my Gmail", methods.gmail],
   ].filter(Boolean);
 
   return (
@@ -239,7 +260,41 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
             </form>
           )}
 
-          {method !== "app" && sent && (
+          {method === "gmail" && !sent && (
+            <form onSubmit={emailCode} className="space-y-4">
+              <p className="text-sm leading-6 text-[#57534e]">
+                We&apos;ll send a 6-digit code to <b className="whitespace-nowrap">{methods.gmail}</b>.
+              </p>
+              {errorBox}
+              <div className="flex items-center gap-4">
+                <button type="submit" disabled={busy} className={primaryButton}>{busy ? "Sending..." : "Send code"}</button>
+              </div>
+            </form>
+          )}
+
+          {method === "gmail" && sent && (
+            <form onSubmit={verify} className="space-y-4">
+              <p className="text-sm leading-6 text-[#57534e]">
+                We sent a 6-digit code to <b className="whitespace-nowrap">{sent.sent_to}</b>. It expires in {sent.expires_minutes} minutes.
+              </p>
+              {codeInput("6-digit code")}
+              {codeSecondsLeft !== null && (
+                <p className={`text-sm font-semibold ${codeSecondsLeft > 0 ? "text-[#57534e]" : "text-school-red"}`}>
+                  {codeSecondsLeft > 0 ? `Code expires in ${codeClock}` : "Code expired. Send a new code."}
+                </p>
+              )}
+              {info && !error && <p className="text-sm font-semibold text-[#166534]">{info}</p>}
+              {errorBox}
+              <div className="flex flex-wrap items-center gap-4">
+                <button type="submit" disabled={busy || codeSecondsLeft === 0} className={primaryButton}>{busy ? "Checking..." : "Next"}</button>
+                <button type="button" onClick={resend} disabled={busy || secondsLeft > 0} className={`${linkButton} disabled:cursor-not-allowed disabled:text-[#a8a29e] disabled:no-underline`}>
+                  {secondsLeft > 0 ? `Resend in ${secondsLeft}s` : "Resend code"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {method === "sms" && sent && (
             <form onSubmit={verify} className="space-y-4">
               <p className="text-sm leading-6 text-[#57534e]">Code sent to <b className="whitespace-nowrap">{sent.sent_to}</b>. Expires in {sent.expires_minutes} minutes.</p>
               {sent.demo && sent.demo_code && (

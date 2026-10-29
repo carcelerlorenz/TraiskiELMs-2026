@@ -44,7 +44,7 @@ const openReports = (where) =>
   `(SELECT COUNT(*) FROM discussion_reports x WHERE ${where} AND x.status <> 'resolved')`;
 
 const fullName = async (userId) => {
-  const [[user]] = await pool.query("SELECT CONCAT(first_name, ' ', last_name) AS name FROM users WHERE user_id = ?", [userId]);
+  const [[user]] = await pool.query("SELECT CONCAT_WS(' ', first_name, middle_name, last_name, suffix) AS name FROM users WHERE user_id = ?", [userId]);
   return user?.name ?? 'Someone';
 };
 
@@ -135,7 +135,7 @@ export const getDiscussions = async (req, res) => {
     const [discussions] = await pool.query(
       `SELECT d.discussion_id, d.subject_id, s.subject_name, d.created_by, d.title, d.content, d.type, d.tags, d.created_at,
               d.status, d.review_note,
-              CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role, ${authorSection} AS author_section,
+              CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS author_name, u.role AS author_role, ${authorSection} AS author_section,
               (SELECT COUNT(*) FROM discussion_likes l WHERE l.discussion_id = d.discussion_id) AS helpful_count,
               EXISTS (SELECT 1 FROM discussion_likes l WHERE l.discussion_id = d.discussion_id AND l.user_id = ?) AS liked,
               EXISTS (SELECT 1 FROM discussion_reports r WHERE r.discussion_id = d.discussion_id AND r.reply_id IS NULL AND r.reported_by = ?) AS reported,
@@ -155,8 +155,8 @@ export const getDiscussions = async (req, res) => {
       ? await pool.query(
           `SELECT r.reply_id, r.discussion_id, r.user_id, r.content, r.helpful, r.created_at, r.status,
                   r.removed_by, rb.role AS removed_by_role, r.approved_at,
-                  CONCAT(ab.first_name, ' ', ab.last_name) AS approved_by_name,
-                  CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role,
+                  CONCAT_WS(' ', ab.first_name, ab.middle_name, ab.last_name, ab.suffix) AS approved_by_name,
+                  CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS author_name, u.role AS author_role,
                   EXISTS (SELECT 1 FROM discussion_reports x WHERE x.reply_id = r.reply_id AND x.reported_by = ?) AS reported,
                   ${openReports('x.reply_id = r.reply_id')} AS open_reports
            FROM discussion_replies r

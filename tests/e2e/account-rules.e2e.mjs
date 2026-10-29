@@ -19,7 +19,7 @@ await db.query("INSERT INTO user_profiles (user_id, must_change_password) VALUES
 await db.query("DELETE FROM login_failures WHERE bucket LIKE '%zz.audit.rules%'");
 const made = [admin];
 const lrn = "99990000" + String(Date.now()).slice(-4);
-const student = (overrides = {}) => ({ first_name: "Juan", last_name: "Dela Cruz", email: "zz.audit.rulesstudent@srtvhs.edu.ph", username: "zz.audit.rulesstudent", role: "student", status: "active", lrn, contact_number: "09175550101", guardian_name: "Maria Dela Cruz", guardian_contact: "09175550102", address: "San Rafael", ...overrides });
+const student = (overrides = {}) => ({ first_name: "Juan", last_name: "Dela Cruz", email: "zz.audit.rulesstudent@srtvhs.edu.ph", username: "zz.audit.rulesstudent", role: "student", status: "active", lrn, birthdate: "2009-05-20", sex: "male", recovery_email: "zz.audit.rulesstudent@gmail.com", contact_number: "09175550101", guardian_name: "Maria Dela Cruz", guardian_contact: "09175550102", address: "San Rafael", ...overrides });
 await agreeToPrivacy(db);
 const b = await chromium.launch(); const errors = [];
 try {
@@ -38,9 +38,9 @@ try {
   check("student created; spaces tidied", created.status === 201 && created.json.data.first_name === "Juan Carlo" && created.json.data.last_name === "dela Cruz", JSON.stringify(created.json?.data?.first_name));
   if (created.json?.data?.user_id) made.push(created.json.data.user_id);
   check("temporary password = last name + LRN", created.json.temporary_password === `Delacruz${lrn}`, created.json.temporary_password);
-  const noEmp = await call("POST", "/users", { first_name: "Rosa", last_name: "Lim", email: "zz.audit.rulesteacher@srtvhs.edu.ph", username: "zz.audit.rulesteacher", role: "teacher", status: "active", contact_number: "09175550103" }, a.cookie);
+  const noEmp = await call("POST", "/users", { first_name: "Rosa", last_name: "Lim", email: "zz.audit.rulesteacher@srtvhs.edu.ph", username: "zz.audit.rulesteacher", role: "teacher", status: "active", birthdate: "1990-04-11", sex: "female", recovery_email: "zz.audit.rulesteacher@gmail.com", contact_number: "09175550103" }, a.cookie);
   check("teacher without Employee ID: 'Employee ID is required.'", noEmp.status === 400 && noEmp.json.message === "Employee ID is required.");
-  const teacher = await call("POST", "/users", { first_name: "Rosa", last_name: "Lim", email: "zz.audit.rulesteacher@srtvhs.edu.ph", username: "zz.audit.rulesteacher", role: "teacher", status: "active", contact_number: "09175550103", employee_id: "zz9001" }, a.cookie);
+  const teacher = await call("POST", "/users", { first_name: "Rosa", last_name: "Lim", email: "zz.audit.rulesteacher@srtvhs.edu.ph", username: "zz.audit.rulesteacher", role: "teacher", status: "active", birthdate: "1990-04-11", sex: "female", recovery_email: "zz.audit.rulesteacher@gmail.com", contact_number: "09175550103", employee_id: "zz9001" }, a.cookie);
   if (teacher.json?.data?.user_id) made.push(teacher.json.data.user_id);
   check("teacher: temporary password = last name + Employee ID", teacher.status === 201 && teacher.json.temporary_password === "LimZZ9001", teacher.json?.temporary_password);
   const sLogin = await call("POST", "/auth/login", { username: "zz.audit.rulesstudent", password: `Delacruz${lrn}` });

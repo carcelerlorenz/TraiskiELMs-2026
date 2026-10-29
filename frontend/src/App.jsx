@@ -278,8 +278,19 @@ function App() {
   const { findSection, teacherSubjects } = teacherStore;
   const studentStore = useStudentStore(userRole === "student" ? sessionKey : null);
   const { findSubject } = studentStore;
-  const { notifications, setNotifications, unreadMessages, unreadSchoolMail, peerHasNew, markPeerSeen, refreshActivity } =
-    usePortalActivity(sessionKey, { withMessages: userRole !== "admin" });
+  const {
+    notifications,
+    archivedNotifications,
+    setNotifications,
+    archiveNotification,
+    restoreNotification,
+    deleteNotification,
+    unreadMessages,
+    unreadSchoolMail,
+    peerHasNew,
+    markPeerSeen,
+    refreshActivity,
+  } = usePortalActivity(sessionKey, { withMessages: userRole !== "admin" });
   // Menu badges: unread School Mail for everyone; unread chats and new Peer
   // Learning activity for students and teachers.
   const menuBadges = userRole === "admin"
@@ -824,7 +835,10 @@ function App() {
     continueFromStep();
   };
 
-  const goToPage = (page, subject, courseTab = "Modules") => requestNavigation(() => {
+  // open: one thing to go straight to on the page being opened —
+  // { assignmentId } or { lessonId } inside a subject, or { conversationId }
+  // in Messages. The calendar and the class list open their items this way.
+  const goToPage = (page, subject, courseTab = "Modules", open = null) => requestNavigation(() => {
     showPortalLoading(`Getting ${page} ready`);
     if (page === "Calendar") setSelectedDate(null);
     if (page === "Modules" && subject) {
@@ -838,6 +852,9 @@ function App() {
       subjectCode:
         page === "Modules" ? (subject ?? selectedSubject)?.code : undefined,
       courseTab: page === "Modules" ? courseTab : undefined,
+      assignmentId: page === "Modules" ? open?.assignmentId ?? undefined : undefined,
+      lessonId: page === "Modules" ? open?.lessonId ?? undefined : undefined,
+      conversationId: page === "Messages" ? open?.conversationId ?? undefined : undefined,
       selectedDate: page === "Calendar" ? null : undefined,
     });
   });
@@ -1042,6 +1059,7 @@ function App() {
         onOpenNotification={openNotificationDestination}
         notifications={notifications}
         setNotifications={setNotifications}
+        onArchiveNotification={archiveNotification}
       />
       <Sidebar
         activePage={activePage}
@@ -1099,6 +1117,10 @@ function App() {
               onOpenNotification={openNotificationDestination}
               notifications={notifications}
               setNotifications={setNotifications}
+              archivedNotifications={archivedNotifications}
+              archiveNotification={archiveNotification}
+              restoreNotification={restoreNotification}
+              deleteNotification={deleteNotification}
             />
           ) : activePage === "School Mail" ? (
             <SchoolMailPage onRead={refreshActivity} />
@@ -1175,6 +1197,7 @@ function App() {
           ) : activePage === "Calendar" ? (
             <CalendarPage
               initialSelectedDate={selectedDate}
+              onNavigate={goToPage}
               onBack={() => goToPage("Dashboard")}
             />
           ) : activePage === "Modules" ? (

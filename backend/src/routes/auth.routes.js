@@ -16,7 +16,7 @@ import {
     sendLinkAlternativeCode,
     verifyLinkAlternativeCode,
 } from "../controllers/auth.controller.js";
-import { resendRecoveryCode, setRecoveredPassword, startRecovery, textRecoveryCode, verifyRecoveryCode } from "../controllers/recovery.controller.js";
+import { emailRecoveryCode, resendRecoveryCode, setRecoveredPassword, startRecovery, textRecoveryCode, verifyRecoveryCode } from "../controllers/recovery.controller.js";
 import { confirmAuthenticator, getAuthenticator, getLoginMethod, removeAuthenticator, renewBackupCodes, setLoginMethod, skipAuthenticatorSetup, startAuthenticatorSetup } from "../controllers/authenticator.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
 
@@ -29,6 +29,8 @@ router.post("/privacy/accept", authenticateToken, acceptPrivacy);
 // "Can't access your account?": a texted code, then a new password.
 router.post("/recover/start", startRecovery);
 router.post("/recover/text", textRecoveryCode);
+// A code to the account's personal Gmail.
+router.post("/recover/gmail", emailRecoveryCode);
 router.post("/recover/resend", resendRecoveryCode);
 router.post("/recover/verify", verifyRecoveryCode);
 router.post("/recover/password", setRecoveredPassword);

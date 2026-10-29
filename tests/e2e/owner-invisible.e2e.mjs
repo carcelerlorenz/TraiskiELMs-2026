@@ -30,7 +30,7 @@ await agreeToPrivacy(db);
 try {
   const o = await call("POST", "/auth/owner-login", { username: "zz.audit.ohowner", password: pw });
   // the Super Admin acts: an account, an announcement, a blocked word, a support concern
-  const created = await call("POST", "/users", { first_name: "Audit", last_name: "Ohstudent", email: "zz.audit.ohstudent@srtvhs.edu.ph", username: "zz.audit.ohstudent", password: "Temp!Pass2026xy", role: "student", status: "active", lrn: "999900001234", contact_number: "09170000999", guardian_name: "Audit Guardian", guardian_contact: "09170000998", address: "San Rafael, Bulacan" }, o.cookie);
+  const created = await call("POST", "/users", { first_name: "Audit", last_name: "Ohstudent", email: "zz.audit.ohstudent@srtvhs.edu.ph", username: "zz.audit.ohstudent", password: "Temp!Pass2026xy", role: "student", status: "active", birthdate: "2009-08-12", sex: "male", recovery_email: "zz.audit.ohstudent@gmail.com", lrn: "999900001234", contact_number: "09170000999", guardian_name: "Audit Guardian", guardian_contact: "09170000998", address: "San Rafael, Bulacan" }, o.cookie);
   if (created.json?.data?.user_id) { made.push(created.json.data.user_id); ids.push(created.json.data.user_id); }
   check("Super Admin created an account", created.status === 201, created.json?.message);
   const ann = await call("POST", "/announcements", { title: "Zz audit owner notice", content: "Testing who posted this.", audience: "All users" }, o.cookie);

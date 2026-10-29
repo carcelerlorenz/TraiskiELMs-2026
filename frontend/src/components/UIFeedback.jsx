@@ -153,7 +153,12 @@ export function ConfirmDialog({
         : "bg-emerald-700 text-white hover:bg-emerald-800";
 
   return (
-    <div className="fixed inset-0 z-[100] grid place-items-center bg-stone-950/60 p-4 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-[100] grid place-items-center bg-stone-950/60 p-4 backdrop-blur-sm"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !processing) onCancel?.();
+      }}
+    >
       <section
         ref={dialogRef}
         role="alertdialog"

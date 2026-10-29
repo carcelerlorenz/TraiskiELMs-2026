@@ -272,7 +272,7 @@ async function addSchoolExamples(db) {
             for (const [index, [title, description]] of moduleTopics[record.code].entries()) {
                 await db.query(
                     "INSERT INTO modules (class_id, title, description, lessons, position, grading_period, published, created_by) VALUES (?, ?, ?, ?, ?, '1st Term', ?, ?)",
-                    [record.classId, title, description, JSON.stringify([`${index + 1}.1 Lesson Guide`, `${index + 1}.2 Learning Activity`, `${index + 1}.3 Knowledge Check`]),
+                    [record.classId, title, description, JSON.stringify([`${index + 1}.1 Lesson Guide`, `${index + 1}.2 Learning Activity`, `${index + 1}.3 Quiz`]),
                         index + 1, index < 2 ? 1 : 0, record.teacherId]
                 );
             }

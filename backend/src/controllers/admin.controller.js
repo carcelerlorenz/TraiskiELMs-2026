@@ -362,7 +362,7 @@ export async function moderateReply(req, res) {
         }
 
         const [rows] = await pool.query(
-            `SELECT d.title, r.user_id AS author_id, r.status AS reply_status, CONCAT(u.first_name, ' ', u.last_name) AS author_name
+            `SELECT d.title, r.user_id AS author_id, r.status AS reply_status, CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS author_name
              FROM discussion_replies r
              JOIN discussions d ON d.discussion_id = r.discussion_id
              LEFT JOIN users u ON u.user_id = r.user_id
@@ -425,7 +425,7 @@ export async function getTeachingActivity(req, res) {
     try {
         const [classes] = await pool.query(
             `SELECT c.class_id, c.name AS section, s.subject_name,
-                    CONCAT(u.first_name, ' ', u.last_name) AS teacher_name, p.last_seen_at AS teacher_last_seen,
+                    CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS teacher_name, p.last_seen_at AS teacher_last_seen,
                     (SELECT COUNT(*) FROM class_enrollments e WHERE e.class_id = c.class_id) AS students,
                     (SELECT COUNT(*) FROM assignments a WHERE ${classAssignment} AND a.assigned_at IS NOT NULL) AS assignments_given,
                     (SELECT COUNT(*) FROM assignments a WHERE ${classAssignment} AND a.assigned_at IS NULL) AS assignments_not_given,
@@ -506,7 +506,7 @@ export async function getActivityLogs(req, res) {
                     l.created_at,
                     l.ip_address,
                     l.device,
-                    COALESCE(CONCAT(u.first_name, ' ', u.last_name), 'System') AS actor_name
+                    COALESCE(CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix), 'System') AS actor_name
                  FROM activity_logs l
                  LEFT JOIN users u ON u.user_id = l.actor_id
                  ORDER BY l.created_at DESC, l.log_id DESC

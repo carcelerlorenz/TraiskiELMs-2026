@@ -94,8 +94,62 @@
     }
   }
 
+  /* Without this the browser follows the computer's dark setting and paints
+     its own parts of a form dark while the page is light: that is what made
+     the school email and the two mobile numbers black boxes in light mode.
+     Those three are exactly the fields a browser offers to fill in. */
+  :root {
+    color-scheme: light;
+  }
+
   .dark {
     color-scheme: dark;
+  }
+
+  /* A field the browser filled in keeps the form's own colours. The browser
+     paints its highlight as the field's background and ignores
+     background-color, so the colour is painted with an inset shadow instead
+     and the text colour forced. The spread covers a field of any height, and
+     it matches what .bg-white is in each mode, so a field inside a box with
+     "+63" or "@srtvhs.edu.ph" beside it stays seamless. */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:active,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 100px #ffffff inset !important;
+    box-shadow: 0 0 0 100px #ffffff inset !important;
+    -webkit-text-fill-color: #1c1917 !important;
+    caret-color: #1c1917;
+    /* The browser fades back to its own highlight; slowed to never arrive. */
+    transition: background-color 100000s ease-in-out 0s;
+  }
+
+  .dark input:-webkit-autofill,
+  .dark input:-webkit-autofill:hover,
+  .dark input:-webkit-autofill:focus,
+  .dark input:-webkit-autofill:active,
+  .dark textarea:-webkit-autofill,
+  .dark select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 100px #292321 inset !important;
+    box-shadow: 0 0 0 100px #292321 inset !important;
+    -webkit-text-fill-color: #e7e5e4 !important;
+    caret-color: #e7e5e4;
+  }
+
+  /* The login, account recovery, first-password-change and authenticator
+     screens (.login-viewport) are light whatever the theme, including after
+     logging out of a dark session. A field the browser filled in there keeps
+     the light colours. */
+  .dark .login-viewport input:-webkit-autofill,
+  .dark .login-viewport input:-webkit-autofill:hover,
+  .dark .login-viewport input:-webkit-autofill:focus,
+  .dark .login-viewport input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 100px #ffffff inset !important;
+    box-shadow: 0 0 0 100px #ffffff inset !important;
+    -webkit-text-fill-color: #1c1917 !important;
+    caret-color: #1c1917;
   }
 
   .dark body,
