@@ -58,7 +58,7 @@ export async function getOverview(req, res) {
         // School-wide announcements apply even before the student has classes.
         const [schoolAnnouncements] = await pool.query(
             `SELECT a.announcement_id, a.class_id, a.title, a.content, a.audience, a.created_at,
-                    CONCAT(u.first_name, ' ', u.last_name) AS author_name
+                    CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS author_name
              FROM announcements a
              LEFT JOIN users u ON u.user_id = a.created_by
              WHERE a.status = 'published' AND a.class_id IS NULL AND a.audience IN ('All users', 'Students')
@@ -83,7 +83,7 @@ export async function getOverview(req, res) {
             ? await pool.query(
                 `SELECT s.submission_id, s.assignment_id, s.file_name, s.file_size, s.submission_text, s.status,
                         s.attempts, s.score, s.feedback, s.submitted_at, s.late, s.checked_at, s.teacher_viewed_at,
-                        CONCAT(g.first_name, ' ', g.last_name) AS graded_by_name
+                        CONCAT_WS(' ', g.first_name, g.middle_name, g.last_name, g.suffix) AS graded_by_name
                  FROM submissions s
                  LEFT JOIN users g ON g.user_id = s.checked_by
                  WHERE s.student_id = ? AND s.assignment_id IN (?)`,
@@ -156,7 +156,7 @@ export async function getOverview(req, res) {
 
         const [classAnnouncements] = await pool.query(
             `SELECT a.announcement_id, a.class_id, a.title, a.content, a.audience, a.created_at,
-                    CONCAT(u.first_name, ' ', u.last_name) AS author_name
+                    CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS author_name
              FROM announcements a
              LEFT JOIN users u ON u.user_id = a.created_by
              WHERE a.status = 'published' AND a.class_id IN (?)
@@ -619,29 +619,9 @@ function quizState(lesson) {
     };
 }
 
-// Time a student must spend on a reading before marking it finished: about
-// half the time to read its words at 200 words a minute, from 20 seconds to
-// 2 minutes. A page with no words needs none.
-function minReadSeconds(lesson) {
-    const words = JSON.stringify(Array.isArray(lesson.body) ? lesson.body : [])
-        .replace(/"(type|kind|src|url|level|id)":"[^"]*"/g, " ")
-        .split(/[^A-Za-z0-9\u00C0-\u024F]+/)
-        .filter((word) => word.length > 1).length;
-    if (words < 20) return 0;
-    return Math.min(120, Math.max(20, Math.round((words / 200) * 60 * 0.5)));
-}
-
 const readsTo = (lesson) => lesson.kind === "reading"
     || (lesson.kind === "activity" && !lesson.assignment_id)
     || (lesson.kind === "quiz" && !quizItems(lesson).length);
-
-// Seconds still to wait before this reading can be marked finished.
-function readingSecondsLeft(lesson) {
-    const min = minReadSeconds(lesson);
-    if (!min || lesson.completed_at) return 0;
-    const opened = lesson.opened_at ? new Date(lesson.opened_at).getTime() : Date.now();
-    return Math.max(0, Math.ceil(min - (Date.now() - opened) / 1000));
-}
 
 const progressOf = (lesson) => ({
     completed_at: lesson.completed_at ?? null,
@@ -676,9 +656,9 @@ export async function getLesson(req, res) {
                 assignment_id: lesson.assignment_id,
                 ...quizState(lesson),
                 progress: progressOf(lesson),
-                reading: readsTo(lesson)
-                    ? { min_seconds: minReadSeconds(lesson), seconds_left: readingSecondsLeft(lesson) }
-                    : null
+                // A page the student finishes with a button rather than by
+                // submitting something. There is no wait before it any more.
+                reading: readsTo(lesson) ? {} : null
             }
         });
 
@@ -693,9 +673,10 @@ export async function getLesson(req, res) {
     }
 }
 
-// Marks a reading done once the student has spent enough time on it (see
-// minReadSeconds). Activities linked to an assignment and quizzes with
-// questions are done when submitted instead.
+// Marks a reading done. Activities linked to an assignment and quizzes with
+// questions are done when submitted instead. A reading used to be held back
+// until the student had been on the page for a worked-out number of seconds;
+// that wait is gone, so it can be marked finished straight away.
 export async function completeLesson(req, res) {
     try {
         const lesson = await findStudentLesson(req.user.user_id, req.params.id);
@@ -703,15 +684,6 @@ export async function completeLesson(req, res) {
         if ((lesson.kind === "quiz" && quizItems(lesson).length) || (lesson.kind === "activity" && lesson.assignment_id)) {
             return res.status(400).json({ success: false, message: "Complete this lesson by submitting it." });
         }
-        const secondsLeft = readingSecondsLeft(lesson);
-        if (secondsLeft > 0) {
-            return res.status(400).json({
-                success: false,
-                message: `Available in ${secondsLeft} seconds.`,
-                seconds_left: secondsLeft
-            });
-        }
-
         await pool.query(
             `INSERT INTO lesson_progress (lesson_id, student_id, completed_at)
              VALUES (?, ?, NOW())
@@ -853,9 +825,11 @@ export async function submitQuiz(req, res) {
 }
 
 
-// FINISH A MODULE: recorded only when every lesson the student can see is done
-// (readings finished, activities submitted, quizzes taken), so the teacher
-// knows who really finished. Otherwise the answer lists what is left.
+// FINISH A MODULE: pressing Finish ticks off the readings the student has
+// not marked yet and records the module as finished. Work that has to be
+// handed in — an activity's assignment, a quiz with questions — is never
+// ticked for them; the answer names what is still outstanding so the page
+// can say so without blocking the way out.
 export async function finishModule(req, res) {
     try {
         const studentId = req.user.user_id;
@@ -882,24 +856,51 @@ export async function finishModule(req, res) {
              ORDER BY l.position, l.lesson_id`,
             [studentId, module.module_id]
         );
-        const unfinished = lessons.filter((lesson) =>
-            lesson.kind === "activity" && lesson.assignment_id ? !lesson.submitted
-                : lesson.kind === "quiz" && lesson.question_count > 0 ? !(lesson.attempts > 0)
-                    : !lesson.completed_at
+        // "Finish module" used to refuse and list what was left, which left a
+        // student stuck on a page they had already read: the only way out was
+        // to walk back through every reading and tick each one. Pressing
+        // Finish now says "I have been through this", so the readings tick
+        // themselves.
+        //
+        // Only the readings. A quiz never taken and an assignment never
+        // handed in keep their real state, because a made-up attempt or
+        // submission would show up in the gradebook and in Mastery as work
+        // the student never did. Finishing a module is a place marker, not a
+        // grade, so it does not pretend otherwise.
+        const readings = lessons.filter(
+            (lesson) =>
+                !lesson.completed_at
+                && !(lesson.kind === "activity" && lesson.assignment_id)
+                && !(lesson.kind === "quiz" && lesson.question_count > 0)
         );
-        if (unfinished.length) {
-            return res.status(400).json({
-                success: false,
-                message: `Incomplete: ${unfinished.map((lesson) => lesson.title).join(", ")}.`,
-                unfinished: unfinished.map((lesson) => lesson.lesson_id)
-            });
+        if (readings.length) {
+            await pool.query(
+                `INSERT INTO lesson_progress (lesson_id, student_id, completed_at)
+                 VALUES ?
+                 ON DUPLICATE KEY UPDATE completed_at = COALESCE(completed_at, VALUES(completed_at))`,
+                [readings.map((lesson) => [lesson.lesson_id, studentId, new Date()])]
+            );
         }
 
         await pool.query(
             "INSERT IGNORE INTO module_completions (module_id, student_id) VALUES (?, ?)",
             [module.module_id, studentId]
         );
-        res.json({ success: true, message: `You finished ${module.title}.` });
+
+        // What is still genuinely outstanding, so the page can say so plainly
+        // instead of standing in the way.
+        const outstanding = lessons.filter((lesson) =>
+            lesson.kind === "activity" && lesson.assignment_id ? !lesson.submitted
+                : lesson.kind === "quiz" && lesson.question_count > 0 ? !(lesson.attempts > 0)
+                    : false
+        );
+        res.json({
+            success: true,
+            message: outstanding.length
+                ? `You finished ${module.title}. Still to hand in: ${outstanding.map((lesson) => lesson.title).join(", ")}.`
+                : `You finished ${module.title}.`,
+            outstanding: outstanding.map((lesson) => lesson.lesson_id)
+        });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Finish module error:", error);

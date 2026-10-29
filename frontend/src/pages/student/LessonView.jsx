@@ -316,33 +316,14 @@ function Quiz({ lessonId, questions: initialQuestions, settings, progress }) {
 
 // One lesson page: a reading, an activity (with its assignment) or a quiz.
 // Readings, and activities and quizzes with nothing to submit, count as done
-// once opened.
-// A reading is finished with a button that unlocks once the student has
-// scrolled to the end and spent enough time on the page; the server checks
-// the time too. Pages with nothing to read are done when opened.
-function ReadingFinish({ lessonId, reading, done }) {
+// once opened. A reading is finished with a button, which the student may
+// press whenever they like: the page used to hold it back until they had
+// scrolled to the end and waited out a countdown, and the server checked the
+// wait too. Both are gone.
+function ReadingFinish({ lessonId, done }) {
   const { actions } = useStudentData();
-  const [secondsLeft, setSecondsLeft] = useState(reading.seconds_left);
-  const [reachedEnd, setReachedEnd] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const endRef = useRef(null);
-
-  useEffect(() => {
-    if (done || secondsLeft <= 0) return undefined;
-    const timer = window.setTimeout(() => setSecondsLeft((current) => Math.max(0, current - 1)), 1000);
-    return () => window.clearTimeout(timer);
-  }, [done, secondsLeft]);
-
-  useEffect(() => {
-    const target = endRef.current;
-    if (done || !target) return undefined;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) setReachedEnd(true);
-    });
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [done]);
 
   const finish = async () => {
     setSaving(true);
@@ -351,8 +332,6 @@ function ReadingFinish({ lessonId, reading, done }) {
       await actions.completeLesson(lessonId);
     } catch (problem) {
       setError(problem.message);
-      const left = problem.cause?.response?.data?.seconds_left;
-      if (left) setSecondsLeft(left);
     } finally {
       setSaving(false);
     }
@@ -365,20 +344,15 @@ function ReadingFinish({ lessonId, reading, done }) {
       </p>
     );
   }
-  const ready = reachedEnd && secondsLeft <= 0;
   return (
-    <div ref={endRef} className="flex flex-col gap-2 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
       <p className="flex items-center gap-2 text-sm text-stone-600">
-        <Timer className="h-4 w-4 shrink-0 text-school-red" />
-        {ready
-          ? "Done reading? Mark this lesson as finished."
-          : secondsLeft > 0
-            ? `Available in ${secondsLeft}s.`
-            : "Scroll to the end to finish."}
+        <CheckCircle2 className="h-4 w-4 shrink-0 text-school-red" />
+        Done reading? Mark this lesson as finished.
       </p>
       <button
         type="button"
-        disabled={!ready || saving}
+        disabled={saving}
         onClick={finish}
         className="flex shrink-0 items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-2 text-sm font-semibold text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300"
       >
@@ -463,7 +437,7 @@ function LessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }
             {lesson.assignment && <AssignmentCard assignment={lesson.assignment} onOpenAssignment={onOpenAssignment} />}
             {data.kind === "quiz" && <Quiz key={lessonId} lessonId={lessonId} questions={data.questions} settings={data.quiz} progress={data.progress} />}
             {data.reading && data.reading.min_seconds > 0 && (
-              <ReadingFinish key={lessonId} lessonId={lessonId} reading={data.reading} done={lesson.done} />
+              <ReadingFinish key={lessonId} lessonId={lessonId} done={lesson.done} />
             )}
           </>
         )}
@@ -485,7 +459,8 @@ function LessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }
               onOpenLesson(next.id);
               return;
             }
-            // Recorded for the teacher only when every lesson is done.
+            // Pressing this ticks off the readings and records the module;
+            // anything still to hand in is named, not held against them.
             if (module.finishedAt) {
               onBack();
               return;
