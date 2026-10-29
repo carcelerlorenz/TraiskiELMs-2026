@@ -3,16 +3,36 @@ import { execFile } from "child_process";
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
+import pool from "../config/database.js";
 import { messages } from "./messages.js";
+import { raiseAlert } from "./usageMonitor.js";
 
 // Uploaded files live outside `src`, in <backend>/uploads (or UPLOADS_DIR, e.g.
 // a persistent disk on the host), and are only served through endpoints that
 // check who may read them.
+// Each file is also kept in the database (stored_files, migration 061): the
+// host may erase the uploads folder on a deploy or restart (Render's free
+// plan does), so a file missing from the folder is written back from the
+// database when it is opened (uploadOnDisk).
 export const uploadsRoot = process.env.UPLOADS_DIR
     ? path.resolve(process.env.UPLOADS_DIR)
     : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../uploads");
 
 export const maxUploadBytes = 10 * 1024 * 1024;
+
+// The database also holds everything else, and a full database stops the
+// whole site, not only uploads: files may use up to FILE_STORAGE_LIMIT_MB in
+// all (default 300, for a 1 GB database plan). From 80% of it the admin gets a
+// "Usage alert" in Reports & Logs; at the limit uploads are refused.
+const megabytes = Number(process.env.FILE_STORAGE_LIMIT_MB);
+export const fileStorageLimitBytes = (Number.isFinite(megabytes) && megabytes > 0 ? megabytes : 300) * 1024 * 1024;
+
+async function storedBytes() {
+    const [[row]] = await pool.query("SELECT COALESCE(SUM(size), 0) AS total FROM stored_files");
+    return Number(row.total);
+}
+
+const asMegabytes = (bytes) => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
 
 // The only file types accepted, and the type each is served as. The type the
 // uploader's browser claims is ignored: a page with a script, labelled as a
@@ -125,6 +145,12 @@ export async function saveUpload(folder, file, { allow } = {}) {
         throw new UploadError("Invalid file.");
     }
 
+    const used = await storedBytes();
+    if (used + buffer.length > fileStorageLimitBytes) {
+        await raiseAlert("File storage full", `${asMegabytes(used)} of ${asMegabytes(fileStorageLimitBytes)} used; uploads are refused until files are removed or FILE_STORAGE_LIMIT_MB is raised`);
+        throw new UploadError("File storage is full. Contact your school administrator.");
+    }
+
     const safeName = originalName.replace(/[^a-zA-Z0-9._-]+/g, "_");
     const storedName = `${crypto.randomUUID()}-${safeName}`;
     const directory = path.join(uploadsRoot, folder);
@@ -140,9 +166,20 @@ export async function saveUpload(folder, file, { allow } = {}) {
             : "The virus scanner is not available right now, so the file was not uploaded. Please try again later.");
     }
 
+    const filePath = `${folder}/${storedName}`;
+    try {
+        await pool.query("INSERT INTO stored_files (path, data, size) VALUES (?, ?, ?)", [filePath, buffer, buffer.length]);
+    } catch (error) {
+        await fs.rm(fullPath, { force: true });
+        throw error;
+    }
+    if (used + buffer.length > fileStorageLimitBytes * 0.8) {
+        await raiseAlert("File storage", `${asMegabytes(used + buffer.length)} of ${asMegabytes(fileStorageLimitBytes)} used by uploaded files`);
+    }
+
     return {
         fileName: originalName,
-        filePath: `${folder}/${storedName}`,
+        filePath,
         fileType: contentTypeFor(originalName),
         fileSize: buffer.length
     };
@@ -157,5 +194,25 @@ export function resolveUpload(relativePath) {
 
 export async function removeUpload(relativePath) {
     const fullPath = relativePath && resolveUpload(relativePath);
-    if (fullPath) await fs.rm(fullPath, { force: true });
+    if (!fullPath) return;
+    await fs.rm(fullPath, { force: true });
+    await pool.query("DELETE FROM stored_files WHERE path = ?", [relativePath]);
+}
+
+// True when the file at fullPath (from resolveUpload) can be served: it is in
+// the uploads folder, or it was in the database and has just been written
+// back there.
+export async function uploadOnDisk(fullPath) {
+    if (!fullPath) return false;
+    if (await fs.access(fullPath).then(() => true, () => false)) return true;
+    const relativePath = path.relative(uploadsRoot, fullPath).split(path.sep).join("/");
+    const [[row]] = await pool.query("SELECT data FROM stored_files WHERE path = ?", [relativePath]);
+    if (!row) return false;
+    await fs.mkdir(path.dirname(fullPath), { recursive: true });
+    // Written beside it and then renamed, so a second request for the same
+    // file never finds it half written.
+    const partial = `${fullPath}.${crypto.randomUUID()}.partial`;
+    await fs.writeFile(partial, row.data);
+    await fs.rename(partial, fullPath);
+    return true;
 }

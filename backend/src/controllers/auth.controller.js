@@ -850,6 +850,12 @@ async function loginWith(req, res, { ownerForm }) {
             await pool.query("UPDATE user_profiles SET must_change_password = 1 WHERE user_id = ?", [user.user_id]);
         }
 
+        // A new login in this browser replaces the one before it. Left in
+        // place, an older session (an admin, say) would answer for this
+        // login's code step, its first-login steps and its pages: codes
+        // checked against the wrong account, "Access denied." on pages.
+        clearSessionCookie(res);
+
         // Right password: the second step follows OTP_CHANNEL.
         const remember = req.body.remember === true;
         const channel = await getOtpChannel();

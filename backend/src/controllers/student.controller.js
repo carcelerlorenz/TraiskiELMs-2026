@@ -1,7 +1,6 @@
-import fs from "fs/promises";
 import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
-import { contentTypeFor, removeUpload, resolveUpload, saveUpload, UploadError } from "../utils/files.js";
+import { contentTypeFor, removeUpload, resolveUpload, saveUpload, UploadError, uploadOnDisk } from "../utils/files.js";
 import { getClassTeacherIds, notifyUsers } from "../utils/notify.js";
 
 // An assignment a whose deadline passed before the student (enrollment e)
@@ -462,9 +461,10 @@ export async function downloadSubmissionFile(req, res) {
 }
 
 
-// A file the database lists but the uploads folder does not have (for example
-// a database copied from another computer without its uploads folder).
-const fileOnDisk = (fullPath) => fs.access(fullPath).then(() => true, () => false);
+// A file the database lists but neither the uploads folder nor stored_files
+// has (for example one uploaded before migration 061 on a host that has
+// since erased its uploads folder).
+const fileOnDisk = uploadOnDisk;
 function missingFile(res, role) {
     return res.status(404).json({
         success: false,

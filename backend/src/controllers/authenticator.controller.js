@@ -84,13 +84,21 @@ export async function setLoginMethod(req, res) {
     }
 }
 
-// POST /auth/authenticator/setup: a new key, waiting for the first code.
+// POST /auth/authenticator/setup: the key waiting for its first code.
+// A key already waiting is shown again rather than replaced: opening the
+// screen again (a refresh, logging in again, a second tab) used to make a new
+// key, so the entry already scanned into the app gave "Incorrect code."
 export async function startAuthenticatorSetup(req, res) {
     try {
-        const secret = newSecret();
         // Every entry is "TraiSki: username", the Super Admin's too.
-        const [[account]] = await pool.query("SELECT username FROM users WHERE user_id = ?", [req.user.user_id]);
+        const [[account]] = await pool.query(
+            `SELECT u.username, p.totp_pending_secret
+             FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id
+             WHERE u.user_id = ?`,
+            [req.user.user_id]
+        );
         const username = account?.username || req.user.username;
+        const secret = account?.totp_pending_secret || newSecret();
         await pool.query(
             `INSERT INTO user_profiles (user_id, totp_pending_secret) VALUES (?, ?)
              ON DUPLICATE KEY UPDATE totp_pending_secret = VALUES(totp_pending_secret)`,

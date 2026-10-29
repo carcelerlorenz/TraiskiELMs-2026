@@ -19,6 +19,8 @@
     "seed:owner": "node src/scripts/seedOwner.js",
     "sync:rubrics": "node src/scripts/syncRubrics.js",
     "backup": "node src/scripts/backup.js",
+    "uploads:store": "node src/scripts/storeUploads.js",
+    "sync:live": "node src/scripts/syncFromLive.js",
     "test": "node --test"
   },
   "keywords": [],

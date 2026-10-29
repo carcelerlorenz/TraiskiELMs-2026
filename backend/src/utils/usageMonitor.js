@@ -48,7 +48,7 @@ function busiestClient(minute) {
     return top ? `busiest: ${top.key} (${top.count} requests)` : "";
 }
 
-async function raiseAlert(type, detail) {
+export async function raiseAlert(type, detail) {
     const now = Date.now();
     if (now - (lastAlertAt[type] ?? 0) < alertCooldownMs) return;
     lastAlertAt[type] = now;
