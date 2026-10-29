@@ -11,17 +11,31 @@ const columnName = (index) => {
   return name;
 };
 
-function sheetXml(rows, { boldRows = [], widths = [], freezeRows = 0 }) {
+function sheetXml(rows, { boldRows = [], titleRows = [], widths = [], freezeRows = 0, protect = false, editable = true, image = null }) {
   const bold = new Set(boldRows);
+  const title = new Set(titleRows);
+  // With the sheet protected every cell is locked unless it says otherwise.
+  // A template (editable) gives the columns the unlocked style, so the rows
+  // people type into stay open while the headings keep their locked style.
+  // A finished record is the other way round: nothing is unlocked, because
+  // the point of handing it in as a file is that it says what TraiSki said.
+  const openStyle = protect && editable ? ' style="2"' : "";
   const cols = widths.length
-    ? `<cols>${widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("")}</cols>`
+    ? `<cols>${widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"${openStyle}/>`).join("")}</cols>`
     : "";
+  // objects="1" keeps the logo from being moved or deleted; the rest stops
+  // the sheet's own structure being changed. No password: an admin who
+  // really needs to can still use Review > Unprotect Sheet.
+  const protection = protect
+    ? '<sheetProtection sheet="1" objects="1" scenarios="1" formatCells="0" insertRows="0" deleteRows="0" sort="0" autoFilter="0"/>'
+    : "";
+  const drawing = image ? '<drawing r:id="rId1"/>' : "";
   const pane = freezeRows
     ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${freezeRows}" topLeftCell="A${freezeRows + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
     : "";
   const body = rows
     .map((row, r) => {
-      const style = bold.has(r) ? ' s="1"' : "";
+      const style = title.has(r) ? ' s="3"' : bold.has(r) ? ' s="1"' : "";
       const cells = row
         .map((value, c) => {
           if (value === null || value === undefined || value === "") return "";
@@ -34,7 +48,32 @@ function sheetXml(rows, { boldRows = [], widths = [], freezeRows = 0 }) {
       return `<row r="${r + 1}">${cells}</row>`;
     })
     .join("");
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${pane}${cols}<sheetData>${body}</sheetData></worksheet>`;
+  // The order of these is fixed by the file format: the sheet's rows, then
+  // its protection, then anything drawn on top of it.
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${pane}${cols}<sheetData>${body}</sheetData>${protection}${drawing}</worksheet>`;
+}
+
+// One floating picture, anchored to a cell. `size` is in EMU, the unit the
+// format uses: 914400 to the inch. `alpha` fades it (0-100000, where 100000
+// is solid), which is how the watermark is made: the same seal, large and
+// faint, sitting behind the record.
+function pictureAnchor({ id, name, col, row, size, alpha = null, locked = true }) {
+  const fade = alpha === null ? "" : `<a:alphaModFix amt="${alpha}"/>`;
+  return `<xdr:oneCellAnchor><xdr:from><xdr:col>${col}</xdr:col><xdr:colOff>57150</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>47625</xdr:rowOff></xdr:from><xdr:ext cx="${size}" cy="${size}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="${name}" descr="San Rafael Technological and Vocational High School"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1" noMove="${locked ? 1 : 0}" noResize="${locked ? 1 : 0}" noSelect="${locked ? 1 : 0}"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1">${fade}</a:blip><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${size}" cy="${size}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData fLocksWithSheet="1"/></xdr:oneCellAnchor>`;
+}
+
+// The seal at the top of the sheet, and optionally the same seal again as a
+// watermark: large, faint and behind the rows. A watermark in Excel is
+// normally a header picture, which only appears in Print Preview; this one
+// is on the sheet itself, so a teacher sees it on screen as well as on paper.
+function drawingXml(size, watermark) {
+  const pictures = [
+    pictureAnchor({ id: 1, name: "SRTVHS seal", col: 0, row: 0, size }),
+    ...(watermark
+      ? [pictureAnchor({ id: 2, name: "SRTVHS watermark", col: watermark.col ?? 3, row: watermark.row ?? 8, size: watermark.size ?? 2743200, alpha: watermark.alpha ?? 14000 })]
+      : []),
+  ];
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${pictures.join("")}</xdr:wsDr>`;
 }
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
@@ -48,15 +87,16 @@ const crc32 = (bytes) => {
   return (crc ^ 0xffffffff) >>> 0;
 };
 
-// A ZIP archive with the files stored as they are (no compression).
+// A ZIP archive with the files stored as they are (no compression). A file's
+// contents may be text or bytes (an image).
 function zip(files) {
   const encoder = new TextEncoder();
   const parts = [];
   const central = [];
   let offset = 0;
-  for (const [name, text] of files) {
+  for (const [name, contents] of files) {
     const nameBytes = encoder.encode(name);
-    const data = encoder.encode(text);
+    const data = typeof contents === "string" ? encoder.encode(contents) : contents;
     const crc = crc32(data);
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
@@ -91,15 +131,33 @@ function zip(files) {
   });
 }
 
+// options:
+//   boldRows, titleRows, widths, freezeRows  as before, plus the title style
+//   protect   lock the sheet: the headings and the logo cannot be changed
+//   editable  with protect, whether the rows underneath stay open to type in
+//             (a template) or the whole sheet is locked (a finished record)
+//   image     { bytes, size, watermark }  a PNG to float over the top-left
+//             (size in EMU); `watermark` repeats it large and faint behind
+//             the rows as { col, row, size, alpha }
 export function buildXlsx(sheetName, rows, options = {}) {
   const safeName = escapeXml(sheetName.replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || "Sheet1");
+  const { image = null } = options;
+  const imageParts = image
+    ? [
+      ["xl/media/image1.png", image.bytes],
+      ["xl/drawings/drawing1.xml", drawingXml(image.size ?? 685800, image.watermark ?? null)],
+      ["xl/drawings/_rels/drawing1.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>'],
+      ["xl/worksheets/_rels/sheet1.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>'],
+    ]
+    : [];
   return zip([
-    ["[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+    ["[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${image ? '<Default Extension="png" ContentType="image/png"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : ""}</Types>`],
     ["_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
     ["xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${safeName}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
     ["xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
-    ["xl/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf/><xf fontId="1" applyFont="1"/></cellXfs></styleSheet>'],
+    ["xl/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><color rgb="FF861F2D"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf fontId="1" applyFont="1" applyProtection="1"><protection locked="1"/></xf><xf applyProtection="1"><protection locked="0"/></xf><xf fontId="2" applyFont="1" applyProtection="1"><protection locked="1"/></xf></cellXfs></styleSheet>'],
     ["xl/worksheets/sheet1.xml", sheetXml(rows, options)],
+    ...imageParts,
   ]);
 }
 

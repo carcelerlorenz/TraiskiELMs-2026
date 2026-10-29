@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { AdminModal, adminPrimaryButton, adminSecondaryButton } from "../../components/admin/AdminUI";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { buildXlsx, readSpreadsheet, saveBlob } from "../../utils/xlsx";
+import schoolSeal from "../../../PHOTO/school-seal.png";
 
 const templateHeaders = ["LRN (students)", "Employee ID (teachers)", "First name", "Last name", "Role", "Section", "Mobile number", "Guardian name", "Guardian mobile", "Home address", "Email (optional)", "Username (optional)"];
 
@@ -119,8 +120,33 @@ export default function ImportAccounts({ store, onClose, onDone }) {
   const count = (status) => checked.filter((row) => row.status === status).length;
   const created = checked.filter((row) => row.status === "ready" && row.password);
 
-  const downloadTemplate = () =>
-    saveBlob(buildXlsx("Accounts", [templateHeaders], { boldRows: [0], widths: [16, 18, 18, 12, 14, 16, 22, 16, 30, 30, 22], freezeRows: 1 }), "TraiSki account list template.xlsx");
+  // The template is a form, not a spreadsheet to rearrange: the school's
+  // seal and the heading block at the top are locked, and only the rows
+  // under the headings can be typed in. The headings stay within the first
+  // 15 rows, which is as far as the reader looks for them (findColumns).
+  const downloadTemplate = async () => {
+    const bytes = new Uint8Array(await (await fetch(schoolSeal)).arrayBuffer());
+    const rows = [
+      ["", "", "San Rafael Technological and Vocational High School"],
+      ["", "", "TraiSki account list template"],
+      ["", "", "Type one account per row under the headings. Do not change the headings."],
+      [],
+      templateHeaders,
+    ];
+    saveBlob(
+      buildXlsx("Accounts", rows, {
+        // Row 1 is the school's name, rows 2 and 3 the rest of the block.
+        titleRows: [0],
+        boldRows: [1, 4],
+        widths: [16, 18, 18, 12, 14, 16, 22, 16, 30, 30, 22, 22],
+        freezeRows: 5,
+        protect: true,
+        // 144px at 96 dpi is 1.5in; 0.75in sits across the first three rows.
+        image: { bytes, size: 685800 },
+      }),
+      "TraiSki account list template.xlsx",
+    );
+  };
 
   const chooseFile = async (file) => {
     if (!file) return;
@@ -156,16 +182,37 @@ export default function ImportAccounts({ store, onClose, onDone }) {
     }
   };
 
-  const downloadList = () => {
+  // The handout of who was made and what to tell them. It carries temporary
+  // passwords, so it is sealed and locked like the class record: it is a list
+  // to read out and then destroy, not a file to edit and pass on.
+  const downloadList = async () => {
+    const bytes = new Uint8Array(await (await fetch(schoolSeal)).arrayBuffer());
+    const madeOn = new Date().toISOString().slice(0, 10);
     const sorted = [...created].sort((a, b) =>
       `${a.role} ${a.section} ${a.last_name} ${a.first_name}`.localeCompare(`${b.role} ${b.section} ${b.last_name} ${b.first_name}`));
     const sheet = [
-      ["TraiSki accounts. Give each person their username and temporary password; they choose their own password at first login."],
+      ["", "", "San Rafael Technological and Vocational High School"],
+      ["", "", "TraiSki new accounts"],
+      ["", "", `Created ${madeOn} · ${sorted.length} ${sorted.length === 1 ? "account" : "accounts"}`],
+      [],
+      ["", "", "Give each person their username and temporary password. They choose their own password at first login."],
+      ["", "", "Keep this file safe and delete it once the passwords have been handed out."],
       [],
       ["Last name", "First name", "LRN", "Employee ID", "Role", "Section", "Username", "Email", "Temporary password"],
       ...sorted.map((row) => [row.last_name, row.first_name, row.lrn ?? "", row.employee_id ?? "", row.role === "teacher" ? "Teacher" : "Student", row.section, row.username, row.email, row.password]),
     ];
-    saveBlob(buildXlsx("Accounts", sheet, { boldRows: [0, 2], widths: [18, 18, 15, 10, 14, 24, 32, 20], freezeRows: 3 }), `TraiSki new accounts ${new Date().toISOString().slice(0, 10)}.xlsx`);
+    saveBlob(
+      buildXlsx("Accounts", sheet, {
+        titleRows: [0],
+        boldRows: [1, 7],
+        widths: [18, 18, 18, 15, 10, 14, 24, 32, 20],
+        freezeRows: 8,
+        protect: true,
+        editable: false,
+        image: { bytes, size: 685800, watermark: { col: 3, row: 10, size: 2743200, alpha: 14000 } },
+      }),
+      `TraiSki new accounts ${madeOn}.xlsx`,
+    );
     setDownloaded(true);
   };
 
