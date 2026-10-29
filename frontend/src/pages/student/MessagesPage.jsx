@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import {
+  AlertCircle,
   ArrowLeft,
   BellOff,
   Ban,
   CheckCheck,
   Circle,
+  Clock3,
   Info,
   MoreVertical,
   Plus,
@@ -26,7 +28,15 @@ import { apiErrorMessage, messageRequests } from "../../utils/sharedApi";
 import UserAvatar from "../../components/UserAvatar";
 import { currentView, recordView, viewBack } from "../../utils/portalHistory";
 
-const refreshMs = 10_000;
+// How often the page looks for new messages. There is no push here, so this
+// is the whole of how fast a reply shows up: at a flat 10 seconds a chat felt
+// dead between turns. It now follows what the person is doing, so a live
+// conversation is quick without every idle tab asking the server twice a
+// minute — which matters on the free host the school is on.
+const liveRefreshMs = 3_000; // a conversation open and something said recently
+const openRefreshMs = 8_000; // a conversation open but quiet for a while
+const idleRefreshMs = 20_000; // only the conversation list on screen
+const liveForMs = 2 * 60_000; // how long after the last message counts as live
 const contactsMaxAgeMs = 5 * 60_000;
 
 const presenceClasses = {
@@ -184,7 +194,12 @@ function MessagesPage({ role = "student", onActivity }) {
   const loadMessages = useCallback(
     (conversationId, isGroup) =>
       messageRequests.messages(conversationId).then((rows) => {
-        setMessages((current) => ({ ...current, [conversationId]: rows.map((row) => toMessage(row, isGroup)) }));
+        // A message still on its way is not on the server yet, so a refresh
+        // landing mid-send must not wipe the bubble off the screen.
+        setMessages((current) => {
+          const waiting = (current[conversationId] ?? []).filter((item) => item.sending || item.failed);
+          return { ...current, [conversationId]: [...rows.map((row) => toMessage(row, isGroup)), ...waiting] };
+        });
         setConversations((current) =>
           current.map((conversation) =>
             conversation.id === conversationId ? { ...conversation, unread: 0 } : conversation,
@@ -225,7 +240,19 @@ function MessagesPage({ role = "student", onActivity }) {
       applyConversations(rows, contactRows);
     }, showError);
   }, [applyConversations, loadContacts, showError]);
-  useVisibleInterval(refresh, refreshMs);
+  // The newest message in the open conversation decides how lively it is.
+  // currentTime ticks on its own, so a chat that goes quiet slows down by
+  // itself and picks up again the moment either side says something.
+  const lastSaidAt = useMemo(() => {
+    const open = messages[selectedId] ?? [];
+    return open.length ? open[open.length - 1].createdAt ?? 0 : 0;
+  }, [messages, selectedId]);
+  const pollMs = !selectedId
+    ? idleRefreshMs
+    : currentTime.getTime() - lastSaidAt < liveForMs
+      ? liveRefreshMs
+      : openRefreshMs;
+  useVisibleInterval(refresh, pollMs);
 
   const selectedConversation = conversations.find(
     (conversation) => conversation.id === selectedId,
@@ -352,27 +379,62 @@ function MessagesPage({ role = "student", onActivity }) {
     }
   };
 
+  // The message is put on screen before the server has it, and the real one
+  // takes its place when the answer comes back. Waiting for the round trip
+  // first is what made sending feel slow on a phone: on a school connection
+  // the bubble appeared a second or two after the send, so people pressed
+  // send again. A message that fails to save is marked, not silently lost.
   const sendMessage = async () => {
     if (selectedSettings.blocked || !selectedConversation) return;
     const text = draft.trim();
     if (!text) return;
+    const isGroup = selectedConversation.type === "group";
+    const conversationId = selectedId;
+    const pendingId = `pending-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const pending = {
+      id: pendingId,
+      from: "me",
+      deleted: false,
+      text,
+      time: shortTime(new Date()),
+      createdAt: Date.now(),
+      sending: true,
+    };
     setDraft("");
-    try {
-      const row = await messageRequests.send(selectedId, text);
-      const message = toMessage(row, selectedConversation.type === "group");
+    setMessages((current) => ({
+      ...current,
+      [conversationId]: [...(current[conversationId] ?? []), pending],
+    }));
+    setConversations((current) =>
+      current.map((conversation) =>
+        conversation.id === conversationId
+          ? { ...conversation, preview: text, time: pending.time, createdAt: pending.createdAt }
+          : conversation,
+      ),
+    );
+
+    // Swaps the waiting bubble for whatever it turned into.
+    const settle = (replacement) =>
       setMessages((current) => ({
         ...current,
-        [selectedId]: [...(current[selectedId] ?? []), message],
+        [conversationId]: (current[conversationId] ?? []).map((item) =>
+          item.id === pendingId ? replacement : item,
+        ),
       }));
+
+    try {
+      const row = await messageRequests.send(conversationId, text);
+      const message = toMessage(row, isGroup);
+      settle(message);
       setConversations((current) =>
         current.map((conversation) =>
-          conversation.id === selectedId
+          conversation.id === conversationId
             ? { ...conversation, preview: text, time: message.time, createdAt: message.createdAt }
             : conversation,
         ),
       );
     } catch (error) {
-      setDraft(text);
+      settle({ ...pending, sending: false, failed: true });
       showError(error);
     }
   };
@@ -813,7 +875,9 @@ function MessagesPage({ role = "student", onActivity }) {
                   key={message.id}
                   className={`group flex items-center gap-1.5 ${message.from === "me" ? "justify-end" : "justify-start"}`}
                 >
-                  {message.from === "me" && !message.deleted && (
+                  {/* A message still on its way has no id on the server yet,
+                      so there is nothing to delete until it lands. */}
+                  {message.from === "me" && !message.deleted && !message.sending && !message.failed && (
                     <button
                       type="button"
                       onClick={() => setDeletingMessage(message)}
@@ -840,14 +904,22 @@ function MessagesPage({ role = "student", onActivity }) {
                     <p
                       className={`mt-1 text-right text-xs ${message.from === "me" && !message.deleted ? "text-red-100" : "text-stone-400"}`}
                     >
-                      {message.createdAt
-                        ? formatRelativeTime(
-                            message.createdAt,
-                            currentTime.getTime(),
-                          )
-                        : message.time}
+                      {message.failed
+                        ? "Not sent"
+                        : message.sending
+                          ? "Sending"
+                          : message.createdAt
+                            ? formatRelativeTime(
+                                message.createdAt,
+                                currentTime.getTime(),
+                              )
+                            : message.time}
                       {message.from === "me" && (
-                        <CheckCheck className="ml-1 inline h-3 w-3" />
+                        message.failed
+                          ? <AlertCircle className="ml-1 inline h-3 w-3" />
+                          : message.sending
+                            ? <Clock3 className="ml-1 inline h-3 w-3" />
+                            : <CheckCheck className="ml-1 inline h-3 w-3" />
                       )}
                     </p>
                   </div>
