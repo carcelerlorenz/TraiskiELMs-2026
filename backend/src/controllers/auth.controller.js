@@ -14,7 +14,7 @@ import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsEr
 import { messages } from "../utils/messages.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 import { getOtpChannel } from "../utils/otpChannel.js";
-import { maskPhone, otpMethodsFor, sendCodeByEmail, smsAvailable, smsCodeText } from "../utils/otpMethods.js";
+import { maskPhone, otpMethodsFor, sendCodeByEmail, sendCodeToGmail, smsAvailable, smsCodeText } from "../utils/otpMethods.js";
 import { EmailError } from "../utils/email.js";
 import { looksLikeBackupCode, useBackupCode } from "../utils/backupCodes.js";
 import { matchingStep } from "../utils/totp.js";
@@ -126,7 +126,7 @@ const hashCode = (challengeId, code) => crypto.createHash("sha256").update(`${ch
 // recently (each SMS costs money). OTP_CHANNEL=demo texts nothing: the code
 // is printed here and shown on the page.
 class SendLimit extends Error {}
-async function sendSignInCode(challenge, { phone = null, email = null }) {
+async function sendSignInCode(challenge, { phone = null, email = null, gmail = null }) {
     const [[recent]] = await pool.query(
         `SELECT COALESCE(SUM(sends), 0) AS sends FROM sign_in_challenges
          WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE`,
@@ -143,7 +143,9 @@ async function sendSignInCode(challenge, { phone = null, email = null }) {
          WHERE challenge_id = ?`,
         [phone, hashCode(challenge.challenge_id, code), challenge.challenge_id]
     );
-    if (email) {
+    if (gmail) {
+        await sendCodeToGmail(gmail, code, codeLifetimeMinutes);
+    } else if (email) {
         await sendCodeByEmail(email, code, codeLifetimeMinutes);
     } else if (await getOtpChannel() === "demo") {
         console.log(`[demo] Login code for ${phoneHint(phone)}: ${code}`);
@@ -184,7 +186,7 @@ async function newChallenge(userId, remember) {
     return challenge;
 }
 
-// What the code step needs: the method in use (app, backup, sms or email),
+// What the code step needs: the method in use (app, backup, sms, email or gmail),
 // the methods this account may switch to ("Use another method"), where a code
 // went, and, in demo mode, the code itself (never on a real server).
 async function codeStepResponse(req, challenge, { method, methods, sentTo = null, code = null, needsPhone = false }) {
@@ -200,7 +202,7 @@ async function codeStepResponse(req, challenge, { method, methods, sentTo = null
         // Older pages read phone_hint.
         phone_hint: method === "sms" ? sentTo : null,
         expires_minutes: codeLifetimeMinutes,
-        resend_after: method === "sms" || method === "email" ? resendWaitSeconds : 0,
+        resend_after: method === "sms" || method === "email" || method === "gmail" ? resendWaitSeconds : 0,
         trust_days: trustDays,
         demo: method === "sms" && (smsDemoMode || demoChannel),
         ...(showCode && code ? { demo_code: code } : {})
@@ -209,7 +211,8 @@ async function codeStepResponse(req, challenge, { method, methods, sentTo = null
 
 // Sends a code by text or email for this login and answers with the code step.
 async function sendCodeAnswer(req, res, challenge, method, available) {
-    const code = await sendSignInCode(challenge, method === "email" ? { email: available.email } : { phone: available.phone });
+    const address = method === "gmail" ? { gmail: available.gmail } : method === "email" ? { email: available.email } : { phone: available.phone };
+    const code = await sendSignInCode(challenge, address);
     return res.json({
         success: true,
         message: "Code sent.",
@@ -231,8 +234,9 @@ async function startCodeStep(res, user, remember, channel) {
         : hints.sms ? "sms"
         : hints.app ? "app"
         : hints.email ? "email"
+        : hints.gmail ? "gmail"
         : null;
-    if (first === "sms" || first === "email") {
+    if (first === "sms" || first === "email" || first === "gmail") {
         try {
             return await sendCodeAnswer(res.req, res, challenge, first, available);
         } catch (error) {
@@ -266,6 +270,8 @@ async function findChallenge(challengeId) {
 const challengeExpired = (res) =>
     res.status(410).json({ success: false, code: "CHALLENGE_EXPIRED", message: messages.sessionExpired });
 const notAvailable = (res) => res.status(400).json({ success: false, message: "Not available." });
+// The methods that send a code somewhere; "app" and "backup" are read off the phone.
+const sentMethods = ["sms", "email", "gmail"];
 
 // A user without a mobile number enters one during login; the code sent to
 // it proves the number is theirs before it is saved. body: { challenge, phone }
@@ -304,12 +310,13 @@ export async function setSignInPhone(req, res) {
 const waitBeforeResend = (res, challenge) =>
     res.status(429).json({ success: false, message: `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.` });
 
-// "Use another method": a code by text or email. body: { challenge, method: "sms" | "email" }
+// "Use another method": a code by text, school email or personal Gmail.
+// body: { challenge, method: "sms" | "email" | "gmail" }
 export async function sendSignInCodeBy(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
-        const method = req.body.method === "email" ? "email" : "sms";
+        const method = sentMethods.includes(req.body.method) ? req.body.method : "sms";
         const available = await otpMethodsFor(challenge.user_id, await getOtpChannel());
         if (!available.hints[method]) return notAvailable(res);
         // No wait when switching; sendSignInCode still limits how many codes go out.
@@ -328,7 +335,7 @@ export async function resendSignInCode(req, res) {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge) return challengeExpired(res);
         if (Number(challenge.seconds_since_send) < resendWaitSeconds) return waitBeforeResend(res, challenge);
-        const method = req.body.method === "email" ? "email" : "sms";
+        const method = sentMethods.includes(req.body.method) ? req.body.method : "sms";
         const available = await otpMethodsFor(challenge.user_id, await getOtpChannel());
         if (method === "sms" && challenge.new_phone && challenge.phone) {
             available.phone = challenge.phone;
@@ -446,7 +453,7 @@ async function verifyAppSignIn(req, res) {
 export async function sendLinkAlternativeCode(req, res) {
     try {
         if (!req.user.pending || req.user.step !== "authenticator") return notAvailable(res);
-        const method = req.body.method === "email" ? "email" : "sms";
+        const method = sentMethods.includes(req.body.method) ? req.body.method : "sms";
         const available = await otpMethodsFor(req.user.user_id, await getOtpChannel());
         if (!available.hints[method]) return notAvailable(res);
         let challenge = await findChallenge(req.body.challenge);
@@ -512,9 +519,9 @@ async function loginRequirements(userId, role, superAdmin) {
         const channel = await getOtpChannel();
         if (channel !== "off") {
             const { hints } = await otpMethodsFor(userId, channel);
-            if ((channel === "authenticator" && !hints.app) || (!hints.app && !hints.sms && !hints.email && !smsAvailable(channel))) {
+            if ((channel === "authenticator" && !hints.app) || (!hints.app && !hints.sms && !hints.email && !hints.gmail && !smsAvailable(channel))) {
                 requirements.mustLinkAuthenticator = true;
-                requirements.alternatives = { sms: hints.sms, email: hints.email };
+                requirements.alternatives = { sms: hints.sms, email: hints.email, gmail: hints.gmail };
             }
         }
     }
@@ -537,7 +544,7 @@ async function loginAnswer(user, { superAdmin, requirements, step }) {
         mustLinkAuthenticator: requirements.mustLinkAuthenticator,
         // "Set up later" left (null when the app does not have to be linked now).
         authenticatorGrace: requirements.mustLinkAuthenticator ? await setupGrace(user.user_id) : null,
-        authenticatorAlternatives: requirements.mustLinkAuthenticator ? requirements.alternatives ?? { sms: null, email: null } : null
+        authenticatorAlternatives: requirements.mustLinkAuthenticator ? requirements.alternatives ?? { sms: null, email: null, gmail: null } : null
     };
 }
 
@@ -825,7 +832,7 @@ async function loginWith(req, res, { ownerForm }) {
         }
         const available = await otpMethodsFor(user.user_id, channel);
         const { hints } = available;
-        if ((channel === "authenticator" && !hints.app) || (!hints.app && !hints.sms && !hints.email && !smsAvailable(channel))) {
+        if ((channel === "authenticator" && !hints.app) || (!hints.app && !hints.sms && !hints.email && !hints.gmail && !smsAvailable(channel))) {
             // No app yet (new accounts and older ones): link one now, before
             // the portal, or "Use another method" (a text or email code, or
             // "Set up later"). finishSignIn finds the same thing and hands
