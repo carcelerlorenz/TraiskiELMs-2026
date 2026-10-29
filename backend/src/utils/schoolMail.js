@@ -98,6 +98,10 @@ ${ifNotYou}`,
         subject: "Mobile number changed.",
         body: `The mobile number on your account was changed to ${hint} on ${when()}. Login codes are texted to it.\n\n${ifNotYou}`,
     }),
+    gmailChanged: (hint) => ({
+        subject: "Personal Gmail changed.",
+        body: `The personal Gmail on your account was changed to ${hint} on ${when()}. Login codes and account recovery codes can be sent to it.\n\n${ifNotYou}`,
+    }),
 };
 
 // Each notice's category for the School Mail filters (the same grouping as
@@ -110,6 +114,7 @@ const noticeCategories = {
     newLogin: "login",
     accountUnlocked: "account",
     mobileChanged: "account",
+    gmailChanged: "account",
     authenticatorLinked: "authenticator",
     authenticatorRemoved: "authenticator",
     authenticatorSetupPending: "authenticator",
