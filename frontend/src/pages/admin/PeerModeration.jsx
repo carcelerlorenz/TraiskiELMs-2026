@@ -216,9 +216,10 @@ function PeerModeration({ store }) {
   const [notice, setNotice] = useState("");
   const [errorNotice, setErrorNotice] = useState("");
   const selected = store.peerPosts.find((post) => post.id === selectedId);
+  // Every current (active) subject; an archived one never appears.
   const subjects = [
     "All subjects",
-    ...new Set(store.peerPosts.map((post) => post.subject)),
+    ...store.subjects.filter((item) => item.status === "Active").map((item) => item.name).sort(),
   ];
   const isWaiting = (post) => post.status === "Waiting for approval";
   const waitingCount = store.peerPosts.filter(isWaiting).length;
@@ -397,6 +398,7 @@ function PeerModeration({ store }) {
           placeholder="Search student, subject, title, or discussion"
         >
           <select
+            aria-label="Subject"
             value={subject}
             onChange={(event) => setSubject(event.target.value)}
             className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700"

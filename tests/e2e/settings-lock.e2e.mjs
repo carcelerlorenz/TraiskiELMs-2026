@@ -73,7 +73,7 @@ try {
   // lockout: wrong tries count toward the account lock
   await db.query("DELETE FROM login_failures WHERE bucket LIKE '%zz.audit.lock%' OR bucket = ?", [`login-user:${owner}`]);
   let last; for (let i = 0; i < 5; i++) last = await call("POST", "/admin/system/unlock", { password: "Wrong!Pass2026x", code: "000000" }, otherSession);
-  check("5 wrong tries: 'Too many attempts. Try again in 15 minutes.'", last.status === 429 && last.json.message === "Too many attempts. Try again in 15 minutes.", last.json?.message);
+  check("5 wrong tries: 'Too many attempts. Try again in 5 minutes.'", last.status === 429 && last.json.message === "Too many attempts. Try again in 5 minutes.", last.json?.message);
   const loginLocked = await call("POST", "/auth/owner-login", { username: "zz.audit.lockowner", password: pw });
   check("the same lock stops the login", loginLocked.status === 429);
   await db.query("DELETE FROM login_failures WHERE bucket LIKE '%zz.audit.lock%' OR bucket = ?", [`login-user:${owner}`]);

@@ -23,7 +23,7 @@ export function moduleCoverSrc(module, subjectId) {
   return stockCovers[(position * step + subject) % stockCovers.length];
 }
 
-// "Earth and Life Science" -> "ELS"
+// "General Science" -> "GS"
 export function subjectInitials(name = "") {
   const words = String(name).split(/\s+/).filter((word) => /^[A-Z0-9]/.test(word));
   return (words.length ? words : String(name).split(/\s+/)).slice(0, 3).map((word) => word[0] ?? "").join("").toUpperCase();

@@ -11,7 +11,7 @@ import { AdminEmptyState, AdminStatusBadge, AdminToolbar, adminSecondaryButton }
 // a CSV export of the filtered list.
 
 const roleNames = { student: "Student", teacher: "Teacher", admin: "Admin", superadmin: "Super Admin" };
-const reasonNames = { wrong_password: "Wrong password", wrong_code: "Wrong code", locked: "Locked", inactive: "Inactive account" };
+const reasonNames = { wrong_password: "Wrong password", wrong_code: "Wrong code", locked: "Locked", inactive: "Archived account" };
 const methodNames = { password: "Password only", authenticator: "Authenticator", sms: "SMS", email: "Email", backup: "Backup code" };
 const when = (value) => formatSchoolDate(new Date(value), { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 const emptyFilters = { from: "", to: "", role: "", result: "", q: "" };

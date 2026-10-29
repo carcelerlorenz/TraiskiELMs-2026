@@ -32,6 +32,7 @@ function Header({
   avatar,
   notifications,
   setNotifications,
+  onArchiveNotification,
   identity,
 }) {
   const isTeacher = role === "teacher";
@@ -112,10 +113,10 @@ function Header({
     );
   };
 
+  // The X on a notification in the bell moves it to the Archive, the same as
+  // the trash icon on the Notifications page; it is never deleted here.
   const dismissNotification = (id) => {
-    setNotifications((current) =>
-      current.filter((notification) => notification.id !== id),
-    );
+    onArchiveNotification?.(id);
   };
 
   const openNotification = (notification) => {

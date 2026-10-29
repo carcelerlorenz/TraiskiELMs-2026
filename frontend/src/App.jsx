@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { School } from "lucide-react";
-import API, { privacyRequiredEvent, sessionEndedEvent, setSignOutNotice } from "./utils/api";
+import API, { pendingLoginEvent, privacyRequiredEvent, sessionEndedEvent, setSignOutNotice } from "./utils/api";
 import CalendarPage from "./pages/student/CalendarPage";
 import CourseWorkspace from "./pages/student/CourseWorkspace";
 import Dashboard from "./pages/student/Dashboard";
@@ -18,6 +18,7 @@ import TeacherDashboard from "./pages/teacher/Dashboard";
 import TeacherClasses from "./pages/teacher/Classes";
 import TeacherClassWorkspace from "./pages/teacher/ClassWorkspace";
 import TeacherCalendar from "./pages/teacher/Calendar";
+import MySchedule from "./pages/shared/MySchedule";
 import TeacherModules from "./pages/teacher/Modules";
 import TeacherStudents from "./pages/teacher/Students";
 import TeacherAssignments from "./pages/teacher/Assignments";
@@ -53,6 +54,7 @@ const rolePages = {
   student: new Set([
     "Dashboard",
     "Modules",
+    "My Schedule",
     "Calendar",
     "Messages",
     "Peer Learning",
@@ -66,6 +68,7 @@ const rolePages = {
     "Classes",
     "Class Workspace",
     "Modules",
+    "My Schedule",
     "Calendar",
     "Assignments",
     "Gradebook",
@@ -144,8 +147,13 @@ function readSavedSignIn() {
       id: user.user_id ?? user.id,
       account: user.username || user.email,
       role: user.role.toLowerCase(),
+      // Which login step was open when this browser last saw the account.
+      // Only a hint for what to show first: GET /auth/pending decides, and
+      // the server refuses everything else until the step is done.
+      pendingStep: user.pendingStep ?? null,
       mustChangePassword: Boolean(user.mustChangePassword),
       mustAcceptPrivacy: Boolean(user.mustAcceptPrivacy),
+      mustLinkAuthenticator: Boolean(user.mustLinkAuthenticator),
     };
   } catch {
     return null;
@@ -154,7 +162,7 @@ function readSavedSignIn() {
 
 // The portal page this tab showed before a refresh (kept in its history entry).
 function readSavedPortalView(signIn) {
-  if (!signIn || signIn.mustChangePassword) return null;
+  if (!signIn || stepFromSaved(signIn)) return null;
   // A refresh keeps the history entry; a copied link or a new tab only has the address.
   const view = window.history.state?.traiski
     ? window.history.state
@@ -164,14 +172,30 @@ function readSavedPortalView(signIn) {
   return view;
 }
 
-// The saved user waiting to agree to the Privacy Notice, as the consent page needs it.
-function savedConsentAccount() {
+// The login step this browser last saw, in the order the server asks them.
+// The server is asked to confirm it on every start (GET /auth/pending).
+function stepFromSaved(signIn) {
+  if (!signIn) return null;
+  if (signIn.pendingStep) return signIn.pendingStep;
+  // An account saved by an older version of the app, before the step was
+  // written down: work it out from the flags it did save.
+  if (signIn.mustChangePassword) return "password";
+  if (signIn.mustAcceptPrivacy) return "privacy";
+  if (signIn.mustLinkAuthenticator) return "authenticator";
+  return null;
+}
+
+// The saved user waiting on a login step, as the step screens need it.
+function savedStepAccount() {
   try {
     const user = JSON.parse(localStorage.getItem("user") ?? "null");
     if (!user?.role) return null;
     return {
+      id: user.user_id ?? user.id,
       account: user.username || user.email,
       role: user.role.toLowerCase(),
+      mustChangePassword: Boolean(user.mustChangePassword),
+      mustAcceptPrivacy: Boolean(user.mustAcceptPrivacy),
       mustLinkAuthenticator: Boolean(user.mustLinkAuthenticator),
       authenticatorGrace: user.authenticatorGrace ?? null,
       authenticatorAlternatives: user.authenticatorAlternatives ?? null,
@@ -184,8 +208,14 @@ function savedConsentAccount() {
 function App() {
   const [savedSignIn] = useState(readSavedSignIn);
   const [savedView] = useState(() => readSavedPortalView(savedSignIn));
+  // Signed in only when no login step is left. A step still open means the
+  // browser holds a pending token, not a session (backend
+  // utils/pendingLogin.js): the portal stays shut until GET /auth/pending
+  // says the login is done. Reading mustLinkAuthenticator here is what was
+  // missing before: a refresh on the "Link an authenticator app" screen
+  // counted as signed in and opened the dashboard.
   const [isAuthenticated, setIsAuthenticated] = useState(
-    Boolean(savedSignIn && !savedSignIn.mustChangePassword && !savedSignIn.mustLinkAuthenticator && !savedSignIn.mustAcceptPrivacy),
+    Boolean(savedSignIn && !savedSignIn.pendingStep && !savedSignIn.mustChangePassword && !savedSignIn.mustLinkAuthenticator && !savedSignIn.mustAcceptPrivacy),
   );
   const [userRole, setUserRole] = useState(savedSignIn?.role ?? "student");
   const [activePage, setActivePage] = useState(
@@ -195,17 +225,15 @@ function App() {
   // An account that must link an authenticator app before the portal opens
   // (OTP_CHANNEL=authenticator); the server allows nothing else until then.
   const [pendingLinkAccount, setPendingLinkAccount] = useState(() =>
-    savedSignIn?.mustLinkAuthenticator && !savedSignIn.mustChangePassword
-      ? { account: savedSignIn.username, role: savedSignIn.role, authenticatorGrace: savedSignIn.authenticatorGrace ?? null, authenticatorAlternatives: savedSignIn.authenticatorAlternatives ?? null }
-      : null,
+    stepFromSaved(savedSignIn) === "authenticator" ? savedStepAccount() : null,
   );
-  const [pendingPasswordAccount, setPendingPasswordAccount] = useState(
-    savedSignIn?.mustChangePassword ? savedSignIn : null,
+  const [pendingPasswordAccount, setPendingPasswordAccount] = useState(() =>
+    stepFromSaved(savedSignIn) === "password" ? { ...savedSignIn, ...savedStepAccount() } : null,
   );
   // An account that must agree to the Privacy Notice and Terms of Use first
   // (after a required password change, before linking an authenticator app).
   const [pendingConsentAccount, setPendingConsentAccount] = useState(() =>
-    savedSignIn?.mustAcceptPrivacy && !savedSignIn.mustChangePassword ? savedConsentAccount() : null,
+    stepFromSaved(savedSignIn) === "privacy" ? savedStepAccount() : null,
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(
@@ -250,8 +278,19 @@ function App() {
   const { findSection, teacherSubjects } = teacherStore;
   const studentStore = useStudentStore(userRole === "student" ? sessionKey : null);
   const { findSubject } = studentStore;
-  const { notifications, setNotifications, unreadMessages, unreadSchoolMail, peerHasNew, markPeerSeen, refreshActivity } =
-    usePortalActivity(sessionKey, { withMessages: userRole !== "admin" });
+  const {
+    notifications,
+    archivedNotifications,
+    setNotifications,
+    archiveNotification,
+    restoreNotification,
+    deleteNotification,
+    unreadMessages,
+    unreadSchoolMail,
+    peerHasNew,
+    markPeerSeen,
+    refreshActivity,
+  } = usePortalActivity(sessionKey, { withMessages: userRole !== "admin" });
   // Menu badges: unread School Mail for everyone; unread chats and new Peer
   // Learning activity for students and teachers.
   const menuBadges = userRole === "admin"
@@ -281,6 +320,72 @@ function App() {
     }
   }
 
+  const showPortalLoading = useCallback((message = "Getting things ready") => {
+    if (loadingTimerRef.current) window.clearTimeout(loadingTimerRef.current);
+    setLoadingMessage(message);
+    loadingTimerRef.current = window.setTimeout(() => {
+      setLoadingMessage(null);
+      loadingTimerRef.current = null;
+    }, 550);
+  }, []);
+
+  const enterPortal = useCallback((role) => {
+    showPortalLoading(
+      role === "admin"
+        ? "Opening the Admin Portal"
+        : role === "teacher"
+          ? "Welcome back"
+          : "Welcome back",
+    );
+    setUserRole(role);
+    setPendingPasswordAccount(null);
+    setPublicLegalPage(null);
+    // A copied link opened before logging in: go there now.
+    const target = stateFromPath(window.location.pathname, role, [...(rolePages[role] ?? []), ...legalPageNames]);
+    if (target.page === "Modules") setSelectedCourseTab(target.courseTab ?? "Modules");
+    if (target.page === "Class Workspace" || target.subjectCode) setPendingRestore(target);
+    setActivePage(target.page === "Class Workspace" ? "Classes" : target.page);
+    setIsAuthenticated(true);
+    window.history.replaceState(target, "", portalPath(target));
+  }, [showPortalLoading]);
+
+  // Shows the login step the server reports, or opens the portal when none
+  // is left. Every step answer ({ step, user }) goes through here, at login,
+  // after each step, and on a refresh, so the screen always follows the
+  // server rather than what this browser happens to remember.
+  const applyLoginStep = useCallback((data) => {
+    const user = data?.user ?? {};
+    const role = (user.role || "student").toLowerCase();
+    const step = data?.step ?? null;
+    // Keep the open step with the saved account, so a refresh starts here
+    // again instead of assuming the portal.
+    saveSignIn({ ...user, pendingStep: step }, localStorage.getItem(rememberKey) === "1");
+    setSignIn((current) => ({
+      accountId: user.user_id ?? user.id ?? current?.accountId,
+      count: current?.count ?? 1,
+    }));
+    setUserRole(role);
+    const account = {
+      id: user.user_id ?? user.id,
+      account: user.username || user.email,
+      role,
+      mustChangePassword: Boolean(user.mustChangePassword),
+      mustAcceptPrivacy: Boolean(user.mustAcceptPrivacy),
+      mustLinkAuthenticator: Boolean(user.mustLinkAuthenticator),
+      authenticatorGrace: user.authenticatorGrace ?? null,
+      authenticatorAlternatives: user.authenticatorAlternatives ?? null,
+    };
+    setPendingPasswordAccount(step === "password" ? account : null);
+    setPendingConsentAccount(step === "privacy" ? account : null);
+    setPendingLinkAccount(step === "authenticator" ? account : null);
+    if (step) {
+      setIsAuthenticated(false);
+      setPendingRestore(null);
+      return;
+    }
+    enterPortal(role);
+  }, [enterPortal]);
+
   // Signs this tab out without touching the browser's history (the saved
   // sign-in was rejected, or another tab logged out).
   const endSession = useCallback(() => {
@@ -299,13 +404,35 @@ function App() {
   }, []);
 
   // A saved sign-in may have expired (tokens last a day): check it once.
+  // A login still on its steps holds a pending token, which /auth/me refuses:
+  // ask /auth/pending which step is open and show that one. An expired
+  // pending token (10 minutes) is refused there too, and the login page
+  // follows — the portal never opens on a half-finished login.
   useEffect(() => {
     if (!savedSignIn) return;
+    const openStep = stepFromSaved(savedSignIn);
+    if (openStep) {
+      API.get("/auth/pending")
+        .then((response) => applyLoginStep(response.data?.data))
+        .catch(() => {
+          setSignOutNotice("Your login was not finished. Please log in again.");
+          endSession();
+        });
+      return;
+    }
     API.get("/auth/me").catch((error) => {
       const status = error.response?.status;
+      // The server says a step is still open although this browser thought
+      // the login was done: go to that step, not to the portal.
+      if (error.response?.data?.code === "PENDING_LOGIN") {
+        API.get("/auth/pending")
+          .then((response) => applyLoginStep(response.data?.data))
+          .catch(() => endSession());
+        return;
+      }
       if (status === 401 || status === 403) endSession();
     });
-  }, [savedSignIn, endSession]);
+  }, [savedSignIn, endSession, applyLoginStep]);
 
   // Every tab shares one sign-in: follow another tab that signs out, or
   // signs in (possibly as someone else).
@@ -317,20 +444,33 @@ function App() {
     };
     // Signed in but not yet agreed (an older sign-in, or the notice changed).
     const askConsent = () => {
-      const account = savedConsentAccount();
+      const account = savedStepAccount();
       if (!account) return;
       setPendingConsentAccount((current) => current ?? account);
       setIsAuthenticated(false);
     };
+    // The server refused something because this login is not finished: go
+    // back to the step it is waiting on, or to the login page when the
+    // pending token has run out.
+    const askStep = () => {
+      API.get("/auth/pending")
+        .then((response) => applyLoginStep(response.data?.data))
+        .catch(() => {
+          setSignOutNotice("Your login was not finished. Please log in again.");
+          endSession();
+        });
+    };
     window.addEventListener("storage", followOtherTab);
     window.addEventListener(sessionEndedEvent, endSession);
     window.addEventListener(privacyRequiredEvent, askConsent);
+    window.addEventListener(pendingLoginEvent, askStep);
     return () => {
       window.removeEventListener("storage", followOtherTab);
       window.removeEventListener(sessionEndedEvent, endSession);
       window.removeEventListener(privacyRequiredEvent, askConsent);
+      window.removeEventListener(pendingLoginEvent, askStep);
     };
-  }, [endSession]);
+  }, [endSession, applyLoginStep]);
 
   // A student may be logged in on one device at a time: ask every 30 seconds
   // (and on returning to the tab) whether this sign-in is still the current
@@ -405,14 +545,6 @@ function App() {
     [],
   );
 
-  const showPortalLoading = (message = "Getting things ready") => {
-    if (loadingTimerRef.current) window.clearTimeout(loadingTimerRef.current);
-    setLoadingMessage(message);
-    loadingTimerRef.current = window.setTimeout(() => {
-      setLoadingMessage(null);
-      loadingTimerRef.current = null;
-    }, 550);
-  };
 
   useEffect(() => {
     if (!window.history.state?.traiski) {
@@ -530,8 +662,9 @@ function App() {
   // Remembers the signed-in user (the server has set the cookie) and returns
   // the account the portal opens with.
   const completeSignIn = (user, identifier, remember) => {
-    saveSignIn(user, remember);
+    saveSignIn({ ...user, pendingStep: user.pendingStep ?? null }, remember);
     return {
+      pendingStep: user.pendingStep ?? null,
       id: user.user_id ?? user.id,
       account: user.username || user.email || identifier,
       role: user.role ? user.role.toLowerCase() : "student",
@@ -561,8 +694,9 @@ function App() {
         return { ok: false, twoStep: response.data.data, message: response.data.message };
       }
 
-      // Backend responds with { success, message, data: { user } } and sets
-      // the sign-in cookie.
+      // Backend responds with { success, message, data: { user, step } }.
+      // A step still open gets a short-lived pending token; only an answer
+      // with no step left carries a session cookie.
       const { user } = response.data?.data ?? {};
 
       if (!user) {
@@ -573,7 +707,11 @@ function App() {
         };
       }
 
-      return { ok: true, account: completeSignIn(user, identifier, remember) };
+      return {
+        ok: true,
+        account: completeSignIn(user, identifier, remember),
+        step: response.data?.data ?? null,
+      };
     } catch (error) {
       // The backend answered (wrong login, inactive account, too many tries).
       // A wrong login marks both fields: it never says which one was wrong.
@@ -600,17 +738,20 @@ function App() {
     }
   };
 
+  // The step answer the server gave last, applied when the page says it has
+  // finished showing its result (the new backup codes, for instance).
+  const nextStepRef = useRef(null);
+
   const saveRequiredPassword = async (newPassword) => {
     if (!pendingPasswordAccount) return;
     try {
-      // Changing the password ends older sign-ins; the server sets a new
-      // cookie for this one.
-      await API.post("/auth/change-password", {
+      // Changing the password ends older sign-ins. The answer says which
+      // step comes next, or opens the portal when none is left.
+      const response = await API.post("/auth/change-password", {
         new_password: newPassword,
         remember: localStorage.getItem(rememberKey) === "1",
       });
-      const user = JSON.parse(localStorage.getItem("user") ?? "{}");
-      localStorage.setItem("user", JSON.stringify({ ...user, mustChangePassword: false }));
+      nextStepRef.current = response.data?.data ?? null;
     } catch (error) {
       throw new Error(
         error.response?.data?.message ||
@@ -620,32 +761,42 @@ function App() {
     }
   };
 
-  const enterPortal = (role) => {
-    showPortalLoading(
-      role === "admin"
-        ? "Opening the Admin Portal"
-        : role === "teacher"
-          ? "Welcome back"
-          : "Welcome back",
-    );
-    setUserRole(role);
-    setPendingPasswordAccount(null);
-    setPublicLegalPage(null);
-    // A copied link opened before logging in: go there now.
-    const target = stateFromPath(window.location.pathname, role, [...(rolePages[role] ?? []), ...legalPageNames]);
-    if (target.page === "Modules") setSelectedCourseTab(target.courseTab ?? "Modules");
-    if (target.page === "Class Workspace" || target.subjectCode) setPendingRestore(target);
-    setActivePage(target.page === "Class Workspace" ? "Classes" : target.page);
-    setIsAuthenticated(true);
-    window.history.replaceState(target, "", portalPath(target));
+  // Whatever the page was showing is done: move to the step the server named.
+  const continueFromStep = () => {
+    const next = nextStepRef.current;
+    nextStepRef.current = null;
+    if (next) {
+      applyLoginStep(next);
+      return;
+    }
+    // No answer to go on (an older page, or one that saved nothing): ask.
+    API.get("/auth/pending")
+      .then((response) => applyLoginStep(response.data?.data))
+      .catch((error) => {
+        // Nothing left to do means the portal is open.
+        if (error.response?.status === 401) {
+          API.get("/auth/me")
+            .then(() => enterPortal(userRole))
+            .catch(() => endSession());
+          return;
+        }
+        endSession();
+      });
   };
+
 
   const handleSuccessfulLogin = (account) => {
     setSignIn((current) => ({
       accountId: account.id,
       count: (current?.count ?? 0) + 1,
     }));
-    if (account.mustChangePassword) {
+    // Which step is open was decided by the server; the portal opens only
+    // when it reports none.
+    const step = account.pendingStep
+      ?? (account.mustChangePassword ? "password"
+        : account.mustAcceptPrivacy ? "privacy"
+          : account.mustLinkAuthenticator ? "authenticator" : null);
+    if (step === "password") {
       setPendingPasswordAccount(account);
       window.history.replaceState(
         {
@@ -658,11 +809,11 @@ function App() {
       );
       return;
     }
-    if (account.mustAcceptPrivacy) {
+    if (step === "privacy") {
       setPendingConsentAccount(account);
       return;
     }
-    if (account.mustLinkAuthenticator) {
+    if (step === "authenticator") {
       setPendingLinkAccount(account);
       return;
     }
@@ -670,43 +821,24 @@ function App() {
     enterPortal(account.role);
   };
 
-  // Agreed to the Privacy Notice and Terms of Use: link an authenticator app
-  // next when required, else the portal opens.
-  const finishConsent = () => {
-    const account = pendingConsentAccount;
-    try {
-      const user = JSON.parse(localStorage.getItem("user") ?? "{}");
-      localStorage.setItem("user", JSON.stringify({ ...user, mustAcceptPrivacy: false }));
-    } catch {
-      // the next step still opens
-    }
-    setPendingConsentAccount(null);
-    if (account?.mustLinkAuthenticator) {
-      setPendingLinkAccount({
-        account: account.account,
-        role: account.role,
-        authenticatorGrace: account.authenticatorGrace ?? null,
-        authenticatorAlternatives: account.authenticatorAlternatives ?? null,
-      });
-      return;
-    }
-    enterPortal(account?.role ?? userRole);
+  // Agreed to the Privacy Notice and Terms of Use: the answer to that says
+  // whether an authenticator app has to be linked next, or the portal opens.
+  const finishConsent = (answer) => {
+    nextStepRef.current = answer ?? nextStepRef.current;
+    continueFromStep();
   };
 
-  // The authenticator app is linked: the portal opens.
-  const finishLinking = () => {
-    const role = pendingLinkAccount?.role;
-    try {
-      const user = JSON.parse(localStorage.getItem("user") ?? "{}");
-      localStorage.setItem("user", JSON.stringify({ ...user, mustLinkAuthenticator: false }));
-    } catch {
-      // the portal still opens
-    }
-    setPendingLinkAccount(null);
-    enterPortal(role);
+  // The authenticator app is linked, a code was accepted instead, or the
+  // setup was left for later: the same answer says what follows.
+  const finishLinking = (answer) => {
+    nextStepRef.current = answer ?? nextStepRef.current;
+    continueFromStep();
   };
 
-  const goToPage = (page, subject, courseTab = "Modules") => requestNavigation(() => {
+  // open: one thing to go straight to on the page being opened —
+  // { assignmentId } or { lessonId } inside a subject, or { conversationId }
+  // in Messages. The calendar and the class list open their items this way.
+  const goToPage = (page, subject, courseTab = "Modules", open = null) => requestNavigation(() => {
     showPortalLoading(`Getting ${page} ready`);
     if (page === "Calendar") setSelectedDate(null);
     if (page === "Modules" && subject) {
@@ -720,6 +852,9 @@ function App() {
       subjectCode:
         page === "Modules" ? (subject ?? selectedSubject)?.code : undefined,
       courseTab: page === "Modules" ? courseTab : undefined,
+      assignmentId: page === "Modules" ? open?.assignmentId ?? undefined : undefined,
+      lessonId: page === "Modules" ? open?.lessonId ?? undefined : undefined,
+      conversationId: page === "Messages" ? open?.conversationId ?? undefined : undefined,
       selectedDate: page === "Calendar" ? null : undefined,
     });
   });
@@ -848,29 +983,10 @@ function App() {
         <ChangePasswordPage
           account={pendingPasswordAccount}
           onPasswordChanged={saveRequiredPassword}
-          onContinue={() => {
-            // After the new password: agree to the Privacy Notice first when required.
-            if (pendingPasswordAccount.mustAcceptPrivacy) {
-              setPendingConsentAccount({
-                ...pendingPasswordAccount,
-                account: pendingPasswordAccount.account ?? pendingPasswordAccount.username,
-              });
-              setPendingPasswordAccount(null);
-              return;
-            }
-            // Then an account without an authenticator app links one.
-            if (pendingPasswordAccount.mustLinkAuthenticator) {
-              setPendingLinkAccount({
-                account: pendingPasswordAccount.account ?? pendingPasswordAccount.username,
-                role: pendingPasswordAccount.role,
-                authenticatorGrace: pendingPasswordAccount.authenticatorGrace ?? null,
-                authenticatorAlternatives: pendingPasswordAccount.authenticatorAlternatives ?? null,
-              });
-              setPendingPasswordAccount(null);
-              return;
-            }
-            enterPortal(pendingPasswordAccount.role);
-          }}
+          // The password is changed: the server's answer says what follows
+          // (agree to the Privacy Notice, link an authenticator app, or the
+          // portal).
+          onContinue={continueFromStep}
         />
       );
     }
@@ -943,6 +1059,7 @@ function App() {
         onOpenNotification={openNotificationDestination}
         notifications={notifications}
         setNotifications={setNotifications}
+        onArchiveNotification={archiveNotification}
       />
       <Sidebar
         activePage={activePage}
@@ -1000,6 +1117,10 @@ function App() {
               onOpenNotification={openNotificationDestination}
               notifications={notifications}
               setNotifications={setNotifications}
+              archivedNotifications={archivedNotifications}
+              archiveNotification={archiveNotification}
+              restoreNotification={restoreNotification}
+              deleteNotification={deleteNotification}
             />
           ) : activePage === "School Mail" ? (
             <SchoolMailPage onRead={refreshActivity} />
@@ -1044,6 +1165,8 @@ function App() {
             />
           ) : userRole === "teacher" && activePage === "Modules" ? (
             <TeacherModules onOpenClass={openTeacherClass} />
+          ) : userRole === "teacher" && activePage === "My Schedule" ? (
+            <MySchedule role="teacher" />
           ) : userRole === "teacher" && activePage === "Calendar" ? (
             <TeacherCalendar
               key={selectedDate ? `${selectedDate.year}-${selectedDate.monthIndex}-${selectedDate.day}` : "today"}
@@ -1069,9 +1192,12 @@ function App() {
             <TeacherHelpSupport onNavigate={goToPage} />
           ) : userRole === "teacher" ? (
             <NotFoundPage onReturn={() => goToPage("Dashboard")} />
+          ) : activePage === "My Schedule" ? (
+            <MySchedule role="student" />
           ) : activePage === "Calendar" ? (
             <CalendarPage
               initialSelectedDate={selectedDate}
+              onNavigate={goToPage}
               onBack={() => goToPage("Dashboard")}
             />
           ) : activePage === "Modules" ? (

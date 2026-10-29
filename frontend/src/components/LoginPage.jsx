@@ -12,7 +12,6 @@ import { clearSignOutNotice, readSignOutNotice } from "../utils/api";
 import SignInCodeStep from "./SignInCodeStep";
 import AccountRecovery from "./AccountRecovery";
 import OwnerLoginModal from "./OwnerLoginModal";
-import LoginLights from "./LoginLights";
 import { messages } from "../utils/messages.js";
 
 function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
@@ -34,28 +33,39 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   const [submitting, setSubmitting] = useState(false);
   // Blocks a second submit before the button turns disabled (double click).
   const submittingRef = useRef(false);
-  // "System owner login" pop-up (OwnerLoginModal.jsx). On a computer: the 3
-  // wall lights in the photo, in order, twice (LoginLights.jsx). Where the
-  // lights are not on screen (phones, small windows): the flame in the logo,
-  // 5 clicks within 3 seconds. The Super Admin's only login: the server
-  // refuses the Super Admin on the normal form.
+  // "System owner login" pop-up (OwnerLoginModal.jsx): the bottom-right
+  // corner of the window, tapped 6 times with no more than 3 seconds between
+  // taps. The same corner on a phone and on a computer. It is only a
+  // shortcut to the form: the server refuses the Super Admin on the normal
+  // login and refuses everyone else on that one, so nothing here grants
+  // anything on its own.
+  const betweenTapsMs = 3000;
+  const tapsNeeded = 6;
   const [ownerOpen, setOwnerOpen] = useState(false);
-  const photoRef = useRef(null);
-  const [lightsUsable, setLightsUsable] = useState(false);
-  const flameClicks = useRef([]);
-  const clickFlame = () => {
+  const cornerTaps = useRef([]);
+
+  const tapCorner = () => {
     const now = Date.now();
-    // A click more than 3 seconds after the last one starts over.
-    const recent = flameClicks.current.filter((time) => now - time <= 3000);
-    flameClicks.current = [...recent, now];
-    if (flameClicks.current.length >= 5) {
-      flameClicks.current = [];
+    // A tap more than 3 seconds after the last one starts the count over.
+    const recent = cornerTaps.current.filter((time) => now - time <= betweenTapsMs);
+    cornerTaps.current = [...recent, now];
+    if (cornerTaps.current.length >= tapsNeeded) {
+      cornerTaps.current = [];
       setOwnerOpen(true);
     }
   };
-  // An invisible spot over the flame in the middle of the logo (no hint, not
-  // focusable); none where the lights are used, so there is one secret.
-  const flameSpot = !lightsUsable && <span aria-hidden="true" onClick={clickFlame} className="absolute left-[35%] top-[25%] h-[40%] w-[30%]" />;
+
+  // An invisible square in the bottom-right corner: no hint, no cursor, not
+  // focusable, never read out. It sits under the pop-up it opens (z-50) and
+  // over nothing that can be pressed. touch-manipulation keeps a phone from
+  // waiting for a double-tap zoom, so six quick taps all arrive.
+  const ownerSpot = (
+    <span
+      aria-hidden="true"
+      onClick={tapCorner}
+      className="fixed bottom-0 right-0 z-40 h-16 w-16 select-none [touch-action:manipulation]"
+    />
+  );
 
   // The code and recovery steps get their own history entry, so the browser's
   // Back button returns to the password form like "Back to log in" does.
@@ -136,7 +146,6 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
       <div className="login-screen login-layout grid grid-cols-1 min-h-screen w-full overflow-hidden bg-[#fffdf9] lg:grid-cols-[1.15fr_0.85fr]">
         <section className="relative min-h-64 overflow-hidden sm:min-h-80 lg:min-h-full">
           <img
-            ref={photoRef}
             src={loginBackground}
             alt="San Rafael Technological and Vocational High School campus"
             className="absolute inset-0 h-full w-full object-cover"
@@ -150,7 +159,6 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                   alt="SRTVHS logo"
                   className="h-full w-full scale-150 object-contain"
                 />
-                {flameSpot}
               </span>
               <div>
                 <p className="text-xs font-black uppercase tracking-[0.22em] text-amber-200 sm:text-sm">
@@ -183,7 +191,6 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
               </div>
             </div>
           </div>
-          <LoginLights photo={photoRef} onOpen={() => setOwnerOpen(true)} onUsableChange={setLightsUsable} />
         </section>
 
         <section className="flex items-center justify-center bg-[#fffdf9] px-5 py-10 sm:px-10 lg:px-16 xl:px-24">
@@ -195,7 +202,6 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                   alt=""
                   className="h-full w-full scale-150 object-contain"
                 />
-                {flameSpot}
               </span>
               <div>
                 <p className="max-w-xs text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-school-red sm:text-sm sm:leading-5">
@@ -411,6 +417,7 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
           onLogin={onLogin}
         />
       )}
+      {ownerSpot}
     </main>
   );
 }

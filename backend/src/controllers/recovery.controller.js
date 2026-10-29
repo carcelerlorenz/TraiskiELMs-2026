@@ -12,6 +12,9 @@ import { messages } from "../utils/messages.js";
 import { getOtpChannel, smsAllowed } from "../utils/otpChannel.js";
 import { looksLikeBackupCode, useBackupCode } from "../utils/backupCodes.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
+import { emailEnabled, EmailError, sendEmail } from "../utils/email.js";
+import { maskEmail } from "../utils/otpMethods.js";
+import { codeEmail } from "../utils/emailTemplates.js";
 
 // "Can't access your account?": 1. who are you, 2. verify it is you, by
 // typing the account's full mobile number and then the code texted to it, or
@@ -19,7 +22,12 @@ import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 // password. Accounts with neither ask the admin for a password reset. (No
 // email: a locked-out person cannot open School Mail.)
 
-const codeLifetimeMinutes = 10;
+// RECOVERY_CODE_EXPIRY_MINUTES in .env (default 5): how long a code to get
+// back into an account lasts, by text or by Gmail. The check below, the email
+// and what the page shows all read this one value.
+const codeLifetimeMinutes = Math.max(1, Math.min(60, Number.parseInt(process.env.RECOVERY_CODE_EXPIRY_MINUTES ?? "5", 10) || 5));
+// Codes sent to a Gmail, per account, per 15 minutes.
+const maxGmailSendsPer15Minutes = 3;
 const challengeLifetimeMinutes = 15;
 const newPasswordMinutes = 10;     // after the code is right, to choose a password
 const maxCodeAttempts = 5;
@@ -59,6 +67,37 @@ async function sendCode(challenge) {
     return code;
 }
 
+// Sends a new code to the account's personal Gmail. The school's own domain
+// receives no mail, so this goes out through the mail service itself
+// (utils/email.js), not School Mail, which a locked-out person cannot open.
+async function sendGmailCode(challenge, gmail) {
+    const [[recent]] = await pool.query(
+        `SELECT COALESCE(SUM(sends), 0) AS sends FROM password_reset_challenges
+         WHERE user_id = ? AND sent_via = 'gmail' AND last_sent_at > NOW() - INTERVAL 15 MINUTE`,
+        [challenge.user_id]
+    );
+    if (Number(recent.sends) >= maxGmailSendsPer15Minutes || challenge.sends >= maxSendsPerChallenge) {
+        throw new SendLimit("Too many codes requested. Try again in 15 minutes.");
+    }
+    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+    await pool.query(
+        `UPDATE password_reset_challenges
+         SET code_hash = ?, code_expires_at = NOW() + INTERVAL ${codeLifetimeMinutes} MINUTE,
+             attempts = 0, sends = sends + 1, last_sent_at = NOW(), sent_via = 'gmail'
+         WHERE challenge_id = ?`,
+        [hashCode(challenge.challenge_id, code), challenge.challenge_id]
+    );
+    const message = codeEmail({
+        heading: "Your account recovery code",
+        intro: "Use this code to get back into your TraiSki account.",
+        code,
+        minutes: codeLifetimeMinutes,
+        warning: "If you didn't request this, you can ignore this email.",
+    });
+    await sendEmail(gmail, "Your TraiSki account recovery code", message.text, { html: message.html, attachments: message.attachments });
+    return code;
+}
+
 // What the page shows after a code is sent.
 const codeResponse = (req, challenge, code, channel) => ({
     challenge: challenge.challenge_id,
@@ -73,7 +112,19 @@ const codeResponse = (req, challenge, code, channel) => ({
 function sendFailure(res, error) {
     if (error instanceof SendLimit) return fail(res, 429, error.message);
     if (error instanceof SmsError) { console.error(error.message); return fail(res, 502, "Unable to send text message."); }
+    if (error instanceof EmailError) { console.error(error.message); return fail(res, 502, "Unable to send email."); }
     return null;
+}
+
+// The account's Gmail for this recovery, or null. Read from the account each
+// time: the page is never trusted with it, and only the masked form goes back.
+async function challengeGmail(challenge) {
+    if (!emailEnabled) return null;
+    const [[user]] = await pool.query(
+        "SELECT recovery_email FROM users u WHERE u.user_id = ? AND u.status = 'active'",
+        [challenge.user_id]
+    );
+    return user?.recovery_email ? String(user.recovery_email) : null;
 }
 
 // A wrong number typed to confirm counts as a wrong attempt.
@@ -110,7 +161,7 @@ export async function startRecovery(req, res) {
         const identifier = String(req.body.identifier ?? "").trim().toLowerCase();
         if (!identifier) return fail(res, 400, "Email/username is required.");
         const [[user]] = await pool.query(
-            `SELECT u.user_id, u.status, p.contact_number, p.totp_secret, p.is_owner FROM users u
+            `SELECT u.user_id, u.status, u.recovery_email, p.contact_number, p.totp_secret, p.is_owner FROM users u
              LEFT JOIN user_profiles p ON p.user_id = u.user_id
              WHERE LOWER(u.username) = ? OR LOWER(u.email) = ? LIMIT 1`,
             [identifier, identifier]
@@ -118,10 +169,12 @@ export async function startRecovery(req, res) {
         const channel = await getOtpChannel();
         const phone = smsAllowed(channel) || channel === "off" ? normalizePhone(user?.contact_number) : null;
         const app = Boolean(user?.totp_secret);
+        // The personal Gmail, and only when mail can really be sent.
+        const gmail = emailEnabled && user?.recovery_email ? String(user.recovery_email) : null;
         // The Super Admin recovers on the server (npm run seed:owner -- --reset),
         // never here: the same answer as an unknown account.
-        if (!user || user.status !== "active" || user.is_owner || (!phone && !app)) {
-            return res.status(200).json({ success: true, data: { challenge: null, methods: { sms: null, app: false }, channel } });
+        if (!user || user.status !== "active" || user.is_owner || (!phone && !app && !gmail)) {
+            return res.status(200).json({ success: true, data: { challenge: null, methods: { sms: null, app: false, gmail: null }, channel } });
         }
 
         await pool.query("DELETE FROM password_reset_challenges WHERE created_at < NOW() - INTERVAL 1 DAY");
@@ -134,7 +187,8 @@ export async function startRecovery(req, res) {
             success: true,
             data: {
                 challenge: challengeId,
-                methods: { sms: phone ? phoneHint(phone) : null, app },
+                // Only the masked Gmail ever leaves the server.
+                methods: { sms: phone ? phoneHint(phone) : null, app, gmail: gmail ? maskEmail(gmail) : null },
                 channel,
                 expires_minutes: codeLifetimeMinutes
             }
@@ -173,12 +227,46 @@ export async function textRecoveryCode(req, res) {
     }
 }
 
+// POST /auth/recover/gmail  body: { challenge }
+// Sends the code to the account's own Gmail. Nothing about the address is
+// taken from the page.
+export async function emailRecoveryCode(req, res) {
+    try {
+        const challenge = await findChallenge(req.body.challenge);
+        if (!challenge || challenge.verified_at) return expired(res);
+        const gmail = await challengeGmail(challenge);
+        if (!gmail) return fail(res, 400, "Not available.");
+        if (challenge.last_sent_at && Number(challenge.seconds_since_send) < resendWaitSeconds) {
+            return fail(res, 429, `Try again in ${resendWaitSeconds - Number(challenge.seconds_since_send)} seconds.`);
+        }
+        await sendGmailCode(challenge, gmail);
+        await logActivity(req, "Recovery code sent to Gmail", `user #${challenge.user_id}`, "Security", challenge.user_id);
+        res.json({
+            success: true,
+            message: "Code sent.",
+            data: {
+                challenge: challenge.challenge_id,
+                sent_to: maskEmail(gmail),
+                expires_minutes: codeLifetimeMinutes,
+                resend_after: resendWaitSeconds,
+            },
+        });
+    } catch (error) {
+        if (sendFailure(res, error)) return;
+        if (dbErrorResponse(res, error)) return;
+        console.error("Gmail recovery code error:", error);
+        fail(res, 500, messages.connection);
+    }
+}
+
 // POST /auth/recover/resend  body: { challenge }
 // Only after a first code went out (the number was confirmed).
 export async function resendRecoveryCode(req, res) {
     try {
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || challenge.verified_at || !challenge.last_sent_at) return expired(res);
+        // A code that went to a Gmail is sent there again.
+        if (challenge.sent_via === "gmail") return await emailRecoveryCode(req, res);
         const channel = await getOtpChannel();
         if (!(smsAllowed(channel) || channel === "off")) return fail(res, 400, "Not available.");
         if (Number(challenge.seconds_since_send) < resendWaitSeconds) {
@@ -198,9 +286,14 @@ export async function resendRecoveryCode(req, res) {
 export async function verifyRecoveryCode(req, res) {
     try {
         if (req.body.method === "app") return await verifyAppCode(req, res);
-        const channel = await getOtpChannel();
-        if (!(smsAllowed(channel) || channel === "off")) return fail(res, 400, "Not available.");
-        const challenge = await findChallenge(req.body.challenge);
+        const challenge0 = await findChallenge(req.body.challenge);
+        // A code sent to a Gmail is checked the same way a texted one is; it
+        // just does not need the SMS service to be switched on.
+        if (challenge0?.sent_via !== "gmail") {
+            const channel = await getOtpChannel();
+            if (!(smsAllowed(channel) || channel === "off")) return fail(res, 400, "Not available.");
+        }
+        const challenge = challenge0;
         if (!challenge || !challenge.code_hash) return expired(res);
         if (challenge.attempts >= maxCodeAttempts) return fail(res, 429, "Too many attempts. Request a new code.");
         if (challenge.code_expired) return fail(res, 400, "Code expired.", "CODE_EXPIRED");

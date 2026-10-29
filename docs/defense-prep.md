@@ -39,7 +39,7 @@ paperwork and demo readiness**, not broken features.
   dark mode and on phones. Will attack: placeholder names in demo data,
   an outdated README, unfinished privacy notice, and inconsistent naming.
 - School panelist: the biggest risk. The grading periods are now the 1st,
-  2nd and 3rd Quarter (done, set by the admin), but raw-point averages are
+  2nd and 3rd Term (done, set by the admin), but raw-point averages are
   still not **DepEd Senior High School** grading (Written Work /
   Performance Tasks / Quarterly Assessment, transmutation). All demo sections are STEM in a
   technical-vocational school.
@@ -48,7 +48,7 @@ paperwork and demo readiness**, not broken features.
 
 | # | Severity | Issue | Fix before Oct 31? |
 |---|---|---|---|
-| 1 | Critical | Grading uses raw points, not DepEd SHS (WW/PT/QA weights, transmutation). Periods: done, now 1st, 2nd and 3rd Quarter, set by the admin on the Grading Periods page. | Prepare a strong "periods are configurable, DepEd weighting is future work" answer. |
+| 1 | Critical | Grading uses raw points, not DepEd SHS (WW/PT/QA weights, transmutation). Periods: done, now 1st, 2nd and 3rd Term, set by the admin on the Grading Periods page. | Prepare a strong "periods are configurable, DepEd weighting is future work" answer. |
 | 2 | Critical (demo) | Demo accounts will show "Link an authenticator app" at login; only 4 of 69 students/teachers have an app linked; `admin` and `teacher123` don't use the documented demo password. | Link authenticators on demo accounts the night before, or set Login code to Off in System Settings for the demo. |
 | 3 | High | Admin and Super Admin log in with password only, while students must use an authenticator: the highest-privilege accounts have the weakest login. | Turn on `ADMIN_REQUIRE_OTP=true` / `SUPERADMIN_REQUIRE_OTP=true` for the live system, or justify clearly. |
 | 4 | High | Students without a smartphone cannot log in after the 7-day / 5-login grace: authenticator is mandatory and SMS/email codes are not configured. | Explain backup codes + admin reset; consider `OTP_CHANNEL=off` for students or SMS once approved. |
@@ -69,7 +69,7 @@ Severity: Critical (could fail the defense) · High (panel will push hard) · Me
 
 | Severity | Where | Problem | Why a panelist cares | Suggested fix |
 |---|---|---|---|---|
-| Done | `grading_periods` table (migrations 050, 051); Grading Periods page; Gradebook, Mastery, Modules | Grading periods are "1st Quarter, 2nd Quarter, 3rd Quarter", stored in the database. The admin and Super Admin set name, order, active and dates. | Matches SRTVHS. Gradebook, Mastery and Modules open on the current quarter by the admin's dates. | None. Old Final items moved to the 3rd Quarter; nothing was deleted. |
+| Done | `grading_periods` table (migrations 050, 051); Grading Periods page; Gradebook, Mastery, Modules | Grading periods are "1st Term, 2nd Term, 3rd Term", stored in the database. The admin and Super Admin set name, order, active and dates. | Matches SRTVHS. Gradebook, Mastery and Modules open on the current term by the admin's dates. | None. Old Final items moved to the 3rd Term; nothing was deleted. |
 | Critical | `frontend/src/utils/grading.js:20-32` | Average = points earned ÷ points possible across all activities. | DepEd Order No. 8, s. 2015 grades by component: Written Work, Performance Tasks, Quarterly Assessment, weighted by subject group (e.g., core 25/50/25, TVL 20/60/20), then a transmutation table; passing is 75. | Add a component per activity (WW/PT/QA) and weights per subject; show the transmuted quarterly grade. If not possible: call it a "raw score average" and list DepEd computation as future work. |
 | High | `frontend/src/utils/mastery.js:9-13` | Mastery bands 85 / 75 / 60 ("Mastered, Proficient, Developing, Needs Improvement"). | DepEd descriptors are Outstanding 90–100, Very Satisfactory 85–89, Satisfactory 80–84, Fairly Satisfactory 75–79, Did Not Meet Expectations below 75. | Use DepEd descriptors, or explain mastery is a separate formative indicator, not the report-card grade. |
 | High | Database: all 23 classes | Every section is STEM (STEM 11-A … STEM 12-Aristotle). | SRTVHS is a technical-vocational school (the login photo even shows a Caregiving NC II banner). No TVL strand, specialization or NC II context. | Add at least one TVL section and subject (e.g., Caregiving) to the demo data. |
@@ -85,7 +85,7 @@ Severity: Critical (could fail the defense) · High (panel will push hard) · Me
 | Critical | Login, all demo accounts | Login code setting is "authenticator" (default); 65 of 69 students/teachers have no app → setup screen at login. | A demo that stops at a setup screen looks unfinished. | Link authenticators on the demo accounts on your phone, or set Login code to Off for the demo and say so. |
 | High | `backend/src/README.md` | Says demo logins `admin`, `teacher123` use `Srtvhs@2026`; in the database only `student123`, `student456`, `teacher456` do. Admin passwords also need 12 characters without "srtvhs". | Wrong documented credentials during the defense. | Update the README; set a 12+ character admin demo password. |
 | High | users table | Placeholder names: Student Demo, Test Teacher, Test Student (×2), Auth Test, Teacher Demo, Admin Demo. | Panel sees "Good morning, Student!" and "Test Teacher" on screen. | Realistic names. |
-| Medium | ELS STEM 11-A (Gradebook) | 28 enrolled, only 14 counted; the 1st Quarter has only 2 activities. | Thin data makes features look untested. | Seed a full quarter for one class. |
+| Medium | ELS STEM 11-A (Gradebook) | 28 enrolled, only 14 counted; the 1st Term has only 2 activities. | Thin data makes features look untested. | Seed a full quarter for one class. |
 | Low | Database | Unused tables `messages` (0 rows), `quizzes` (0), `schedules` (1); no code reads them. | ER diagram shows dead tables. | Drop them in a migration after the defense, or explain as legacy. |
 
 ### C. Security
@@ -169,7 +169,7 @@ Answers describe how TraiSki actually works (checked in the code).
 
 12. **Student:** subjects and modules by grading period, lessons and handouts, timed quizzes with attempt limits, assignment submission (file or text, drafts, late work), progress, mastery per competency, calendar, messages, peer learning, School Mail, preferred login code method.
 13. **Teacher:** classes, modules and lessons, give/take back/archive assignments and quizzes, grading with feedback, gradebook, to-do of work to grade, mastery by competency and per student, class record export to Excel, printable attendance sheet, announcements, approving best peer answers.
-14. **Admin:** create/edit/deactivate accounts, bulk import from Excel, reset passwords (temporary password, change required), unlock accounts, reset a student's authenticator, subjects/classes/enrollment, announcements, dashboard slides, content monitoring, peer moderation and blocked words, help & support, reports and audit log.
+14. **Admin:** create/edit/archive accounts, bulk import from Excel, reset passwords (temporary password, change required), unlock accounts, reset a student's authenticator, subjects/classes/enrollment, announcements, dashboard slides, content monitoring, peer moderation and blocked words, help & support, reports and audit log.
 15. **Super Admin:** everything an admin can do, plus admin accounts, System Settings (login code channel), and Login Activity: every login with device, IP, result and method, Active sessions with a Log out button, CSV export.
 16. **Why have both Admin and Super Admin?** Separation of duties: admins run the school year; only the owner can create or change admin accounts and security settings, so a compromised admin can't take over the system.
 
@@ -237,7 +237,7 @@ Answers describe how TraiSki actually works (checked in the code).
 ### 11. Grading and mastery
 
 54. **How is the average computed?** Points earned ÷ points possible for the grading period. Graded work counts its score; missing work (deadline passed, nothing submitted) counts as 0; ungraded or not-yet-due work isn't counted yet.
-    *Example (real demo data, ELS STEM 11-A, 1st Quarter):* Andrea Santos got 35/40 and 90/100 → 125/140 = 89%. Daniel Bautista got 33/40 with the report still ungraded → 33/40 = 82.5% → 83%.
+    *Example (real demo data, ELS STEM 11-A, 1st Term):* Andrea Santos got 35/40 and 90/100 → 125/140 = 89%. Daniel Bautista got 33/40 with the report still ungraded → 33/40 = 82.5% → 83%.
 55. **Is that DepEd's formula?** No. DepEd weights Written Work, Performance Tasks and Quarterly Assessment and transmutes the result. Our gradebook is a raw-score average, and the Excel class record exports those scores (it doesn't apply DepEd weights). DepEd component weighting is our top future enhancement.
 56. **How is mastery computed?** Same rule, but per competency: points earned ÷ possible on activities tagged with that competency. 85%+ Mastered, 75–84 Proficient, 60–74 Developing, below 60 Needs Improvement.
 57. **Why is class mastery 53% but class average 61%?** Class mastery averages the competencies equally (Minerals and Rocks 20%, Earth's Subsystems 86% → 53%). Class average averages each student's overall percent, where the 40-point and 100-point activities weigh by points.
@@ -274,7 +274,7 @@ Answers describe how TraiSki actually works (checked in the code).
 75. **"What happens if someone types the Super Admin's username on the normal login page?"** "Incorrect username or password.", the same as a wrong password, and it counts toward the lock.
 76. **"How does the authenticator code work without internet?"** TOTP: the phone and server share a secret; both compute the same 6-digit code from the current 30-second time window.
 77. **"What if the phone's clock is wrong?"** One window before or after is accepted (±30 seconds); beyond that the code fails.
-78. **"Are your grading periods college terms?"** No. They are the 1st, 2nd and 3rd Quarter, as SRTVHS uses. They are stored in the database, and the admin can rename, reorder, deactivate or date them on the Grading Periods page without a new version.
+78. **"Are your grading periods college terms?"** No. They are the 1st, 2nd and 3rd Term, as SRTVHS uses. They are stored in the database, and the admin sets their start and end dates on the Grading Periods page; the current term opens first in Modules, Gradebook and Mastery.
 
 ---
 

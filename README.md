@@ -30,8 +30,17 @@ hot days).
   printable attendance sheet
 - Class announcements, messages, approving the best Peer Learning answers
 
+**Schedule**
+- The school uses 3 terms (1st, 2nd and 3rd Term; the admin sets their dates in
+  Grading Periods). Sections are EDISON (Grade 11 STEM) and ARISTOTLE (Grade 12
+  STEM). Students and teachers have a My Schedule page (Monday to Friday) and
+  see their classes on the Calendar, repeating weekly within the 2nd Term. The
+  Term 2 schedule was loaded from the school's file (kept out of git);
+  the Admin and Super Admin change it in Classes & Subjects > Schedule (add,
+  edit, delete slots; overlaps of section, teacher or room are refused).
+
 **Admin portal**
-- Accounts: create (one by one or from Excel), edit, deactivate, reset passwords,
+- Accounts: create (one by one or from Excel), edit, archive, reset passwords,
   unlock, reset a student's or teacher's authenticator app. Names take letters
   only; the role is confirmed when the account is created and can't be changed.
   Students need an LRN and teachers an Employee ID: their first temporary
@@ -44,8 +53,11 @@ hot days).
 - Records: Audit Logs (without IP addresses or devices), Archived Classes &
   Subjects and Archived Accounts. Nothing is deleted: ⋮ → Archive in Classes &
   Subjects archives a section, class or subject (hidden from teachers and
-  students, records kept), deactivating archives an account, and Restore
+  students, records kept), Archive in User Management archives an account, and Restore
   brings it back as it was.
+  Only the Super Admin can delete an archived account permanently (typing its
+  username to confirm); an account with grades, submissions, posts or messages
+  is anonymized as "Deleted user" so class records stay correct.
 - An optional authenticator app for their own account (menu → Authenticator app)
 
 **Super Admin (System Owner)**

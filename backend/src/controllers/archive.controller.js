@@ -4,10 +4,11 @@ import { logActivity } from "../utils/activityLog.js";
 import { messages } from "../utils/messages.js";
 import { isOwner } from "../middleware/owner.middleware.js";
 import { personName } from "../utils/ownerPrivacy.js";
+import { deleteAccount, schoolRecordsOf } from "../utils/accountDeletion.js";
 import { archiveClass, archiveSection, archiveSubject, restoreClass, restoreSection, restoreSubject as restoreSubjectRows } from "../utils/archives.js";
 
 // Records > Archived Accounts and Archived Subjects. Nothing is deleted: an
-// account or subject that is archived (deactivated) waits here and can be
+// account or subject that is archived waits here and can be
 // restored. Who archived it shows as "System" when it was the Super Admin.
 
 // GET /admin/archives/accounts
@@ -21,7 +22,7 @@ export async function getArchivedAccounts(req, res) {
              FROM users u
              LEFT JOIN user_profiles p ON p.user_id = u.user_id
              LEFT JOIN users ab ON ab.user_id = p.archived_by
-             WHERE u.status = 'inactive' ${owner ? "" : "AND COALESCE(p.is_owner, 0) = 0"}
+             WHERE u.status = 'inactive' AND p.deleted_at IS NULL ${owner ? "" : "AND COALESCE(p.is_owner, 0) = 0"}
              ORDER BY archived_at DESC`
         );
         res.json({ success: true, data: rows });
@@ -38,7 +39,7 @@ export async function restoreAccount(req, res) {
         const owner = await isOwner(req.user.user_id);
         const [[user]] = await pool.query(
             `SELECT u.user_id, u.first_name, u.last_name, u.username, u.role, u.status, COALESCE(p.is_owner, 0) AS is_owner
-             FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ?`,
+             FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ? AND p.deleted_at IS NULL`,
             [req.params.id]
         );
         if (!user || (user.is_owner && !owner)) return res.status(404).json({ success: false, message: "Account not found." });
@@ -223,5 +224,55 @@ export async function restoreItem(req, res) {
         res.status(400).json({ success: false, message: "Invalid type." });
     } catch (error) {
         failed(res, error, "Restore");
+    }
+}
+
+// The archived account the Super Admin may delete permanently, or a reason not to.
+async function deletableAccount(req) {
+    const [[user]] = await pool.query(
+        `SELECT u.user_id, u.first_name, u.last_name, u.username, u.email, u.status, COALESCE(p.is_owner, 0) AS is_owner, p.deleted_at
+         FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ?`,
+        [req.params.id]
+    );
+    if (!user || user.deleted_at || user.is_owner) return { status: 404, message: "Account not found." };
+    if (Number(user.user_id) === Number(req.user.user_id)) return { status: 400, message: "You can't delete your own account." };
+    if (user.status !== "inactive") return { status: 400, message: "Archive the account first." };
+    return { user };
+}
+
+// GET /admin/archives/accounts/:id/delete (Super Admin): what deleting will
+// do, shown in the pop-up before confirming: "delete" (no school records) or
+// "anonymize" (with the kinds of records that are kept).
+export async function accountDeletionCheck(req, res) {
+    try {
+        const found = await deletableAccount(req);
+        if (!found.user) return res.status(found.status).json({ success: false, message: found.message });
+        const records = await schoolRecordsOf(pool, found.user.user_id);
+        res.json({ success: true, data: { username: found.user.username, mode: records.length ? "anonymize" : "delete", records } });
+    } catch (error) {
+        failed(res, error, "Account deletion check");
+    }
+}
+
+// DELETE /admin/archives/accounts/:id (Super Admin)  body: { username }
+// The username must be typed to confirm. The Audit Log keeps who, when and
+// which username, nothing else about the person.
+export async function deleteAccountPermanently(req, res) {
+    try {
+        const found = await deletableAccount(req);
+        if (!found.user) return res.status(found.status).json({ success: false, message: found.message });
+        const { user } = found;
+        if (String(req.body.username ?? "").trim() !== user.username) {
+            return res.status(400).json({ success: false, message: "Type the username to confirm." });
+        }
+        let mode = "";
+        await inTransaction(res, async (db) => {
+            mode = await deleteAccount(db, user);
+            return "";
+        });
+        await logActivity(req, mode === "deleted" ? "Account deleted" : "Account deleted (records kept, anonymized)", user.username, "User");
+        res.json({ success: true, message: "Account deleted." });
+    } catch (error) {
+        failed(res, error, "Delete account");
     }
 }

@@ -3,7 +3,8 @@ import {
   FileSpreadsheet,
   KeyRound,
   Pencil,
-  Power,
+  Archive,
+  ArchiveRestore,
   ShieldCheck,
   UserPlus,
   UsersRound,
@@ -22,7 +23,7 @@ import {
 import usePaged from "../../hooks/usePaged";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
-import { schoolDomain, temporaryPassword } from "../../utils/accountHelpers";
+import { fullName, nameTemporaryPassword, schoolDomain, temporaryPassword } from "../../utils/accountHelpers";
 import SignInDetails from "../../components/admin/SignInDetails";
 import ImportAccounts from "./ImportAccounts";
 import IdPhotoCard from "./IdPhotoCard";
@@ -37,7 +38,15 @@ import { meetsPasswordRules, passwordRuleMessage } from "../../utils/passwordRul
 const emptyUser = {
   name: "",
   firstName: "",
+  middleName: "",
   lastName: "",
+  // undefined, not "": the suffix list opens on "Select suffix" so N/A has to
+  // be chosen on purpose.
+  suffix: undefined,
+  noMiddleName: false,
+  birthdate: "",
+  sex: "",
+  gmail: "",
   email: "",
   username: "",
   password: "",
@@ -54,12 +63,14 @@ const emptyUser = {
 // Admin accounts log in with the password alone: 12 characters.
 const adminPasswordLength = (user) => (user?.role === "Admin" ? 12 : 10);
 
-function UserManagement({ store }) {
+function UserManagement({ store, onNavigate }) {
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("All roles");
+  // Archived accounts are also in Records > Archived Accounts.
+  const [statusFilter, setStatusFilter] = useState("Active");
   // "Authenticator not set up": students and teachers who have not linked an
   // authenticator app yet (admins and the Super Admin do not need one).
-  const [securityFilter, setSecurityFilter] = useState("All accounts");
+  const [securityFilter, setSecurityFilter] = useState("Any authenticator");
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
   const [passwordReset, setPasswordReset] = useState(null);
@@ -96,22 +107,30 @@ function UserManagement({ store }) {
       (user) =>
         (!term || `${user.name} ${user.email} ${user.username} ${user.lrn} ${user.className} ${user.assignment}`.toLowerCase().includes(term)) &&
         (roleFilter === "All roles" || user.role === roleFilter) &&
-        // Deactivated accounts are in Records > Archived Accounts.
-        user.status === "Active" &&
-        (securityFilter === "All accounts" || (!user.authenticatorLinked && user.role !== "Admin")),
+        (statusFilter === "All accounts" || user.status === statusFilter) &&
+        (securityFilter === "Any authenticator" || (!user.authenticatorLinked && user.role !== "Admin")),
     );
-  }, [query, roleFilter, securityFilter, store.users]);
+  }, [query, roleFilter, securityFilter, statusFilter, store.users]);
 
-  const pager = usePaged(visibleUsers, 10, `${query}|${roleFilter}|${securityFilter}`);
+  const pager = usePaged(visibleUsers, 10, `${query}|${roleFilter}|${statusFilter}|${securityFilter}`);
+
+  // "Haze Michael's account was archived." with a link to Records > Archived Accounts.
+  const archivedNotice = (name) => (
+    <>
+      {name}&apos;s account was archived.{" "}
+      {onNavigate && <button type="button" onClick={() => onNavigate("Archived Accounts")} className="font-semibold underline">View archived</button>}
+    </>
+  );
 
   const submitUser = async (user) => {
     setSaving(true);
     setSaveError("");
     setServerError(null);
     try {
+      const archiving = store.users.find((item) => item.id === user.id)?.status === "Active" && user.status === "Archived";
       const saved = await store.actions.saveUser(user);
       setErrorNotice("");
-      setPasswordNotice(`${user.name}'s account was saved.`);
+      setPasswordNotice(archiving ? archivedNotice(user.name) : `${user.name}'s account was saved.`);
       setEditing(null);
       // The temporary password the server made (last name + LRN / Employee ID), shown once.
       if (!user.dbId) setSignInDetails({ name: user.name, username: user.username, email: `${user.emailName.trim()}@${schoolDomain}`, password: saved?.temporary_password ?? user.password });
@@ -135,7 +154,7 @@ function UserManagement({ store }) {
       setSaveError(`The temporary password is too weak. ${passwordRuleMessage}`);
       return;
     }
-    const user = { ...editing, name: `${editing.firstName.trim()} ${editing.lastName.trim()}` };
+    const user = { ...editing, name: fullName({ ...editing, middleName: editing.noMiddleName ? "" : editing.middleName }, { initial: true }) };
     // A new account: confirm the role first; it can't be changed later.
     if (!user.dbId) {
       setConfirmation({
@@ -149,13 +168,13 @@ function UserManagement({ store }) {
       return;
     }
     const currentUser = store.users.find((item) => item.id === user.id);
-    if (currentUser?.status === "Active" && user.status === "Inactive") {
+    if (currentUser?.status === "Active" && user.status === "Archived") {
       setConfirmation({
         type: "saveUser",
         user,
-        title: `Deactivate ${user.name}?`,
-        message: "The user will not be able to log in. The account and its records move to Archived Accounts.",
-        confirmLabel: "Save and deactivate",
+        title: `Archive ${user.name}'s account?`,
+        message: "This user can't log in until the account is restored. Records are kept.",
+        confirmLabel: "Archive",
         variant: "danger",
       });
       return;
@@ -167,15 +186,22 @@ function UserManagement({ store }) {
     setViewing(null);
     setPasswordNotice("");
     setPasswordResetError("");
-    setPasswordReset({ user, password: temporaryPassword(adminPasswordLength(user)), forceChange: true, done: false });
+    // Their own name, as the server will work it out: "Maria.Santos".
+    setPasswordReset({
+      user,
+      password: nameTemporaryPassword(user.firstName, user.lastName, user.lrn || user.employeeId || ""),
+      fromName: true,
+      forceChange: true,
+      done: false,
+    });
   };
 
   const submitPasswordReset = async () => {
-    const { user, password, forceChange } = passwordReset;
+    const { user, password, forceChange, fromName } = passwordReset;
     setResetting(true);
     setPasswordResetError("");
     try {
-      await store.actions.resetUserPassword(user.id, password, forceChange);
+      await store.actions.resetUserPassword(user.id, password, fromName || forceChange, fromName);
       setPasswordReset((current) => ({ ...current, done: true }));
     } catch (error) {
       setPasswordResetError(error.message);
@@ -185,26 +211,26 @@ function UserManagement({ store }) {
   };
 
   const requestStatusChange = (user) => {
-    const deactivating = user.status === "Active";
+    const archiving = user.status === "Active";
     setConfirmation({
       type: "status",
       user,
-      title: `${deactivating ? "Deactivate" : "Reactivate"} ${user.name}?`,
-      message: deactivating
-        ? "The user will not be able to log in. The account and its records move to Archived Accounts."
-        : "The user will be able to log in.",
-      confirmLabel: deactivating ? "Deactivate account" : "Reactivate account",
-      variant: deactivating ? "danger" : "success",
+      title: `${archiving ? "Archive" : "Restore"} ${user.name}'s account?`,
+      message: archiving
+        ? "This user can't log in until the account is restored. Records are kept."
+        : "This user can log in again.",
+      confirmLabel: archiving ? "Archive" : "Restore",
+      variant: archiving ? "danger" : "success",
     });
   };
 
   const confirmStatusChange = async () => {
     const user = confirmation.user;
-    const nextStatus = user.status === "Active" ? "Inactive" : "Active";
+    const archiving = user.status === "Active";
     try {
       await store.actions.toggleUser(user.id);
       setErrorNotice("");
-      setPasswordNotice(`${user.name}'s account is now ${nextStatus.toLowerCase()}.`);
+      setPasswordNotice(archiving ? archivedNotice(user.name) : `${user.name}'s account was restored.`);
     } catch (error) {
       setPasswordNotice("");
       setErrorNotice(error.message);
@@ -222,7 +248,7 @@ function UserManagement({ store }) {
       <AdminPageHeader
         eyebrow="Accounts and access"
         title="User Management"
-        description="Search, review, create, and maintain student and teacher accounts without permanently deleting records."
+        description="Search, review, create, and archive student and teacher accounts. Archived accounts can be restored."
         action={<div className="flex flex-wrap gap-2"><button type="button" onClick={() => setImporting(true)} className="flex items-center gap-2 rounded-xl border border-white/40 px-4 py-3 text-sm font-semibold text-white hover:bg-white/10"><FileSpreadsheet className="h-4 w-4" />Import from Excel</button><button type="button" onClick={() => openEditor(emptyUser)} className="flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-school-red shadow-sm hover:bg-amber-50"><UserPlus className="h-4 w-4" />Add account</button></div>}
       />
 
@@ -243,8 +269,11 @@ function UserManagement({ store }) {
           <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
             <option>All roles</option><option>Student</option><option>Teacher</option><option>Admin</option>
           </select>
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Status" className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
+            <option>All accounts</option><option>Active</option><option>Archived</option>
+          </select>
           <select value={securityFilter} onChange={(event) => setSecurityFilter(event.target.value)} aria-label="Authenticator" className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
-            <option>All accounts</option><option>Authenticator not set up</option>
+            <option>Any authenticator</option><option>Authenticator not set up</option>
           </select>
         </AdminToolbar>
 
@@ -268,7 +297,7 @@ function UserManagement({ store }) {
                   <button type="button" onClick={() => setViewing(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`View ${user.name}`}><Eye className="h-4 w-4" /></button>
                   <button type="button" onClick={() => openEditor(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`Edit ${user.name}`}><Pencil className="h-4 w-4" /></button>
                   <button type="button" onClick={() => openPasswordReset(user)} className="grid h-9 w-9 place-items-center rounded-lg border border-stone-200 text-stone-500 hover:bg-amber-50 hover:text-school-red" aria-label={`Reset password for ${user.name}`}><KeyRound className="h-4 w-4" /></button>
-                  <button type="button" onClick={() => requestStatusChange(user)} className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold ${user.status === "Active" ? "bg-red-50 text-school-red hover:bg-red-100" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}`}><Power className="h-4 w-4" />{user.status === "Active" ? "Deactivate" : "Reactivate"}</button>
+                  <button type="button" onClick={() => requestStatusChange(user)} className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold ${user.status === "Active" ? "bg-red-50 text-school-red hover:bg-red-100" : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"}`}>{user.status === "Active" ? <><Archive className="h-4 w-4" />Archive</> : <><ArchiveRestore className="h-4 w-4" />Restore</>}</button>
               </div>
               )}
             </article>
@@ -321,9 +350,13 @@ function UserManagement({ store }) {
                   <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Temporary password</p>
                   <p className="mt-0.5 font-mono text-base font-semibold text-stone-900">{passwordReset.password}</p>
                 </div>
-                <button type="button" onClick={() => setPasswordReset((current) => ({ ...current, password: temporaryPassword(adminPasswordLength(current.user)) }))} className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red">Make another</button>
+                {/* A random one instead, for an account that should not have a
+                    password anyone could guess. */}
+                <button type="button" onClick={() => setPasswordReset((current) => ({ ...current, password: temporaryPassword(adminPasswordLength(current.user)), fromName: false }))} className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red">{passwordReset.fromName ? "Use a random one" : "Make another"}</button>
               </div>
-              <label className="flex items-start gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-600"><input type="checkbox" checked={passwordReset.forceChange} onChange={(event) => setPasswordReset((current) => ({ ...current, forceChange: event.target.checked }))} className="mt-1 h-4 w-4 accent-school-red" /><span><b className="block text-stone-800">They choose a new password at next login</b>Recommended, so only they know their password.</span></label>
+              {/* A password made from someone's name is easy to guess, so
+                  changing it at the next login is not optional. */}
+              <label className="flex items-start gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-600"><input type="checkbox" checked={passwordReset.fromName || passwordReset.forceChange} disabled={passwordReset.fromName} onChange={(event) => setPasswordReset((current) => ({ ...current, forceChange: event.target.checked }))} className="mt-1 h-4 w-4 accent-school-red disabled:opacity-60" /><span><b className="block text-stone-800">They choose a new password at next login</b>{passwordReset.fromName ? "Always on for a password made from their name: anyone who knows it could guess this one." : "Recommended, so only they know their password."}</span></label>
               {passwordResetError && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{passwordResetError}</p>}
             </div>
           )}

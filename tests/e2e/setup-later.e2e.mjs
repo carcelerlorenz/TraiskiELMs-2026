@@ -47,7 +47,8 @@ try {
   const refused = await skip(sixth.cookie);
   check("the server refuses another skip: 'Authenticator setup required.'", refused.status === 403 && refused.json.message === "Authenticator setup required.");
   const portal = await fetch("http://localhost:4000/api/student/overview", { headers: { Cookie: sixth.cookie } }).then((x) => x.status);
-  check("and the portal stays closed until linked", portal === 403, String(portal));
+  // A pending login is refused with 401 PENDING_LOGIN (utils/pendingLogin.js).
+  check("and the portal stays closed until linked", portal === 401, String(portal));
   // 7 days: the time limit alone also ends it
   await db.query("UPDATE user_profiles SET authenticator_skips = 1, authenticator_skip_started_at = NOW() - INTERVAL 8 DAY WHERE user_id = ?", [uid]);
   const late = await login();

@@ -1,7 +1,7 @@
 import API from "./api";
 import { formatDateTime } from "./dateTime";
 import { localMobile, toMobile } from "./phone";
-import { schoolDomain } from "./accountHelpers";
+import { fullName, schoolDomain } from "./accountHelpers";
 import { messages } from "./messages.js";
 
 // Admin portal <-> backend. Database rows come back in snake_case; the admin
@@ -75,13 +75,32 @@ export function toUser(row) {
     employeeId: role === "Teacher" ? row.employee_id ?? "" : "",
     id: userKey(row.user_id),
     dbId: row.user_id,
-    name: `${row.first_name} ${row.last_name}`.trim(),
+    // Shown in the user list with the middle initial and the suffix:
+    // "Juan S. Dela Cruz Jr."; parts saved as N/A are left out.
+    name: fullName({
+      firstName: row.first_name,
+      middleName: row.middle_name,
+      lastName: row.last_name,
+      suffix: row.suffix,
+    }, { initial: true }),
+    fullName: fullName({
+      firstName: row.first_name,
+      middleName: row.middle_name,
+      lastName: row.last_name,
+      suffix: row.suffix,
+    }),
     firstName: row.first_name ?? "",
+    middleName: row.middle_name ?? "",
     lastName: row.last_name ?? "",
+    suffix: row.suffix ?? "",
+    birthdate: row.birthdate ? String(row.birthdate).slice(0, 10) : "",
+    sex: row.sex ?? "",
+    gmail: row.recovery_email ?? "",
     email: row.email ?? "",
     username: row.username ?? "",
     role,
-    status: capitalize(row.status ?? "active"),
+    // An inactive account is an archived one (Records > Archived Accounts).
+    status: row.status === "inactive" ? "Archived" : "Active",
     contactNumber: row.contact_number ?? "",
     address: row.address ?? "",
     guardianName: row.guardian_name ?? "",
@@ -104,17 +123,26 @@ function userPayload(user) {
   // The account form edits first and last name and the part of the school
   // email before the @; older callers pass the full name and email.
   const names = user.firstName !== undefined
-    ? { first_name: user.firstName.trim(), last_name: user.lastName.trim() }
+    ? {
+      first_name: user.firstName.trim(),
+      // N/A is sent as "": the server keeps it as NULL.
+      middle_name: (user.middleName ?? "").trim(),
+      last_name: user.lastName.trim(),
+      suffix: (user.suffix ?? "").trim(),
+    }
     : splitName(user.name);
   return {
     ...names,
     email: user.emailName !== undefined ? `${user.emailName.trim()}@${schoolDomain}` : user.email.trim(),
     username: user.username.trim(),
     role: user.role.toLowerCase(),
-    status: user.status.toLowerCase(),
+    status: user.status === "Archived" ? "inactive" : "active",
     class_name: user.role === "Teacher" ? user.advisory?.trim() ?? "" : "",
     lrn: user.role === "Student" ? (user.lrn ?? "").replace(/\s+/g, "") : "",
     employee_id: user.role === "Teacher" ? (user.employeeId ?? "").trim() : "",
+    birthdate: user.birthdate ?? "",
+    sex: (user.sex ?? "").toLowerCase(),
+    recovery_email: (user.gmail ?? "").trim().toLowerCase(),
     contact_number: toMobile(localMobile(user.contactNumber)),
     address: user.address,
     guardian_name: user.guardianName,
@@ -310,6 +338,7 @@ export const adminRequests = {
     API.post("/users", { ...userPayload(user), password: user.password, must_change_password: true }).then((response) => response.data),
   updateUser: (user) => API.put(`/users/${user.dbId}`, userPayload(user)),
   // Which of username / email / contact another account already uses (while typing).
+  // params: { username, email, contact, gmail, exclude }
   checkAccount: (params) => API.get("/users/check", { params }).then((response) => response.data.data),
   setUserStatus: (user, status) =>
     API.put(`/users/${user.dbId}`, { ...userPayload({ ...user, status }), profile: false }),
@@ -324,6 +353,9 @@ export const adminRequests = {
   // Records: archived (never deleted) accounts and subjects.
   archivedAccounts: () => API.get("/admin/archives/accounts").then((response) => response.data.data),
   restoreAccount: (userId) => API.post(`/admin/archives/accounts/${userId}/restore`).then((response) => response.data),
+  // Super Admin only: what a permanent delete will do ("delete" or "anonymize"), then the delete itself.
+  accountDeletionCheck: (userId) => API.get(`/admin/archives/accounts/${userId}/delete`).then((response) => response.data.data),
+  deleteAccount: (userId, username) => API.delete(`/admin/archives/accounts/${userId}`, { data: { username } }).then((response) => response.data),
   archivedSubjects: () => API.get("/admin/archives/subjects").then((response) => response.data.data),
   restoreSubject: (subjectId) => API.post(`/admin/archives/subjects/${subjectId}/restore`).then((response) => response.data),
   // Classes & Subjects ⋮ → Archive, and Records > Archived Classes & Subjects.
@@ -331,13 +363,19 @@ export const adminRequests = {
   archivedItems: () => API.get("/admin/archives/items").then((response) => response.data.data),
   archiveItem: (type, id) => API.post("/admin/archives/archive", { type, id }).then((response) => response.data),
   restoreItem: (type, id) => API.post("/admin/archives/restore", { type, id }).then((response) => response.data),
+  // Classes & Subjects > Schedule (id: an existing slot, or empty for a new one).
+  schedule: (section) => API.get("/admin/schedule", { params: { section } }).then((response) => response.data.data),
+  saveSlot: (id, slot) => (id ? API.put(`/admin/schedule/${id}`, slot) : API.post("/admin/schedule", slot)).then((response) => response.data),
+  deleteSlot: (id) => API.delete(`/admin/schedule/${id}`).then((response) => response.data),
   // People and classes > Grading Periods.
   gradingPeriods: () => API.get("/admin/grading-periods").then((response) => response.data.data),
   saveGradingPeriods: (periods) => API.put("/admin/grading-periods", { periods }).then((response) => response.data),
   removeAuthenticator: (user) => API.post(`/users/${user.dbId}/authenticator/remove`),
-  resetPassword: (user, password, forceChange) =>
+  // fromName: the server builds the password from the person's own name and
+  // sends nothing of its own; otherwise the typed one is used.
+  resetPassword: (user, password, forceChange, fromName = false) =>
     API.post(`/users/${user.dbId}/reset-password`, {
-      new_password: password,
+      ...(fromName ? { from_name: true } : { new_password: password }),
       must_change_password: forceChange,
     }),
 

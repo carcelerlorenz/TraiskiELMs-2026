@@ -28,17 +28,18 @@ const announcementSelect = (showOwner) => `
 export const getAnnouncements = async (req, res) => {
   try {
     const { role, user_id } = req.user;
-    let where = '';
+    // Announcements of archived classes are archived with them (migration 055).
+    let where = ' WHERE a.archived_at IS NULL';
     let params = [];
 
     if (role === 'teacher') {
-      where = ` WHERE a.status = 'published'
+      where = ` WHERE a.archived_at IS NULL AND a.status = 'published'
         AND (a.audience IN ('All users', 'Teachers')
           OR a.created_by = ?
           OR a.class_id IN (SELECT class_id FROM classes WHERE status = 'active' AND class_id IN ${classesTaughtBy}))`;
       params = [user_id, user_id, user_id];
     } else if (role === 'student') {
-      where = ` WHERE a.status = 'published'
+      where = ` WHERE a.archived_at IS NULL AND a.status = 'published'
         AND (a.audience IN ('All users', 'Students')
           OR a.class_id IN (SELECT e.class_id FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id AND c.status = 'active' WHERE e.student_id = ?))`;
       params = [user_id];

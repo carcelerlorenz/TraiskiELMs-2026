@@ -80,14 +80,15 @@ export default function useAdminStore() {
       toggleUser: (userId) => {
         const user = find("users", userId);
         return run(
-          () => adminRequests.setUserStatus(user, user.status === "Active" ? "Inactive" : "Active"),
+          () => adminRequests.setUserStatus(user, user.status === "Active" ? "Archived" : "Active"),
           ["users"],
           "Failed to update the account status.",
         );
       },
-      resetUserPassword: (userId, password, forceChange) =>
+      // fromName: the server works the password out from the person's name.
+      resetUserPassword: (userId, password, forceChange, fromName = false) =>
         run(
-          () => adminRequests.resetPassword(find("users", userId), password, forceChange),
+          () => adminRequests.resetPassword(find("users", userId), password, forceChange, fromName),
           ["users"],
           "Failed to reset the password.",
         ),

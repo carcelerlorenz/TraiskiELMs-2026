@@ -131,7 +131,7 @@ try {
   await p.keyboard.press("Enter"); await p.waitForTimeout(100);
   await p.keyboard.press("Tab"); await p.waitForTimeout(150);
   const next = await p.evaluate(() => document.activeElement?.textContent?.trim());
-  check("Tab closes it and goes on to the next item", await flyout(p).count() === 0 && /Messages/.test(next), next);
+  check("Tab closes it and goes on to the next item", await flyout(p).count() === 0 && /My Schedule/.test(next), next);
 
   // "Pending approval. Visible only to you." readable in light and dark mode.
   const [[subject]] = await db.query("SELECT c.subject_id FROM classes c WHERE c.class_id = ?", [classes[0].class_id]);

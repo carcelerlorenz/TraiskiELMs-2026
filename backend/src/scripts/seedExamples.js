@@ -233,7 +233,7 @@ async function addSchoolExamples(db) {
                 const created = at(Math.min(dueDays, 0) - 7);
                 const assignmentId = await insert(
                     `INSERT INTO assignments (subject_id, class_id, created_by, title, description, due_date, max_points, grading_period, competency, status, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, '1st Quarter', ?, 'visible', ?)`,
+                     VALUES (?, ?, ?, ?, ?, ?, ?, '1st Term', ?, 'visible', ?)`,
                     [subjectIds[record.code], record.classId, record.teacherId, title,
                         `Complete ${title.toLowerCase()} using the instructions discussed in class. Show your work clearly and submit it before the deadline.`,
                         due, points, competency, created]
@@ -271,8 +271,8 @@ async function addSchoolExamples(db) {
         for (const record of classRecords.filter((item) => item.status === "active" && moduleTopics[item.code])) {
             for (const [index, [title, description]] of moduleTopics[record.code].entries()) {
                 await db.query(
-                    "INSERT INTO modules (class_id, title, description, lessons, position, grading_period, published, created_by) VALUES (?, ?, ?, ?, ?, '1st Quarter', ?, ?)",
-                    [record.classId, title, description, JSON.stringify([`${index + 1}.1 Lesson Guide`, `${index + 1}.2 Learning Activity`, `${index + 1}.3 Knowledge Check`]),
+                    "INSERT INTO modules (class_id, title, description, lessons, position, grading_period, published, created_by) VALUES (?, ?, ?, ?, ?, '1st Term', ?, ?)",
+                    [record.classId, title, description, JSON.stringify([`${index + 1}.1 Lesson Guide`, `${index + 1}.2 Learning Activity`, `${index + 1}.3 Quiz`]),
                         index + 1, index < 2 ? 1 : 0, record.teacherId]
                 );
             }
@@ -285,7 +285,7 @@ async function addSchoolExamples(db) {
             [[
                 [adminId, "STEM General Assembly", "The STEM assembly will be held on Friday at 9:00 AM.", "All users", null, "published", at(0, -2)],
                 [adminId, "Teacher Portal Maintenance", "Teacher tools will undergo a short maintenance window after class hours.", "Teachers", null, "published", at(-1, -4)],
-                [adminId, "STEM 11-A Submission Reminder", "Complete all missing first-quarter activities before the review week.", "STEM 11-A", oral11A.classId, "published", at(-14)],
+                [adminId, "STEM 11-A Submission Reminder", "Complete all missing first-term activities before the review week.", "STEM 11-A", oral11A.classId, "published", at(-14)],
                 ...["STEM 11-A", "STEM 11-B", "STEM 11-C"].flatMap((section) => {
                     const record = classOf("ORALCOM", section);
                     return [
@@ -403,7 +403,7 @@ async function addSchoolExamples(db) {
             "INSERT INTO activity_logs (actor_id, action, target, category, created_at) VALUES ?",
             [[
                 [adminId, "Class created", "STEM 12-B • Personal Development", "Class", at(-15)],
-                [adminId, "Account deactivated", "Bea Villanueva", "User", at(-14)],
+                [adminId, "Account archived", "Bea Villanueva", "User", at(-14)],
                 [adminId, "Content hidden", "Functions Problem Set", "Content", at(-1, -3)],
                 [adminId, "Support concern updated", "Adrian Cruz • In Progress", "Support", at(-1, -2)],
                 [adminId, "Announcement posted", "STEM General Assembly", "Announcement", at(0, -2)],

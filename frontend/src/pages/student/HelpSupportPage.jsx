@@ -9,7 +9,6 @@ import {
   Search,
   Send,
   ShieldCheck,
-  Upload,
 } from "lucide-react";
 import LegalLinks from "../../components/LegalLinks";
 import MyRequests from "../../components/MyRequests";
@@ -325,12 +324,6 @@ function HelpSupportPage({ onNavigate }) {
                 placeholder="What happened, and what have you tried?"
               />
             </label>
-            <button
-              type="button"
-              className="flex items-center gap-2 text-sm font-bold text-school-red hover:underline"
-            >
-              <Upload className="h-4 w-4" /> Attach screenshot
-            </button>
             <button
               type="button"
               onClick={submitRequest}

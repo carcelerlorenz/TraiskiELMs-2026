@@ -1,6 +1,6 @@
 export const schoolTimeZone = "Asia/Manila";
 
-const monthNames = [
+export const monthNames = [
   "January",
   "February",
   "March",

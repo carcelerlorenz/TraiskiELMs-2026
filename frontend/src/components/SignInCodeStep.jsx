@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, KeyRound, Mail, MessageSquareText, Smartphone, Ticket } from "lucide-react";
+import { ArrowLeft, AtSign, KeyRound, Mail, MessageSquareText, Smartphone, Ticket } from "lucide-react";
 import API from "../utils/api";
 import { localMobile } from "../utils/phone";
 import { messages } from "../utils/messages.js";
@@ -11,10 +11,11 @@ const primaryButton =
 const methodButton =
   "flex w-full items-center gap-3 rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-3 py-2.5 text-left transition hover:border-school-red hover:bg-[#fef2f2] disabled:cursor-not-allowed disabled:opacity-60";
 
-const methodIcons = { app: KeyRound, backup: Ticket, sms: MessageSquareText, email: Mail };
+const methodIcons = { app: KeyRound, backup: Ticket, sms: MessageSquareText, email: Mail, gmail: AtSign };
 
 // Second login step (OTP_CHANNEL, OTP_METHODS): the code from the
-// authenticator app, a backup code, or a 6-digit code sent by text or email.
+// authenticator app, a backup code, or a 6-digit code sent by text, to the
+// school email or to the personal Gmail kept on the account.
 // "Use another method" lists only what this account can use now (the server
 // decides: step.methods); hidden when there is just one. Without a mobile
 // number, texts first ask for one. `onSignedIn(user)` finishes logging in.
@@ -44,7 +45,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
 
   const hints = step.methods ?? {};
   const secondsLeft = Math.max(0, Math.ceil((waitUntil - now) / 1000));
-  const sent = method === "sms" || method === "email";
+  const sent = method === "sms" || method === "email" || method === "gmail";
   const backup = method === "backup";
 
   // Runs a request for this login; an expired login goes back to the password.
@@ -128,6 +129,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
     hints.app && { key: "app", label: "Authenticator app", detail: "Code from the app" },
     (hints.sms || step.needs_phone) && { key: "sms", label: hints.sms ? `Text code to ${hints.sms}` : "Text code", detail: hints.sms ? "6-digit code by SMS" : "Add a mobile number" },
     hints.email && { key: "email", label: `Email code to ${hints.email}`, detail: "6-digit code to your school email" },
+    hints.gmail && { key: "gmail", label: `Email code to ${hints.gmail}`, detail: "6-digit code to your personal Gmail" },
     hints.backup > 0 && { key: "backup", label: "Backup code", detail: `${hints.backup} left` },
   ].filter(Boolean);
   const others = choices.filter((choice) => choice.key !== method);

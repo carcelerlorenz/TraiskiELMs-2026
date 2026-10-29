@@ -1,6 +1,6 @@
 import pool from '../config/database.js';
 import { dbErrorResponse } from '../utils/dbErrors.js';
-import { notifyUsers } from '../utils/notify.js';
+import { notifyNewMessage, notifyUsers } from '../utils/notify.js';
 import { taughtBy } from '../utils/classAccess.js';
 import { maskRows, rejectInappropriate } from '../utils/profanity.js';
 import { logActivity } from '../utils/activityLog.js';
@@ -8,7 +8,7 @@ import { messages } from '../utils/messages.js';
 
 // Conversations (direct and group) between people who share a class.
 
-const fullName = "CONCAT(u.first_name, ' ', u.last_name)";
+const fullName = "CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix)";
 
 // People this user may start a chat with: for students, the teachers and
 // classmates in their active classes; for teachers, their students and the
@@ -88,11 +88,11 @@ export const listConversations = async (req, res) => {
          me.muted, me.priority, me.blocked, me.cleared_at,
          (SELECT COUNT(*) FROM conversation_members m WHERE m.conversation_id = cv.conversation_id) AS member_count,
          other.user_id AS other_user_id,
-         CONCAT(ou.first_name, ' ', ou.last_name) AS other_name,
+         CONCAT_WS(' ', ou.first_name, ou.middle_name, ou.last_name, ou.suffix) AS other_name,
          ou.role AS other_role,
          op.last_seen_at AS other_last_seen_at,
          last.body AS last_body, last.deleted_at AS last_deleted_at, last.created_at AS last_at, last.sender_id AS last_sender_id,
-         CONCAT(ls.first_name, ' ', ls.last_name) AS last_sender_name,
+         CONCAT_WS(' ', ls.first_name, ls.middle_name, ls.last_name, ls.suffix) AS last_sender_name,
          (SELECT COUNT(*) FROM chat_messages m
            WHERE m.conversation_id = cv.conversation_id
              AND (m.sender_id IS NULL OR m.sender_id <> ?)
@@ -161,7 +161,7 @@ export const getConversationMessages = async (req, res) => {
     const [[other]] = membership.type === 'group'
       ? [[{ name: membership.name }]]
       : await pool.query(
-        `SELECT CONCAT(u.first_name, ' ', u.last_name) AS name FROM conversation_members cm
+        `SELECT CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS name FROM conversation_members cm
          JOIN users u ON u.user_id = cm.user_id WHERE cm.conversation_id = ? AND cm.user_id <> ? LIMIT 1`,
         [req.params.id, req.user.user_id]
       );
@@ -296,24 +296,36 @@ export const sendMessage = async (req, res) => {
       [req.params.id, req.user.user_id]
     );
 
-    const [members] = await pool.query(
-      'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id <> ? AND muted = 0 AND blocked = 0',
-      [req.params.id, req.user.user_id]
-    );
-    const [[sender]] = await pool.query('SELECT first_name, last_name FROM users WHERE user_id = ?', [req.user.user_id]);
-    await notifyUsers(members.map((m) => m.user_id), {
-      title: membership.type === 'group' ? membership.name : `${sender.first_name} ${sender.last_name}`,
-      message: membership.type === 'group' ? `${sender.first_name}: ${body.slice(0, 120)}` : body.slice(0, 140),
-      category: 'Message',
-      page: 'Messages'
-    });
-
     const [[message]] = await pool.query(
       `SELECT m.message_id, m.sender_id, m.body, m.created_at, ${fullName} AS sender_name
        FROM chat_messages m LEFT JOIN users u ON u.user_id = m.sender_id WHERE m.message_id = ?`,
       [result.insertId]
     );
+    // The sender waits for the message to be saved, not for everyone else to
+    // be told about it: the bell is caught up by the next poll either way, so
+    // telling them after the answer keeps a send on a slow connection short.
     res.status(201).json({ success: true, data: message });
+
+    // Past this point the answer is already on its way, so nothing here may
+    // reach the catch below: it would try to answer a second time. The
+    // message is saved either way; a bell that misses one is caught up by
+    // the next poll.
+    try {
+      const [members] = await pool.query(
+        'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id <> ? AND muted = 0 AND blocked = 0',
+        [req.params.id, req.user.user_id]
+      );
+      const [[sender]] = await pool.query('SELECT first_name, last_name FROM users WHERE user_id = ?', [req.user.user_id]);
+      // What it says stays in the conversation; the bell names only who wrote.
+      await notifyNewMessage(members.map((m) => m.user_id), {
+        title: membership.type === 'group' ? membership.name : `${sender.first_name} ${sender.last_name}`,
+        message: membership.type === 'group'
+          ? `${sender.first_name} ${sender.last_name} sent a message`
+          : 'Sent you a message'
+      });
+    } catch (error) {
+      console.error('Message notification error:', error.message);
+    }
   } catch (error) {
     if (dbErrorResponse(res, error)) return;
     console.error('Send message error:', error);

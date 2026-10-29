@@ -230,6 +230,31 @@ export function AdminEmptyState({ icon, title, text, action }) {
 export const adminFieldClass =
   "mt-2 w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-700 outline-none focus:border-school-red";
 
+// A field with something fixed printed beside it: "+63" before a mobile
+// number, "@srtvhs.edu.ph" after a school email. The box around both carries
+// the background, border and focus ring, exactly as adminFieldClass does for
+// a plain field, so the two look the same in light and dark mode. Only
+// .bg-white is used for the background: index.css repaints that one class in
+// dark mode, and the same colour backs a field the browser fills in.
+export const adminAddonClass =
+  "grid shrink-0 place-items-center bg-stone-50 px-3 text-sm font-semibold text-stone-500";
+
+// The input itself draws nothing: the box around it does.
+export const adminGroupInputClass =
+  "min-w-0 flex-1 bg-transparent px-3 py-2.5 text-sm text-stone-700 outline-none placeholder:text-stone-400";
+
+export function AdminFieldGroup({ before, after, invalid = false, className = "", children }) {
+  return (
+    <span
+      className={`mt-2 flex w-full overflow-hidden rounded-xl border bg-white focus-within:border-school-red ${invalid ? "!border-school-red" : "border-stone-200"} ${className}`}
+    >
+      {before && <span className={`${adminAddonClass} border-r border-stone-200`}>{before}</span>}
+      {children}
+      {after && <span className={`${adminAddonClass} border-l border-stone-200 font-normal`}>{after}</span>}
+    </span>
+  );
+}
+
 export const adminPrimaryButton =
   "rounded-xl bg-school-red px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-school-red-dark disabled:cursor-not-allowed disabled:bg-stone-300";
 

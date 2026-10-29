@@ -7,7 +7,7 @@ export default {
         {
             title: "Knowing Oneself",
             description: "Self-awareness, strengths, and areas for growth",
-            term: "1st Quarter",
+            term: "1st Term",
             assignment: "Self-Concept Reflection",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -72,7 +72,7 @@ export default {
         {
             title: "Developing the Whole Person",
             description: "Physical, cognitive, emotional, social, and spiritual aspects",
-            term: "1st Quarter",
+            term: "1st Term",
             assignment: "Developing the Whole Person Activity",
             handout: {
                 objectives: [
@@ -195,7 +195,7 @@ export default {
         {
             title: "Adolescent Development",
             description: "Developmental tasks and responsible decision-making",
-            term: "2nd Quarter",
+            term: "1st Term",
             assignment: "Personal Timeline",
             // Handout: existing entry in ../handoutContent.js.
             activity: [
@@ -258,7 +258,7 @@ export default {
         {
             title: "The Powers of the Mind",
             description: "The brain, learning styles, and multiple intelligences",
-            term: "2nd Quarter",
+            term: "2nd Term",
             assignment: "The Powers of the Mind Activity",
             handout: {
                 objectives: [
@@ -396,7 +396,7 @@ export default {
         {
             title: "Mental Health and Coping with Stress",
             description: "Recognizing stress and seeking help",
-            term: "3rd Quarter",
+            term: "2nd Term",
             assignment: "Mental Health and Coping with Stress Activity",
             handout: {
                 objectives: [
@@ -523,7 +523,7 @@ export default {
         {
             title: "Emotional Intelligence",
             description: "Understanding and managing emotions",
-            term: "3rd Quarter",
+            term: "2nd Term",
             assignment: "Emotional Intelligence Activity",
             handout: {
                 objectives: [
@@ -646,7 +646,7 @@ export default {
         {
             title: "Personal Relationships",
             description: "Attraction, love, commitment, and healthy relationships",
-            term: "3rd Quarter",
+            term: "3rd Term",
             assignment: "Personal Relationships Activity",
             handout: {
                 objectives: [
@@ -793,7 +793,7 @@ export default {
         {
             title: "Career and Well-being",
             description: "Goals, relationships, stress, and future planning",
-            term: "3rd Quarter",
+            term: "3rd Term",
             assignment: "Career Development Plan",
             // Handout: existing entry in ../handoutContent.js.
             activity: [

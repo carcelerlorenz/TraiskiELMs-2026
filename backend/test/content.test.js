@@ -111,8 +111,8 @@ test("lesson kind comes from the lesson title", () => {
     assert.equal(lessonKind("Introduction to Functions"), "reading");
 });
 
-test("grading periods are the three quarters, in order", () => {
-    assert.deepEqual(gradingPeriods, ["1st Quarter", "2nd Quarter", "3rd Quarter"]);
-    // No dates set: the 1st Quarter.
-    assert.equal(currentGradingPeriod("2026-10-27"), "1st Quarter");
+test("grading periods are the three terms, in order", () => {
+    assert.deepEqual(gradingPeriods, ["1st Term", "2nd Term", "3rd Term"]);
+    // No dates set: the 1st Term.
+    assert.equal(currentGradingPeriod("2026-10-27"), "1st Term");
 });

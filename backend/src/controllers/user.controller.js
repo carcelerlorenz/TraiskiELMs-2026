@@ -1,11 +1,12 @@
 import pool from "../config/database.js";
-import { minLengthFor, passwordProblem, personalTemporaryPassword } from "../utils/passwordRules.js";
+import { minLengthFor, nameTemporaryPassword, passwordProblem, personalTemporaryPassword } from "../utils/passwordRules.js";
 import { clearLoginLock, loginMaxTries } from "../middleware/rateLimit.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
 import { logActivity } from "../utils/activityLog.js";
 import { forgetTrustedDevices } from "./auth.controller.js";
 import { normalizePhone, phoneHint } from "../utils/sms.js";
+import { maskEmail } from "../utils/otpMethods.js";
 import { isOwner } from "../middleware/owner.middleware.js";
 import { messages } from "../utils/messages.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
@@ -15,6 +16,9 @@ import { removeBackupCodes } from "../utils/backupCodes.js";
 const teachesClass = `c.status = 'active' AND (c.teacher_id = u.user_id
     OR EXISTS (SELECT 1 FROM class_co_teachers ct WHERE ct.class_id = c.class_id AND ct.teacher_id = u.user_id))`;
 
+// The birthdate is read as plain YYYY-MM-DD: as a date it would arrive as a
+// timestamp at midnight, which JSON turns into UTC and shifts a day back for
+// a clock ahead of it (Manila is UTC+8).
 // Each account with where it is placed, taken from the class lists
 // (Classes & Subjects): a student's sections and subject count, a teacher's
 // classes and subjects. class_name is only a teacher's advisory section.
@@ -22,8 +26,13 @@ const userSelect = `
     SELECT
         u.user_id,
         u.first_name,
+        u.middle_name,
         u.last_name,
+        u.suffix,
+        DATE_FORMAT(u.birthdate, '%Y-%m-%d') AS birthdate,
+        u.sex,
         u.email,
+        u.recovery_email,
         u.username,
         u.role,
         u.status,
@@ -65,6 +74,13 @@ function withoutLoginData(user, owner) {
 }
 
 const schoolDomain = "srtvhs.edu.ph";
+// What a suffix may be. "" is N/A, kept as NULL.
+const suffixes = ["", "Jr.", "Sr.", "II", "III", "IV", "V"];
+// N/A for a middle name or a suffix: nothing is stored, so CONCAT_WS skips it.
+const orNull = (value) => {
+    const text = String(value ?? "").trim();
+    return text ? text : null;
+};
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const usernamePattern = /^[A-Za-z0-9._@-]{3,30}$/;
 // Names: letters only (ñ and accents too), words separated by one space:
@@ -92,22 +108,73 @@ const fieldProblem = (field, message) => Object.assign(new String(message), { fi
 const problemResponse = (res, problem, status = 400) =>
     res.status(status).json({ success: false, message: String(problem), field: problem.field ?? null });
 
+// The personal Gmail an account is recovered with. It must really be a
+// Gmail address: the school's own domain receives no mail, so this is the
+// only address a locked-out person can be reached at.
+const gmailProblem = (value) => {
+    const mail = String(value ?? "").trim().toLowerCase();
+    if (!mail) return fieldProblem("gmail", "Personal Gmail is required.");
+    if (mail.length > 150 || !emailPattern.test(mail)) return fieldProblem("gmail", "Invalid email address.");
+    if (!mail.endsWith("@gmail.com")) return fieldProblem("gmail", "Must end in @gmail.com.");
+    return "";
+};
+
+// Birthdate and sex. The age is worked out from the birthdate, never stored,
+// and has to be one a student or a teacher could really be.
+const ageOn = (birthdate, now = new Date()) => {
+    const born = new Date(birthdate);
+    let age = now.getFullYear() - born.getFullYear();
+    const beforeBirthday = now.getMonth() < born.getMonth()
+        || (now.getMonth() === born.getMonth() && now.getDate() < born.getDate());
+    return beforeBirthday ? age - 1 : age;
+};
+
+const personalProblem = ({ birthdate, sex, role }) => {
+    const date = String(birthdate ?? "").trim();
+    if (!date) return fieldProblem("birthdate", "Birthdate is required.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(date).getTime())) {
+        return fieldProblem("birthdate", "Invalid birthdate.");
+    }
+    if (new Date(date).getTime() > Date.now()) return fieldProblem("birthdate", "Birthdate cannot be in the future.");
+    const age = ageOn(date);
+    if (role === "student" && (age < 10 || age > 25)) {
+        return fieldProblem("birthdate", "A student is usually 10 to 25 years old.");
+    }
+    if (role !== "student" && age < 18) {
+        return fieldProblem("birthdate", "Must be at least 18 years old.");
+    }
+    if (age > 100) return fieldProblem("birthdate", "Invalid birthdate.");
+    if (!["male", "female"].includes(String(sex ?? "").trim().toLowerCase())) {
+        return fieldProblem("sex", "Select male or female.");
+    }
+    return "";
+};
+
 // Checks the account fields shared by create and update; returns a problem or "".
-// strict = false for a status-only change (deactivate/reactivate), so an older
+// strict = false for a status-only change (archive/restore), so an older
 // account with a name or email from before these rules can still be switched.
-function accountProblem({ first_name, last_name, email, username }, strict = true) {
+function accountProblem(body, strict = true) {
+    const { first_name, last_name, middle_name, email, username } = body;
     const first = cleanName(first_name);
     const last = cleanName(last_name);
+    // Blank means "N/A": the person has no middle name, which is kept as NULL.
+    const middle = cleanName(middle_name);
     const mail = String(email ?? "").trim();
     if (!first) return fieldProblem("firstName", "First name is required.");
     if (!last) return fieldProblem("lastName", "Last name is required.");
     if (first.length > 50) return fieldProblem("firstName", "Maximum 50 characters.");
     if (last.length > 50) return fieldProblem("lastName", "Maximum 50 characters.");
+    if (middle.length > 50) return fieldProblem("middleName", "Maximum 50 characters.");
     if (strict) {
         const firstBad = nameProblem("First name", first);
         if (firstBad) return fieldProblem("firstName", firstBad);
         const lastBad = nameProblem("Last name", last);
         if (lastBad) return fieldProblem("lastName", lastBad);
+        const middleBad = middle ? nameProblem("Middle name", middle) : "";
+        if (middleBad) return fieldProblem("middleName", middleBad);
+        if (!suffixes.includes(String(body.suffix ?? "").trim())) {
+            return fieldProblem("suffix", "Select a suffix or N/A.");
+        }
     }
     if (!emailPattern.test(mail) || mail.length > 60) return fieldProblem("emailName", "Invalid email address.");
     if (strict && !mail.toLowerCase().endsWith(`@${schoolDomain}`)) return fieldProblem("emailName", `Email must end in @${schoolDomain}.`);
@@ -124,6 +191,14 @@ async function duplicateProblem(body, userId = null) {
     if (sameUsername) return fieldProblem("username", "Username already exists.");
     const [[sameEmail]] = await pool.query("SELECT 1 AS found FROM users WHERE email = ? AND user_id <> ?", [String(body.email ?? "").trim(), userId ?? 0]);
     if (sameEmail) return fieldProblem("emailName", "School email already exists.");
+    const gmail = String(body.recovery_email ?? "").trim().toLowerCase();
+    if (gmail) {
+        const [[sameGmail]] = await pool.query(
+            "SELECT 1 AS found FROM users WHERE LOWER(recovery_email) = ? AND user_id <> ?",
+            [gmail, userId ?? 0]
+        );
+        if (sameGmail) return fieldProblem("gmail", "This Gmail is already used by another account.");
+    }
     const phone = normalizePhone(body.contact_number);
     if (phone && await mobileTaken(phone, userId)) return fieldProblem("contactNumber", "Mobile number already exists.");
     return "";
@@ -160,6 +235,11 @@ export async function checkAccountFields(req, res) {
         if (email) {
             const [[same]] = await pool.query("SELECT 1 AS found FROM users WHERE LOWER(email) = ? AND user_id <> ?", [email, exclude]);
             data.email = { taken: Boolean(same) };
+        }
+        const gmail = String(req.query.gmail ?? "").trim().toLowerCase();
+        if (gmail) {
+            const [[same]] = await pool.query("SELECT 1 AS found FROM users WHERE LOWER(recovery_email) = ? AND user_id <> ?", [gmail, exclude]);
+            data.gmail = { taken: Boolean(same) };
         }
         const phone = normalizePhone(req.query.contact);
         if (phone) data.contact = { taken: await mobileTaken(phone, exclude || null) };
@@ -206,7 +286,7 @@ async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
     if (!target) return "";
     const staysActiveAdmin = nextRole === "admin" && nextStatus === "active";
     if (Number(targetId) === Number(req.user.user_id) && !staysActiveAdmin) {
-        return "Cannot deactivate or demote your own account.";
+        return "Cannot archive or demote your own account.";
     }
     if (target.role === "admin" && target.status === "active" && !staysActiveAdmin) {
         const [[others]] = await pool.query(
@@ -282,7 +362,8 @@ export async function getUsers(req, res) {
     try {
         // Only the System Owner sees the owner account.
         const owner = await isOwner(req.user.user_id);
-        const [users] = await pool.query(`${userSelect} ${owner ? "" : "WHERE COALESCE(p.is_owner, 0) = 0"} ORDER BY u.user_id DESC`);
+        // Permanently deleted (anonymized) accounts are not listed anywhere.
+        const [users] = await pool.query(`${userSelect} WHERE p.deleted_at IS NULL ${owner ? "" : "AND COALESCE(p.is_owner, 0) = 0"} ORDER BY u.user_id DESC`);
 
         res.status(200).json({
             success: true,
@@ -306,6 +387,7 @@ export async function createUser(req, res) {
     try {
         req.body.first_name = cleanName(req.body.first_name);
         req.body.last_name = cleanName(req.body.last_name);
+        req.body.middle_name = cleanName(req.body.middle_name);
         const {
             first_name,
             last_name,
@@ -351,7 +433,12 @@ export async function createUser(req, res) {
             });
         }
 
-        const problem = accountProblem(req.body) || profileProblem(req.body) || await lrnProblem(req.body) || await employeeIdProblem(req.body);
+        const problem = accountProblem(req.body)
+            || personalProblem(req.body)
+            || gmailProblem(req.body.recovery_email)
+            || profileProblem(req.body)
+            || await lrnProblem(req.body)
+            || await employeeIdProblem(req.body);
         if (problem) return problemResponse(res, problem);
         const passwordIssue = personal ? "" : passwordProblem(password, { minLength: minLengthFor({ role }) });
         if (passwordIssue) {
@@ -365,12 +452,18 @@ export async function createUser(req, res) {
 
         const [result] = await pool.query(
             `INSERT INTO users
-                (first_name, last_name, email, username, password, role, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                (first_name, middle_name, last_name, suffix, birthdate, sex,
+                 email, recovery_email, username, password, role, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 String(first_name).trim(),
+                orNull(req.body.middle_name),
                 String(last_name).trim(),
+                orNull(req.body.suffix),
+                String(req.body.birthdate).trim(),
+                String(req.body.sex).trim().toLowerCase(),
                 String(email).trim(),
+                String(req.body.recovery_email).trim().toLowerCase(),
                 String(username).trim(),
                 hashedPassword,
                 role,
@@ -619,13 +712,13 @@ export async function importUsers(req, res) {
 // DELETE (admin): archives the account instead; see Records > Archived Accounts.
 
 export async function deleteUser(req, res) {
-    // Nothing is deleted: the account is archived (deactivated) and can be
+    // Nothing is deleted: the account is archived and can be
     // restored from Records > Archived Accounts.
     try {
         const [[user]] = await pool.query("SELECT user_id, username, first_name, last_name, role, status FROM users WHERE user_id = ?", [req.params.id]);
         if (!user) return res.status(404).json({ success: false, message: "User not found." });
         if (user.role === "admin") return res.status(400).json({ success: false, message: "Administrator accounts cannot be archived here." });
-        if (Number(user.user_id) === Number(req.user.user_id)) return res.status(400).json({ success: false, message: "Cannot deactivate or demote your own account." });
+        if (Number(user.user_id) === Number(req.user.user_id)) return res.status(400).json({ success: false, message: "Cannot archive or demote your own account." });
         await pool.query("UPDATE users SET status = 'inactive' WHERE user_id = ?", [user.user_id]);
         await pool.query(
             `INSERT INTO user_profiles (user_id, archived_at, archived_by) VALUES (?, NOW(), ?)
@@ -767,8 +860,23 @@ export async function getUserById(req, res) {
 export async function resetPassword(req, res) {
     try {
         const { id } = req.params;
-        const { new_password } = req.body;
-        const mustChangePassword = req.body.must_change_password ? 1 : 0;
+        const [[target]] = await pool.query(
+            `SELECT u.role, u.first_name, u.last_name, p.is_owner, p.lrn, p.employee_id
+             FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ?`,
+            [id]
+        );
+        if (!target) return res.status(404).json({ success: false, message: "User not found." });
+
+        // from_name: the password is the person's own name ("Maria.Santos"),
+        // worked out here rather than taken from the page, so a weak password
+        // can never simply be posted. It skips the strength rule the same way
+        // a new account's first password does, and must be changed at the
+        // next login, which is not the admin's to turn off.
+        const fromName = req.body.from_name === true;
+        const new_password = fromName
+            ? nameTemporaryPassword(target.first_name, target.last_name, target.lrn || target.employee_id || "")
+            : req.body.new_password;
+        const mustChangePassword = fromName || req.body.must_change_password ? 1 : 0;
 
         if (!new_password) {
             return res.status(400).json({
@@ -777,10 +885,11 @@ export async function resetPassword(req, res) {
             });
         }
 
-        const [[target]] = await pool.query("SELECT u.role, p.is_owner FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ?", [id]);
-        const passwordIssue = passwordProblem(new_password, { minLength: minLengthFor(target) });
-        if (passwordIssue) {
-            return res.status(400).json({ success: false, message: passwordIssue });
+        if (!fromName) {
+            const passwordIssue = passwordProblem(new_password, { minLength: minLengthFor(target) });
+            if (passwordIssue) {
+                return res.status(400).json({ success: false, message: passwordIssue });
+            }
         }
 
         const [users] = await pool.query(
@@ -890,8 +999,9 @@ export async function updateUser(req, res) {
             });
         }
 
+        // A permanently deleted (anonymized) account can't be edited.
         const [existingUser] = await pool.query(
-            "SELECT user_id, status, role FROM users WHERE user_id = ?",
+            "SELECT u.user_id, u.status, u.role, u.recovery_email FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ? AND p.deleted_at IS NULL",
             [id]
         );
 
@@ -907,9 +1017,12 @@ export async function updateUser(req, res) {
         }
         req.body.first_name = cleanName(req.body.first_name);
         req.body.last_name = cleanName(req.body.last_name);
+        req.body.middle_name = cleanName(req.body.middle_name);
 
         const fullEdit = req.body.profile !== false;
         const problem = accountProblem(req.body, fullEdit)
+            || (fullEdit ? personalProblem(req.body) : "")
+            || (fullEdit ? gmailProblem(req.body.recovery_email) : "")
             || (fullEdit ? profileProblem(req.body) : "")
             || await adminLockoutProblem(req, id, role, status)
             || (fullEdit ? await lrnProblem(req.body, id) : "")
@@ -921,15 +1034,36 @@ export async function updateUser(req, res) {
         if (duplicate) return problemResponse(res, duplicate, 409);
 
         await pool.query(
-            `UPDATE users
-             SET first_name = ?, last_name = ?, email = ?,
-                 username = ?, role = ?, status = ?
-             WHERE user_id = ?`,
-            [req.body.first_name, req.body.last_name, String(email).trim(), String(username).trim(), role, status, id]
+            fullEdit
+                ? `UPDATE users
+                   SET first_name = ?, middle_name = ?, last_name = ?, suffix = ?,
+                       birthdate = ?, sex = ?, email = ?, recovery_email = ?,
+                       username = ?, role = ?, status = ?
+                   WHERE user_id = ?`
+                : `UPDATE users
+                   SET first_name = ?, last_name = ?, email = ?,
+                       username = ?, role = ?, status = ?
+                   WHERE user_id = ?`,
+            fullEdit
+                ? [
+                    req.body.first_name,
+                    orNull(req.body.middle_name),
+                    req.body.last_name,
+                    orNull(req.body.suffix),
+                    String(req.body.birthdate).trim(),
+                    String(req.body.sex).trim().toLowerCase(),
+                    String(email).trim(),
+                    String(req.body.recovery_email).trim().toLowerCase(),
+                    String(username).trim(),
+                    role,
+                    status,
+                    id,
+                ]
+                : [req.body.first_name, req.body.last_name, String(email).trim(), String(username).trim(), role, status, id]
         );
 
-        // Deactivating archives the account (Records > Archived Accounts):
-        // who and when. Reactivating takes it out again.
+        // Archiving (status inactive) moves the account to Records > Archived
+        // Accounts: who and when. Restoring takes it out again.
         if (existingUser[0].status !== status) {
             await pool.query(
                 `INSERT INTO user_profiles (user_id, archived_at, archived_by) VALUES (?, ?, ?)
@@ -938,7 +1072,15 @@ export async function updateUser(req, res) {
             );
         }
 
-        // Status-only toggles (deactivate/reactivate) do not send profile fields.
+        // The personal Gmail is on users, not the profile, and is only ever
+        // set here; a change is told like a changed mobile number.
+        const gmailBefore = existingUser[0].recovery_email ?? null;
+        const gmailAfter = fullEdit ? String(req.body.recovery_email).trim().toLowerCase() : gmailBefore;
+        if (gmailBefore && gmailAfter && gmailAfter !== gmailBefore) {
+            await notifyBySchoolMail(id, schoolMailNotices.gmailChanged(maskEmail(gmailAfter)));
+        }
+
+        // Status-only toggles (archive/restore) do not send profile fields.
         if (req.body.profile !== false) {
             const [[before]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [id]);
             await saveProfile(id, req.body);
@@ -952,7 +1094,7 @@ export async function updateUser(req, res) {
         await logActivity(
             req,
             previousStatus !== status
-                ? status === "active" ? "Account reactivated" : "Account deactivated"
+                ? status === "active" ? "Account restored" : "Account archived"
                 : "Account updated",
             name,
             "User"
@@ -976,7 +1118,7 @@ export async function updateUser(req, res) {
         });
     }
 }
-// DEACTIVATE USER
+// ARCHIVE USER (the older /deactivate path)
 export async function deactivateUser(req, res) {
     try {
         const { id } = req.params;
@@ -1001,20 +1143,20 @@ export async function deactivateUser(req, res) {
             });
         }
 
-        await logActivity(req, "Account deactivated", `User #${id}`, "User");
+        await logActivity(req, "Account archived", `User #${id}`, "User");
 
         res.status(200).json({
             success: true,
-            message: "User deactivated."
+            message: "Account archived."
         });
 
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
-        console.error("Deactivate user error:", error);
+        console.error("Archive user error:", error);
 
         res.status(500).json({
             success: false,
-            message: "Failed to deactivate user."
+            message: "Failed to archive the account."
         });
     }
 }

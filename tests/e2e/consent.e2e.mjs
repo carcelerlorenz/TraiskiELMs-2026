@@ -27,9 +27,13 @@ try {
   const l = await call("POST", "/auth/login", { username: "zz.audit.constudent", password: pw });
   check("login says the notice must be accepted", l.json.data?.user?.mustAcceptPrivacy === true);
   const blocked = await call("GET", "/school-mail", null, l.cookie);
-  check("other requests refused: PRIVACY_REQUIRED", blocked.status === 403 && blocked.json.code === "PRIVACY_REQUIRED");
+  check("other requests refused: PENDING_LOGIN", blocked.status === 401 && blocked.json.code === "PENDING_LOGIN", JSON.stringify(blocked.json));
+  // Not even the account can be read until the notice is agreed to: answering
+  // /auth/me was what let a refresh look like a finished login.
   const me = await call("GET", "/auth/me", null, l.cookie);
-  check("profile still loads", me.status === 200);
+  check("the account cannot be read either", me.status === 401 && me.json.code === "PENDING_LOGIN", JSON.stringify(me.json));
+  const step = await call("GET", "/auth/pending", null, l.cookie);
+  check("the open step is reported as privacy", step.status === 200 && step.json.data?.step === "privacy", JSON.stringify(step.json?.data?.step));
   const noTick = await call("POST", "/auth/privacy/accept", {}, l.cookie);
   check("accepting without agreeing is refused", noTick.status === 400 && noTick.json.message === "Agreement is required.");
   const info = await call("GET", "/auth/privacy");

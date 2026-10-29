@@ -13,13 +13,15 @@ import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 
 function Announcements({ store }) {
+  // Archived classes are closed; only active classes can get an announcement.
+  const activeClasses = store.classes.filter((item) => item.status === "Active");
   const pager = usePaged(store.announcements, 8);
-  const [form, setForm] = useState({ title: "", message: "", audienceType: "All users", classId: store.classes[0]?.id ?? "" });
+  const [form, setForm] = useState({ title: "", message: "", audienceType: "All users", classId: activeClasses[0]?.id ?? "" });
   const [feedback, setFeedback] = useState(null);
   const [publishing, setPublishing] = useState(false);
   const [pendingAnnouncement, setPendingAnnouncement] = useState(null);
   useUnsavedChanges(Boolean(form.title.trim() || form.message.trim()));
-  const audience = form.audienceType === "Specific class" ? store.classes.find((item) => item.id === form.classId)?.name ?? "Specific class" : form.audienceType;
+  const audience = form.audienceType === "Specific class" ? activeClasses.find((item) => item.id === form.classId)?.name ?? "Specific class" : form.audienceType;
   const requestPublish = () => {
     if (!form.title.trim() || !form.message.trim()) return;
     setPendingAnnouncement({
@@ -54,7 +56,7 @@ function Announcements({ store }) {
           <div className="space-y-4 p-5">
             {feedback && <FeedbackBanner type={feedback.type} onDismiss={() => setFeedback(null)}>{feedback.message}</FeedbackBanner>}
             <label className="block text-sm font-semibold text-stone-700">Audience<select value={form.audienceType} onChange={(event) => { setFeedback(null); setForm((current) => ({ ...current, audienceType: event.target.value })); }} className={adminFieldClass}><option>All users</option><option>Students</option><option>Teachers</option><option>Specific class</option></select></label>
-            {form.audienceType === "Specific class" && <label className="block text-sm font-semibold text-stone-700">Class<select value={form.classId} onChange={(event) => setForm((current) => ({ ...current, classId: event.target.value }))} className={adminFieldClass}>{store.classes.map((item) => { const subject = store.subjects.find((entry) => entry.id === item.subjectId); return <option key={item.id} value={item.id}>{item.name} — {subject?.name}</option>; })}</select></label>}
+            {form.audienceType === "Specific class" && <label className="block text-sm font-semibold text-stone-700">Class<select value={form.classId} onChange={(event) => setForm((current) => ({ ...current, classId: event.target.value }))} className={adminFieldClass}>{activeClasses.map((item) => { const subject = store.subjects.find((entry) => entry.id === item.subjectId); return <option key={item.id} value={item.id}>{item.name} — {subject?.name}</option>; })}</select></label>}
             <label className="block text-sm font-semibold text-stone-700">Title<input maxLength={150} value={form.title} onChange={(event) => { setFeedback(null); setForm((current) => ({ ...current, title: event.target.value })); }} placeholder="Announcement title" className={adminFieldClass} /></label>
             <label className="block text-sm font-semibold text-stone-700">Message<textarea maxLength={2000} rows="6" value={form.message} onChange={(event) => { setFeedback(null); setForm((current) => ({ ...current, message: event.target.value })); }} placeholder="Write the complete portal announcement..." className={`${adminFieldClass} resize-none`} /></label>
             <button type="button" onClick={requestPublish} disabled={publishing || !form.title.trim() || !form.message.trim()} className={`flex w-full items-center justify-center gap-2 ${adminPrimaryButton}`}><Send className="h-4 w-4" />{publishing ? "Publishing..." : "Publish announcement"}</button>

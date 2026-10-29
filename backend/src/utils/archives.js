@@ -7,15 +7,24 @@
 // Each function takes a connection inside the caller's transaction and
 // returns "" or a message for the admin.
 
+// Announcements follow their class: archived (hidden from the history, kept)
+// while it is inactive, back when it is active again.
+async function syncAnnouncements(db) {
+    await db.query("UPDATE announcements a JOIN classes c ON c.class_id = a.class_id SET a.archived_at = COALESCE(a.archived_at, NOW()) WHERE c.status = 'inactive'");
+    await db.query("UPDATE announcements a JOIN classes c ON c.class_id = a.class_id SET a.archived_at = NULL WHERE c.status = 'active' AND a.archived_at IS NOT NULL");
+}
+
 const archiveClassesSql = `UPDATE classes SET status = 'inactive', archived_at = NOW(), archived_by = ?, archived_via = ?`;
 
 export async function archiveClass(db, classId, userId) {
     const [result] = await db.query(`${archiveClassesSql} WHERE class_id = ? AND status = 'active'`, [userId, "class", classId]);
+    await syncAnnouncements(db);
     return result.affectedRows ? "" : "Class already archived.";
 }
 
 export async function archiveSection(db, name, userId) {
     const [result] = await db.query(`${archiveClassesSql} WHERE name = ? AND status = 'active'`, [userId, "section", name]);
+    await syncAnnouncements(db);
     return result.affectedRows ? "" : `${name} has no active classes.`;
 }
 
@@ -26,6 +35,7 @@ export async function archiveSubject(db, subjectId, userId) {
     );
     if (!result.affectedRows) return "Subject already archived.";
     await db.query(`${archiveClassesSql} WHERE subject_id = ? AND status = 'active'`, [userId, "subject", subjectId]);
+    await syncAnnouncements(db);
     return "";
 }
 
@@ -55,6 +65,7 @@ export async function restoreClass(db, classId) {
     const duplicate = await duplicateOf(db, [classId]);
     if (duplicate) return duplicate;
     await db.query(restoreClassesSql, [[classId]]);
+    await syncAnnouncements(db);
     return "";
 }
 
@@ -75,6 +86,7 @@ export async function restoreSection(db, name) {
         await db.query(restoreClassesSql, [ready]);
     }
     if (waiting.length) await db.query("UPDATE classes SET archived_via = 'subject' WHERE class_id IN (?)", [waiting]);
+    await syncAnnouncements(db);
     return "";
 }
 
@@ -91,5 +103,6 @@ export async function restoreSubject(db, subjectId) {
         if (duplicate) return duplicate;
         await db.query(restoreClassesSql, [ids]);
     }
+    await syncAnnouncements(db);
     return "";
 }

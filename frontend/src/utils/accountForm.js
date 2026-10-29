@@ -1,4 +1,4 @@
-import { schoolDomain } from "./accountHelpers";
+import { ageFrom, schoolDomain, suffixOptions } from "./accountHelpers";
 import { localMobile, meetsPhoneRule } from "./phone";
 
 // The admin's add/edit account form (pages/admin/AccountForm.jsx): checks and the starting values.
@@ -45,15 +45,60 @@ export function personalTemporaryPassword(lastName, number) {
 const phoneError = (digits, label) => (!digits ? `${label} is required.` : !meetsPhoneRule(digits) ? "Invalid mobile number." : "");
 
 // The form's fields from top to bottom: the first one with a problem gets the focus.
-export const accountFieldOrder = ["firstName", "lastName", "lrn", "employeeId", "advisory", "username", "emailName", "contactNumber", "guardianName", "guardianContact", "address"];
+export const accountFieldOrder = ["firstName", "middleName", "lastName", "suffix", "birthdate", "sex", "lrn", "employeeId", "advisory", "username", "emailName", "gmail", "contactNumber", "guardianName", "guardianContact", "address"];
+
+// How old a student or a teacher can be. A birthdate outside this is almost
+// always a typo or the wrong year picked.
+export const ageLimits = { Student: [10, 25], Teacher: [18, 100], Admin: [18, 100] };
 
 // Every problem with the form, by field ({} when it can be saved).
 export function accountErrors(user) {
   const errors = {};
   const first = user.firstName.trim();
   const last = user.lastName.trim();
+  const middle = (user.middleName ?? "").trim();
   errors.firstName = first ? nameError(first) : "First name is required.";
   errors.lastName = last ? nameError(last) : "Last name is required.";
+  // "No middle name (N/A)" ticked: nothing is stored and the field is fine
+  // empty. Otherwise it has to be filled in.
+  if (user.noMiddleName) {
+    errors.middleName = "";
+  } else {
+    errors.middleName = middle ? nameError(middle) : "Enter a middle name or select N/A.";
+  }
+  // A suffix must be chosen, even if the choice is N/A, so the admin cannot
+  // pass over it without looking.
+  if (user.suffix === undefined || user.suffix === null) {
+    errors.suffix = "Select a suffix or N/A.";
+  } else if (user.suffix !== "" && !suffixOptions.includes(user.suffix)) {
+    errors.suffix = "Select a suffix or N/A.";
+  }
+  // Birthdate, with the age worked out from it (never typed in, never stored).
+  const birthdate = (user.birthdate ?? "").trim();
+  const age = ageFrom(birthdate);
+  const [minAge, maxAge] = ageLimits[user.role] ?? ageLimits.Admin;
+  if (!birthdate) {
+    errors.birthdate = "Birthdate is required.";
+  } else if (age === null) {
+    errors.birthdate = "Invalid birthdate.";
+  } else if (new Date(birthdate).getTime() > Date.now()) {
+    errors.birthdate = "Birthdate cannot be in the future.";
+  } else if (age < minAge || age > maxAge) {
+    errors.birthdate = user.role === "Student"
+      ? `A student is usually ${minAge} to ${maxAge} years old.`
+      : `Must be at least ${minAge} years old.`;
+  }
+  if (!["Male", "Female"].includes(user.sex ?? "")) errors.sex = "Select male or female.";
+  // The personal Gmail an account is recovered with: the school's own domain
+  // receives no mail, so this is the only address that can reach the person.
+  const gmail = (user.gmail ?? "").trim().toLowerCase();
+  if (!gmail) {
+    errors.gmail = "Personal Gmail is required.";
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmail)) {
+    errors.gmail = "Invalid email address.";
+  } else if (!gmail.endsWith("@gmail.com")) {
+    errors.gmail = "Must end in @gmail.com.";
+  }
   if (!/^[A-Za-z0-9._-]{3,30}$/.test(user.username.trim())) errors.username = user.username.trim() ? "Invalid username." : "Username is required.";
   if (!/^[A-Za-z0-9._-]+$/.test(user.emailName.trim())) errors.emailName = user.emailName.trim() ? "Invalid email address." : "School email is required.";
   // A new student needs an LRN, a new teacher an Employee ID (their temporary
@@ -86,7 +131,14 @@ export function toAccountDraft(user) {
   return {
     ...user,
     firstName: user.firstName ?? "",
+    middleName: user.middleName ?? "",
     lastName: user.lastName ?? "",
+    // Saved with nothing means N/A was chosen, so the form shows it that way.
+    noMiddleName: Boolean(user.dbId) && !(user.middleName ?? "").trim(),
+    suffix: user.dbId ? user.suffix ?? "" : undefined,
+    birthdate: user.birthdate ?? "",
+    sex: user.sex ? `${user.sex.charAt(0).toUpperCase()}${user.sex.slice(1).toLowerCase()}` : "",
+    gmail: user.gmail ?? "",
     username: user.username ?? "",
     emailName: emailName ?? "",
     // An older account with a non-school email: shown so the admin knows it changes.

@@ -4,6 +4,7 @@ import CalendarBoard from "../../components/CalendarBoard";
 import { useTeacherData } from "../../contexts/teacherData";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import { getMonthMeta, getSchoolDateParts } from "../../utils/dateTime";
+import { inClassRange, useSchedule } from "../../utils/schedule";
 
 const weekdayIndexes = {
   Sun: 0,
@@ -23,6 +24,8 @@ const atSchoolTime = (value) =>
 function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
   const { teacherSubjects, getClassAssignments, getClassModules } = useTeacherData();
   const today = getSchoolDateParts(useCurrentTime());
+  // Classes repeat weekly between the 2nd Term's dates; redraws once they load.
+  useSchedule();
 
   const eventsForMonth = useCallback(
     (year, monthIndex) => {
@@ -35,7 +38,7 @@ function TeacherCalendar({ onOpenClass, initialSelectedDate = null }) {
             .filter(([label]) => days.includes(label))
             .map(([, index]) => index);
           const classes = Array.from({ length: month.days }, (_, index) => index + 1)
-            .filter((day) => meetingDays.includes(new Date(year, monthIndex, day).getDay()))
+            .filter((day) => meetingDays.includes(new Date(year, monthIndex, day).getDay()) && inClassRange(year, monthIndex, day))
             .map((day) => ({
               id: `class-${section.id}-${year}-${monthIndex}-${day}`,
               year,

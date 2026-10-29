@@ -125,11 +125,11 @@ export async function unlockSettings(req, res) {
         // A code works once (the same 30-second code cannot be replayed).
         const codeOk = step !== null && (user.totp_last_step === null || step > Number(user.totp_last_step));
         if (!passwordOk || !codeOk) {
-            const left = await recordAccountFailure(user, 15);
+            const left = await recordAccountFailure(user, loginLockMinutes);
             await logActivity(req, "System Settings unlock failed", `${user.first_name} ${user.last_name} (${user.username})`, "Security");
             return res.status(left === 0 ? 429 : 401).json({
                 success: false,
-                message: left === 0 ? "Too many attempts. Try again in 15 minutes." : "Incorrect password or code.",
+                message: left === 0 ? `Too many attempts. Try again in ${loginLockMinutes} minutes.` : "Incorrect password or code.",
             });
         }
         await pool.query("UPDATE user_profiles SET totp_last_step = ? WHERE user_id = ?", [step, user.user_id]);

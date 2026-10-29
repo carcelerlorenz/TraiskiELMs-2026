@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Clock, Mail, MessageSquareText, ShieldCheck } from "lucide-react";
+import { AtSign, CheckCircle2, Clock, Mail, MessageSquareText, ShieldCheck } from "lucide-react";
 import API from "../utils/api";
 import { messages } from "../utils/messages";
 import loginBackground from "../../PHOTO/optimized/LogInBG.webp";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
 import { BackupCodes, LinkSteps } from "./AuthenticatorSetup";
+import FirstLoginSteps from "./FirstLoginSteps";
 
 // After the password (and the first password change), an account without an
 // authenticator app links one before the portal opens (OTP_CHANNEL=
@@ -12,9 +13,14 @@ import { BackupCodes, LinkSteps } from "./AuthenticatorSetup";
 // "Use another method": a code by text or email (only where one can really be
 // delivered: account.authenticatorAlternatives), or "Set up later" while the
 // grace lasts (7 days or 5 logins). Hidden when there are none.
-// onDone() opens the portal; onLogout() goes back to the login page.
+// onDone(answer) moves on to whatever the server says follows this step (the
+// portal, usually); onLogout() goes back to the login page.
 export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
   const [codes, setCodes] = useState(null);
+  // The server's answer to the step, used once the backup codes are saved.
+  const [answer, setAnswer] = useState(null);
+  // The last screen, once the app is linked and the backup codes are kept.
+  const [finished, setFinished] = useState(false);
   const [showOthers, setShowOthers] = useState(false);
   const [grace, setGrace] = useState(account?.authenticatorGrace ?? null);
   const [error, setError] = useState("");
@@ -26,6 +32,7 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
   const [waitUntil, setWaitUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const alternatives = account?.authenticatorAlternatives ?? {};
+  const portalName = `${(account?.role ?? "student").toLowerCase() === "teacher" ? "teacher" : "student"} portal`;
   const secondsLeft = Math.max(0, Math.ceil((waitUntil - now) / 1000));
 
   useEffect(() => {
@@ -62,7 +69,8 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
       setError("Code is required.");
       return;
     }
-    if (await request("/auth/authenticator/alt/verify", { challenge: alt.challenge, code: altCode })) onDone();
+    const accepted = await request("/auth/authenticator/alt/verify", { challenge: alt.challenge, code: altCode });
+    if (accepted) onDone(accepted.data ?? null);
   };
 
   // "Set up later": the password only, while the grace lasts.
@@ -70,8 +78,8 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
     setBusy(true);
     setError("");
     try {
-      await API.post("/auth/authenticator/skip");
-      onDone();
+      const response = await API.post("/auth/authenticator/skip");
+      onDone(response.data?.data ?? null);
     } catch (problem) {
       const data = problem.response?.data;
       if (data?.data) setGrace(data.data);
@@ -84,6 +92,7 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
   const otherMethods = [
     alternatives.sms && { key: "sms", icon: MessageSquareText, label: `Text code to ${alternatives.sms}`, detail: "6-digit code by SMS", pick: () => sendAltCode("sms") },
     alternatives.email && { key: "email", icon: Mail, label: `Email code to ${alternatives.email}`, detail: "6-digit code to your school email", pick: () => sendAltCode("email") },
+    alternatives.gmail && { key: "gmail", icon: AtSign, label: `Email code to ${alternatives.gmail}`, detail: "6-digit code to your personal Gmail", pick: () => sendAltCode("gmail") },
     grace?.available && {
       key: "later",
       icon: Clock,
@@ -176,14 +185,35 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
         <section className="flex items-center justify-center px-5 py-10 sm:px-10 lg:px-16">
           {/* Fixed light colors like the login page: the dark theme must not change them. */}
           <div className="w-full max-w-xl rounded-2xl border border-[#e7e5e4] bg-[#ffffff] p-6 shadow-lg sm:p-8">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#861f2d]">{codes ? "Step 2 of 2" : "Step 1 of 2"}</p>
+            <FirstLoginSteps current={finished ? 3 : 2} />
+            {finished ? (
+              <>
+                <span className="mt-6 grid h-14 w-14 place-items-center rounded-full bg-[#ecfdf5] text-[#047857]">
+                  <CheckCircle2 className="h-7 w-7" />
+                </span>
+                <h1 className="mt-5 text-2xl font-bold text-[#292524] sm:text-3xl">Your account is ready</h1>
+                <p className="mt-3 text-sm leading-6 text-[#57534e]">
+                  Your new password is saved and your authenticator app is linked.
+                  You can now continue to your {portalName}.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onDone(answer)}
+                  className="mt-6 w-full rounded-xl bg-school-red px-5 py-3.5 text-base font-semibold text-[#ffffff] shadow-lg shadow-school-red/20 hover:bg-school-red-dark"
+                >
+                  Continue to Portal
+                </button>
+              </>
+            ) : (
+            <>
+            <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-[#861f2d]">{codes ? "Step 2 of 2" : "Step 1 of 2"}</p>
             <h1 className="mt-1 text-2xl font-bold text-[#292524]">{codes ? "Backup codes" : "Link an authenticator app"}</h1>
             <p className="mt-1 text-sm text-[#57534e]">{account?.account}</p>
             <div className="mt-5">
               {altPanel ? altPanel : codes ? (
                 <div className="space-y-5">
                   <BackupCodes codes={codes} username={account?.account} tone="login" />
-                  <button type="button" onClick={onDone} className="w-full rounded-xl bg-school-red px-4 py-3 text-sm font-semibold text-[#ffffff] hover:bg-school-red-dark">I saved my backup codes</button>
+                  <button type="button" onClick={() => setFinished(true)} className="w-full rounded-xl bg-school-red px-4 py-3 text-sm font-semibold text-[#ffffff] hover:bg-school-red-dark">I saved my backup codes</button>
                 </div>
               ) : (
                 <LinkSteps
@@ -191,10 +221,15 @@ export default function LinkAuthenticatorPage({ account, onDone, onLogout }) {
                   afterCode={anotherMethod}
                   submitLabel="Link app"
                   extraButtons={<button type="button" onClick={onLogout} className="rounded-xl border border-[#a8a29e] bg-[#ffffff] px-4 py-2.5 text-sm font-semibold text-[#292524] hover:bg-[#f5f5f4]">Log out</button>}
-                  onLinked={setCodes}
+                  onLinked={(backupCodes, stepAnswer) => {
+                    setAnswer(stepAnswer);
+                    setCodes(backupCodes);
+                  }}
                 />
               )}
             </div>
+            </>
+            )}
           </div>
         </section>
       </div>

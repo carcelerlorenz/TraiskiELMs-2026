@@ -46,7 +46,7 @@ try {
   await db.query("DELETE FROM login_failures WHERE bucket LIKE '%zz.audit.own%' OR bucket = ?", [`login-user:${owner}`]);
   for (let i = 0; i < 2; i++) await post("/auth/login", { username: "zz.audit.owner", password: pw });
   let last; for (let i = 0; i < 3; i++) last = await post("/auth/owner-login", { username: "zz.audit.owner", password: "Wrong!Pass2026xy" });
-  check("5 tries across both forms lock the account (15 minutes)", /Too many attempts\. Try again in 15 minutes\./.test(last.json.message), last.json.message);
+  check("5 tries across both forms lock the account (5 minutes)", /Too many attempts\. Try again in 5 minutes\./.test(last.json.message), last.json.message);
   x = await post("/auth/owner-login", { username: "zz.audit.owner", password: pw });
   check("locked: the right password through the pop-up is refused", x.status === 429, String(x.status));
   const [logs] = await db.query("SELECT action FROM activity_logs WHERE created_at >= ? AND target LIKE '%zz.audit.owner%'", [startedAt]);
@@ -68,9 +68,11 @@ try {
   await p.getByLabel(/Email or username/i).fill("zz.audit.owner"); await p.locator("input[type=password]").fill(pw);
   await p.getByRole("button", { name: "Log in", exact: true }).click(); await p.waitForTimeout(2000);
   check("page: normal form shows no message and stays on the login page", !(await p.locator("body").innerText()).includes(generic) && await p.getByRole("button", { name: "Log in", exact: true }).isVisible());
-  const spots = p.locator("section span[aria-hidden=true].z-10");
-  for (const i of [0, 1, 2, 0, 1, 2]) { await spots.nth(i).click(); await p.waitForTimeout(150); }
-  await p.waitForTimeout(400);
+  // Six taps in the bottom-right corner open the pop-up (see
+  // owner-shortcut.e2e.mjs).
+  const spot = p.locator("span[aria-hidden=true].fixed.bottom-0.right-0").filter({ visible: true }).first();
+  for (let i = 0; i < 6; i += 1) { await spot.click(); await p.waitForTimeout(130); }
+  await p.waitForTimeout(500);
   const dialog = p.getByRole("dialog", { name: "System owner login" });
   await dialog.locator("input").first().fill("zz.audit.owner"); await dialog.locator("input[type=password]").fill(pw);
   await dialog.getByRole("button", { name: /Log in/ }).click(); await p.waitForTimeout(3500);

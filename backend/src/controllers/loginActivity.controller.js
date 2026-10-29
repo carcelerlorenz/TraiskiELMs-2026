@@ -37,7 +37,7 @@ function filters(query) {
     }
     const term = String(query.q ?? "").trim().toLowerCase().slice(0, 100);
     if (term) {
-        where.push("(LOWER(CONCAT(u.first_name, ' ', u.last_name)) LIKE ? OR LOWER(u.username) LIKE ? OR LOWER(e.typed_username) LIKE ?)");
+        where.push("(LOWER(CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix)) LIKE ? OR LOWER(u.username) LIKE ? OR LOWER(e.typed_username) LIKE ?)");
         params.push(`%${term}%`, `%${term}%`, `%${term}%`);
     }
     return { sql: where.length ? `WHERE ${where.join(" AND ")}` : "", params };
@@ -95,7 +95,7 @@ export async function getLoginActivity(req, res) {
 }
 
 const roleNames = { student: "Student", teacher: "Teacher", admin: "Admin", superadmin: "Super Admin" };
-const reasonNames = { wrong_password: "Wrong password", wrong_code: "Wrong code", locked: "Locked", inactive: "Inactive account" };
+const reasonNames = { wrong_password: "Wrong password", wrong_code: "Wrong code", locked: "Locked", inactive: "Archived account" };
 const methodNames = { password: "Password only", authenticator: "Authenticator", sms: "SMS", email: "Email", backup: "Backup code" };
 const csvCell = (value) => {
     const text = String(value ?? "");

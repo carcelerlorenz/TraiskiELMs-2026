@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, NotebookPen, Pencil, Plus, Trash2 } from "lucide-react";
 import useRememberedState from "../hooks/useRememberedState";
 import useCalendarNotes from "../hooks/useCalendarNotes";
 import { getMonthMeta } from "../utils/dateTime";
 import { AdminModal, adminFieldClass, adminPrimaryButton, adminSecondaryButton } from "./admin/AdminUI";
+import DateField from "./DateField";
+import TimeField from "./TimeField";
 import { ConfirmDialog, FeedbackBanner } from "./UIFeedback";
 import { plural } from "../utils/plural";
 
@@ -13,11 +15,14 @@ import { plural } from "../utils/plural";
 // each { id, year, monthIndex, day, kind, chip, title, subtitle, time, onOpen }.
 
 // How each kind of item looks (light colours have dark-mode versions).
+// Every chip is a soft tint of its own colour, so a full day reads as one
+// calm block instead of a wall of red. Solid red is kept for the exam alone:
+// the loudest colour marks the one item that cannot be made up later.
 const calendarKinds = {
-  class: { label: "Class", chip: "bg-school-red text-white", dot: "bg-school-red", icon: "bg-red-50 text-school-red" },
+  class: { label: "Class", chip: "bg-red-50 text-school-red", dot: "bg-red-400", icon: "bg-red-50 text-school-red" },
   assignment: { label: "Assignment due", chip: "bg-amber-100 text-amber-800", dot: "bg-school-gold", icon: "bg-amber-100 text-amber-800" },
   quiz: { label: "Online quiz", chip: "bg-violet-50 text-violet-700", dot: "bg-violet-500", icon: "bg-violet-50 text-violet-700" },
-  exam: { label: "Exam", chip: "bg-red-50 text-school-red", dot: "bg-school-red", icon: "bg-red-50 text-school-red" },
+  exam: { label: "Exam", chip: "bg-school-red text-white", dot: "bg-school-red", icon: "bg-red-50 text-school-red" },
 };
 
 const noteTags = {
@@ -101,6 +106,23 @@ export default function CalendarBoard({ today, initialDate = null, eventsForMont
     .map((parts) => ({ parts, dayItems: itemsOn(parts) }))
     .filter((entry) => entry.dayItems.length);
 
+  // What a chip or a card does when there is nowhere to navigate to: a note
+  // opens for editing, and anything else shows its details.
+  const [showing, setShowing] = useState(null);
+  const openItem = (item) => {
+    if (item.kind === "note") return setEditing({ note: item.note });
+    if (item.onOpen) return item.onOpen();
+    if (item.details) return setShowing(item.details);
+    return setSelected({ year: item.year, monthIndex: item.monthIndex, day: item.day });
+  };
+
+  const panelRef = useRef(null);
+  // On a wide screen the panel is already beside the grid, so nothing moves.
+  const showPanel = () => {
+    if (window.matchMedia("(min-width: 1280px)").matches) return;
+    panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const chipClass = (item) => (item.kind === "note" ? noteTags[item.note.tag].chip : calendarKinds[item.kind].chip);
   const dotClass = (item) => (item.kind === "note" ? noteTags[item.note.tag].dot : calendarKinds[item.kind].dot);
 
@@ -119,35 +141,62 @@ export default function CalendarBoard({ today, initialDate = null, eventsForMont
     const dayItems = itemsOn(parts);
     const isSelected = sameDay(parts, selected);
     const isToday = sameDay(parts, today);
+    const shown = compact ? 3 : 8;
+    const hidden = dayItems.length - shown;
     return (
-      <button
+      <div
         key={isoDate(parts)}
-        type="button"
-        onClick={() => setSelected(parts)}
-        aria-pressed={isSelected}
-        aria-label={`${longDate(parts)}${dayItems.length ? `, ${plural(dayItems.length, "item")}` : ""}`}
-        className={`flex w-full min-w-0 flex-col items-start overflow-hidden rounded-lg border p-1.5 text-left transition sm:rounded-xl sm:p-2 ${compact ? "min-h-14 sm:min-h-24" : "min-h-28"} ${
+        onClick={() => { setSelected(parts); showPanel(); }}
+        className={`flex w-full min-w-0 cursor-pointer flex-col items-start overflow-hidden rounded-lg border p-1.5 text-left transition sm:rounded-xl sm:p-2 ${compact ? "min-h-14 sm:min-h-24" : "min-h-28"} ${
           isSelected ? "border-school-red bg-red-50" : "border-stone-100 hover:border-school-gold hover:bg-amber-50"
         }`}
       >
-        <b className={`text-sm ${isSelected ? "text-school-red" : isToday ? "rounded-md bg-school-red px-1.5 text-white" : "text-stone-700"}`}>
+        {/* The day itself: what Tab reaches, and what names the date. */}
+        <button
+          type="button"
+          onClick={() => { setSelected(parts); showPanel(); }}
+          aria-pressed={isSelected}
+          aria-label={`${longDate(parts)}${dayItems.length ? `, ${plural(dayItems.length, "item")}` : ""}`}
+          className={`rounded-md text-sm ${isSelected ? "text-school-red" : isToday ? "bg-school-red px-1.5 text-white" : "text-stone-700"} font-bold`}
+        >
           {parts.day}
-        </b>
+        </button>
         {compact && dayItems.length > 0 && (
           <span className="mt-1 flex gap-0.5 sm:hidden" aria-hidden="true">
             {dayItems.slice(0, 4).map((item) => <span key={item.id} className={`h-1.5 w-1.5 rounded-full ${dotClass(item)}`} />)}
           </span>
         )}
-        {dayItems.slice(0, compact ? 3 : 8).map((item) => (
-          <span key={item.id} className={`mt-1 w-full ${compact ? "hidden sm:flex" : "flex"} items-center gap-1 truncate rounded px-1.5 py-1 text-xs font-bold ${chipClass(item)}`}>
-            {item.kind === "note" && <NotebookPen className="h-3 w-3 shrink-0" aria-hidden="true" />}
-            <span className="truncate">{item.chip}</span>
+        {/* The chips only say what is on that day. They are plain text, not
+            buttons: when each one opened its own page, aiming at a packed day
+            meant hitting a subject by accident and losing the calendar, and
+            the only safe place left to press was the gap between them. Now
+            the whole tile is one target that picks the day, and the panel
+            beside it is where an item is opened on purpose. */}
+        {dayItems.slice(0, shown).map((item) => {
+          // `tooltip` when the page gives one, else the title and whatever
+          // sits under it.
+          const label = item.kind === "note"
+            ? `${noteTags[item.note.tag].label}: ${item.title}`
+            : item.tooltip ?? [item.title, item.subtitle].filter(Boolean).join(" – ");
+          return (
+            <span
+              key={item.id}
+              title={label}
+              className={`mt-1 w-full ${compact ? "hidden sm:flex" : "flex"} items-center gap-1 truncate rounded px-1.5 py-1 text-xs font-bold ${chipClass(item)}`}
+            >
+              {item.kind === "note" && <NotebookPen className="h-3 w-3 shrink-0" aria-hidden="true" />}
+              <span className="truncate">{item.chip}</span>
+            </span>
+          );
+        })}
+        {hidden > 0 && (
+          // The tile itself shows the day's whole list, the hidden ones
+          // included, in the panel; this only says there is more to see.
+          <span className={`mt-1 ${compact ? "hidden sm:block" : "block"} text-xs font-bold text-stone-500`}>
+            +{hidden} more
           </span>
-        ))}
-        {dayItems.length > (compact ? 3 : 8) && (
-          <span className={`mt-1 ${compact ? "hidden sm:block" : "block"} text-xs font-bold text-stone-500`}>+{dayItems.length - (compact ? 3 : 8)} more</span>
         )}
-      </button>
+      </div>
     );
   };
 
@@ -222,7 +271,12 @@ export default function CalendarBoard({ today, initialDate = null, eventsForMont
                         {item.kind === "note" && <NotebookPen className="h-3 w-3 shrink-0" aria-hidden="true" />}
                         {item.kind === "note" ? noteTags[item.note.tag].label : calendarKinds[item.kind].label}
                       </span>
-                      <button type="button" onClick={() => (item.onOpen ? item.onOpen() : setSelected(parts))} className="min-w-0 truncate text-left font-semibold text-stone-800 hover:text-school-red">
+                      <button
+                        type="button"
+                        title={item.tooltip ?? item.title}
+                        onClick={() => openItem(item)}
+                        className="min-w-0 cursor-pointer truncate text-left font-semibold text-stone-800 hover:text-school-red hover:underline"
+                      >
                         {item.title}
                       </button>
                       {item.time && <span className="text-xs text-stone-500">{item.time}</span>}
@@ -248,7 +302,7 @@ export default function CalendarBoard({ today, initialDate = null, eventsForMont
         </div>
       </article>
 
-      <aside className="self-start rounded-2xl border border-stone-200 bg-white shadow-sm">
+      <aside ref={panelRef} className="self-start rounded-2xl border border-stone-200 bg-white shadow-sm">
         <div className="flex items-start justify-between gap-3 border-b border-stone-100 p-5">
           <div>
             <p className="text-xs font-black uppercase tracking-wider text-school-red">Selected date</p>
@@ -264,14 +318,19 @@ export default function CalendarBoard({ today, initialDate = null, eventsForMont
           {selectedItems.map((item) =>
             item.kind === "note" ? (
               <div key={item.id} className={`rounded-xl p-4 ${noteTags[item.note.tag].chip}`}>
-                <div className="flex items-start gap-3">
+                <button
+                  type="button"
+                  onClick={() => setEditing({ note: item.note })}
+                  className="group flex w-full cursor-pointer items-start gap-3 rounded-lg text-left"
+                >
                   <NotebookPen className="mt-0.5 h-5 w-5 shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-black uppercase">{noteTags[item.note.tag].label}{item.time ? ` · ${item.time}` : ""}</p>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-black uppercase">{noteTags[item.note.tag].label}{item.time ? ` · ${item.time}` : ""}</span>
                     <b className="mt-1 block break-words text-sm text-stone-900">{item.title}</b>
-                    {item.note.description && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-stone-700">{item.note.description}</p>}
-                  </div>
-                </div>
+                    {item.note.description && <span className="mt-1 block whitespace-pre-wrap break-words text-sm text-stone-700">{item.note.description}</span>}
+                  </span>
+                  <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 opacity-50 group-hover:opacity-100" />
+                </button>
                 <div className="mt-3 flex justify-end gap-2">
                   <button type="button" onClick={() => setEditing({ note: item.note })} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-stone-700 hover:bg-white/60">
                     <Pencil className="h-3.5 w-3.5" /> Edit
@@ -285,9 +344,8 @@ export default function CalendarBoard({ today, initialDate = null, eventsForMont
               <button
                 key={item.id}
                 type="button"
-                onClick={item.onOpen}
-                disabled={!item.onOpen}
-                className="group flex w-full gap-3 rounded-xl border border-stone-200 p-4 text-left enabled:hover:border-school-red/40 enabled:hover:bg-amber-50"
+                onClick={() => openItem(item)}
+                className="group flex w-full cursor-pointer gap-3 rounded-xl border border-stone-200 p-4 text-left transition hover:border-school-red hover:bg-amber-50"
               >
                 <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${calendarKinds[item.kind].icon}`}>
                   {item.kind === "class" ? <CalendarDays className="h-5 w-5" /> : <Clock3 className="h-5 w-5" />}
@@ -297,7 +355,7 @@ export default function CalendarBoard({ today, initialDate = null, eventsForMont
                   <b className="mt-1 block text-sm text-stone-900">{item.title}</b>
                   <span className="mt-1 block text-xs text-stone-500">{[item.subtitle, item.time].filter(Boolean).join(" • ")}</span>
                 </span>
-                {item.onOpen && <ChevronRight className="mt-2 h-4 w-4 text-stone-300 group-hover:text-school-red" />}
+                <ChevronRight className="mt-2 h-4 w-4 shrink-0 text-stone-300 group-hover:text-school-red" />
               </button>
             ),
           )}
@@ -337,6 +395,21 @@ export default function CalendarBoard({ today, initialDate = null, eventsForMont
         onCancel={() => setDeleting(null)}
         onConfirm={confirmDelete}
       />
+      {/* An item with no page of its own (a class in a subject this person is
+          not in): what is known about it, rather than a card that does
+          nothing when pressed. */}
+      {showing && (
+        <AdminModal
+          eyebrow="Calendar"
+          title={showing.title}
+          onClose={() => setShowing(null)}
+          footer={<button type="button" onClick={() => setShowing(null)} className={adminPrimaryButton}>Close</button>}
+        >
+          <ul className="space-y-2 text-sm text-stone-600">
+            {showing.lines.map((line) => <li key={line}>{line}</li>)}
+          </ul>
+        </AdminModal>
+      )}
     </section>
   );
 }
@@ -390,14 +463,22 @@ function NoteForm({ note, defaultDate, onClose, onSave }) {
           <textarea maxLength={1000} rows={3} value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} />
         </label>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <label className="block text-sm font-semibold text-stone-700">
-            Date
-            <input type="date" required min="2000-01-01" max="2100-12-31" value={form.date} onChange={update("date")} className={adminFieldClass} />
-          </label>
-          <label className="block text-sm font-semibold text-stone-700">
-            Time <span className="font-normal text-stone-500">(optional)</span>
-            <input type="time" value={form.time} onChange={update("time")} className={adminFieldClass} />
-          </label>
+          <div className="block text-sm font-semibold text-stone-700">
+            <label htmlFor="calendar-note-date">Date</label>
+            <DateField
+              id="calendar-note-date"
+              value={form.date}
+              onChange={(date) => setForm((current) => ({ ...current, date }))}
+            />
+          </div>
+          <div className="block text-sm font-semibold text-stone-700">
+            <label htmlFor="calendar-note-time">Time <span className="font-normal text-stone-500">(optional)</span></label>
+            <TimeField
+              id="calendar-note-time"
+              value={form.time}
+              onChange={(time) => setForm((current) => ({ ...current, time }))}
+            />
+          </div>
           <label className="block text-sm font-semibold text-stone-700">
             Tag
             <select value={form.tag} onChange={update("tag")} className={adminFieldClass}>

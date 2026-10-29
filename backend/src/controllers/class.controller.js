@@ -18,8 +18,8 @@ const classSelect = `
         s.subject_code,
         s.subject_name,
         c.teacher_id,
-        CONCAT(t.first_name, ' ', t.last_name) AS teacher_name,
-        (SELECT GROUP_CONCAT(CONCAT(ctu.first_name, ' ', ctu.last_name) ORDER BY ctu.last_name, ctu.first_name SEPARATOR ', ')
+        CONCAT_WS(' ', t.first_name, t.middle_name, t.last_name, t.suffix) AS teacher_name,
+        (SELECT GROUP_CONCAT(CONCAT_WS(' ', ctu.first_name, ctu.middle_name, ctu.last_name, ctu.suffix) ORDER BY ctu.last_name, ctu.first_name SEPARATOR ', ')
          FROM class_co_teachers ct JOIN users ctu ON ctu.user_id = ct.teacher_id
          WHERE ct.class_id = c.class_id) AS co_teacher_names,
         c.schedule,
@@ -264,7 +264,7 @@ export async function updateClass(req, res) {
 }
 
 
-// A section (e.g. STEM 11-A) is every active class with that name, one per
+// A section (e.g. EDISON) is every active class with that name, one per
 // subject. These add or remove students in all of them at once.
 // body: { section, student_ids }
 async function sectionRequest(req, res) {

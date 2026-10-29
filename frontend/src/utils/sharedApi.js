@@ -8,6 +8,10 @@ export const notificationRequests = {
   list: () => API.get("/notifications").then((response) => response.data.data),
   setRead: (id, isRead) => API.patch(`/notifications/${id}/read`, { is_read: isRead }),
   markAllRead: () => API.patch("/notifications/read-all"),
+  // The trash icon: moved to the Archive, not removed. `archived: false` puts
+  // it back.
+  setArchived: (id, archived) => API.patch(`/notifications/${id}/archive`, { archived }),
+  // "Delete permanently", offered in the Archive only.
   remove: (id) => API.delete(`/notifications/${id}`),
 };
 

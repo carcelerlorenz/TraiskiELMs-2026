@@ -10,7 +10,7 @@ import { messages } from "../../utils/messages";
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
 const toForm = (row) => ({ period_id: row.period_id, name: row.name, starts_on: row.starts_on ?? "", ends_on: row.ends_on ?? "" });
 
-// The same checks as the server, so the message shows under its quarter
+// The same checks as the server, so the message shows under its term
 // before saving. Returns { period_id, message } or null.
 function datesProblem(rows) {
   for (const row of rows) {
@@ -60,8 +60,8 @@ function DateField({ label, ariaLabel, value, min, max, invalid, onChange }) {
   );
 }
 
-// People and classes > Grading Periods: SRTVHS's three quarters. Only their
-// dates are set here; the current quarter opens first in Modules, Gradebook
+// People and classes > Grading Periods: SRTVHS's three terms. Only their
+// dates are set here; the current term opens first in Modules, Gradebook
 // and Mastery.
 function GradingPeriods() {
   const [rows, setRows] = useState(null);
@@ -109,7 +109,7 @@ function GradingPeriods() {
       <AdminPageHeader
         eyebrow="People and classes"
         title="Grading Periods"
-        description="Set the start and end dates of each quarter. The current quarter opens by default in Modules, Gradebook, and Mastery."
+        description="Set the start and end dates of each term. The current term opens by default in Modules, Gradebook, and Mastery."
       />
       {notice && <FeedbackBanner type={notice.type}>{notice.text}</FeedbackBanner>}
       {rows && (

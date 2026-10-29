@@ -44,7 +44,7 @@ const openReports = (where) =>
   `(SELECT COUNT(*) FROM discussion_reports x WHERE ${where} AND x.status <> 'resolved')`;
 
 const fullName = async (userId) => {
-  const [[user]] = await pool.query("SELECT CONCAT(first_name, ' ', last_name) AS name FROM users WHERE user_id = ?", [userId]);
+  const [[user]] = await pool.query("SELECT CONCAT_WS(' ', first_name, middle_name, last_name, suffix) AS name FROM users WHERE user_id = ?", [userId]);
   return user?.name ?? 'Someone';
 };
 
@@ -119,16 +119,23 @@ export const getDiscussions = async (req, res) => {
     const userId = req.user.user_id;
     const isTeacher = req.user.role === 'teacher';
 
+    // Current subjects only: a student sees the subjects of their own active
+    // classes; a teacher, every subject that has an active class.
+    const isStudent = req.user.role === 'student';
     const [subjects] = await pool.query(
       `SELECT s.subject_id, s.subject_name, ${mySubject} AS mine
-       FROM subjects s WHERE s.status = 'active' ORDER BY s.subject_name`,
-      [userId, userId, userId]
+       FROM subjects s
+       WHERE s.status = 'active'
+         AND ${isStudent ? mySubject : "EXISTS (SELECT 1 FROM classes c WHERE c.subject_id = s.subject_id AND c.status = 'active')"}
+       ORDER BY s.subject_name`,
+      isStudent ? [userId, userId, userId, userId, userId, userId] : [userId, userId, userId]
     );
+    const allowedSubjects = subjects.map((subject) => subject.subject_id);
 
     const [discussions] = await pool.query(
       `SELECT d.discussion_id, d.subject_id, s.subject_name, d.created_by, d.title, d.content, d.type, d.tags, d.created_at,
               d.status, d.review_note,
-              CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role, ${authorSection} AS author_section,
+              CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS author_name, u.role AS author_role, ${authorSection} AS author_section,
               (SELECT COUNT(*) FROM discussion_likes l WHERE l.discussion_id = d.discussion_id) AS helpful_count,
               EXISTS (SELECT 1 FROM discussion_likes l WHERE l.discussion_id = d.discussion_id AND l.user_id = ?) AS liked,
               EXISTS (SELECT 1 FROM discussion_reports r WHERE r.discussion_id = d.discussion_id AND r.reply_id IS NULL AND r.reported_by = ?) AS reported,
@@ -136,10 +143,11 @@ export const getDiscussions = async (req, res) => {
        FROM discussions d
        JOIN subjects s ON s.subject_id = d.subject_id
        JOIN users u ON u.user_id = d.created_by
-       WHERE d.status = 'active' OR (d.created_by = ? AND d.status IN ('pending', 'rejected'))
+       WHERE (d.status = 'active' OR (d.created_by = ? AND d.status IN ('pending', 'rejected')))
+         AND d.subject_id IN (?)
        ORDER BY d.created_at DESC
        LIMIT 200`,
-      [userId, userId, userId]
+      [userId, userId, userId, allowedSubjects.length ? allowedSubjects : [0]]
     );
 
     const ids = discussions.map((item) => item.discussion_id);
@@ -147,8 +155,8 @@ export const getDiscussions = async (req, res) => {
       ? await pool.query(
           `SELECT r.reply_id, r.discussion_id, r.user_id, r.content, r.helpful, r.created_at, r.status,
                   r.removed_by, rb.role AS removed_by_role, r.approved_at,
-                  CONCAT(ab.first_name, ' ', ab.last_name) AS approved_by_name,
-                  CONCAT(u.first_name, ' ', u.last_name) AS author_name, u.role AS author_role,
+                  CONCAT_WS(' ', ab.first_name, ab.middle_name, ab.last_name, ab.suffix) AS approved_by_name,
+                  CONCAT_WS(' ', u.first_name, u.middle_name, u.last_name, u.suffix) AS author_name, u.role AS author_role,
                   EXISTS (SELECT 1 FROM discussion_reports x WHERE x.reply_id = r.reply_id AND x.reported_by = ?) AS reported,
                   ${openReports('x.reply_id = r.reply_id')} AS open_reports
            FROM discussion_replies r

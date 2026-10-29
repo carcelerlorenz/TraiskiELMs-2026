@@ -19,11 +19,13 @@ import {
   Save,
   Send,
   Upload,
+  MessageCircle,
   UsersRound,
 } from "lucide-react";
 import { useStudentData } from "../../contexts/studentData";
-import { maxAttempts, studentStatusLabel } from "../../utils/studentApi";
-import { downloadFile, moduleHandoutPath, moduleMaterialPath } from "../../utils/sharedApi";
+import { assignmentStatusLabel, isOverdueAssignment, maxAttempts } from "../../utils/studentApi";
+import { downloadFile, messageRequests, moduleHandoutPath, moduleMaterialPath } from "../../utils/sharedApi";
+import { apiErrorMessage } from "../../utils/adminApi";
 import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import useCurrentTime from "../../hooks/useCurrentTime";
 import { formatDate, formatRelativeTime, formatSchoolDate } from "../../utils/dateTime";
@@ -101,6 +103,23 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
       .includes(moduleSearch);
   const courseAnnouncements = getCourseAnnouncements(activeSubject);
   const classmates = getClassmates(activeSubject);
+  // Opening a classmate's card starts (or reopens) a chat with them and goes
+  // to it in Messages.
+  const [openingChat, setOpeningChat] = useState(null);
+  const [messageError, setMessageError] = useState("");
+  const messageClassmate = async (classmate) => {
+    if (openingChat) return;
+    setOpeningChat(classmate.id);
+    setMessageError("");
+    try {
+      const conversationId = await messageRequests.startDirect(classmate.id);
+      onNavigate?.("Messages", null, "Modules", { conversationId });
+    } catch (error) {
+      setMessageError(apiErrorMessage(error, `Could not open a chat with ${classmate.name}.`));
+    } finally {
+      setOpeningChat(null);
+    }
+  };
   const [activeTab, setActiveTab] = useState(initialView?.courseTab ?? initialTab);
   // All modules start closed: nothing opens until the student clicks
   // (each card's Resume / Start opens the right lesson directly).
@@ -799,7 +818,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
               </div>
             ) : (
               <div>
-                <div className="hidden grid-cols-[minmax(0,1fr)_110px_110px_90px] border-b border-stone-100 bg-stone-50 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-stone-400 sm:grid">
+                <div className="hidden grid-cols-[minmax(0,1fr)_125px_125px_90px] border-b border-stone-100 bg-stone-50 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-stone-400 sm:grid">
                   <span>Assignment</span>
                   <span>Start</span>
                   <span>Due</span>
@@ -819,7 +838,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       key={assignment.id}
                       type="button"
                       onClick={() => openAssignment(assignment)}
-                      className="grid grid-cols-1 w-full gap-3 px-5 py-4 text-left hover:bg-amber-50/60 sm:grid-cols-[minmax(0,1fr)_110px_110px_90px] sm:items-center"
+                      className="grid grid-cols-1 w-full gap-3 px-5 py-4 text-left hover:bg-amber-50/60 sm:grid-cols-[minmax(0,1fr)_125px_125px_90px] sm:items-center"
                     >
                       <span className="flex min-w-0 items-center gap-3">
                         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-red-50 text-school-red">
@@ -829,8 +848,14 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                           <span className="block truncate font-bold text-stone-900">
                             {assignment.title}
                           </span>
-                          <span className="mt-1 block text-xs font-semibold text-school-red">
-                            {savedSubmission?.status ?? studentStatusLabel(assignment.status)}
+                          <span
+                            className={`mt-1 block text-xs font-semibold ${
+                              !savedSubmission && isOverdueAssignment(assignment)
+                                ? "text-school-red"
+                                : "text-stone-500"
+                            }`}
+                          >
+                            {assignmentStatusLabel(assignment, savedSubmission)}
                           </span>
                         </span>
                       </span>
@@ -839,7 +864,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                         {assignment.start}
                       </span>
                       <span className="text-sm font-medium text-stone-600">
-                        {assignment.due.replace(/,\s*\d{4}$/, "")}
+                        {assignment.due}
                       </span>
                       <span className="text-right text-base font-bold text-school-red">
                         {assignment.score ?? "–"}/{assignment.maxScore}
@@ -862,25 +887,31 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
           {activeTab === "Classmates" && (
             <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2">
               {!classmates.length && <p className="text-sm text-stone-500">No classmates are listed for this class yet.</p>}
+              {messageError && <p role="alert" className="text-sm font-semibold text-school-red sm:col-span-2">{messageError}</p>}
               {classmates.map((classmate) => (
-                <div
+                <button
                   key={classmate.id}
-                  className="flex items-center gap-3 rounded-xl border border-stone-200 p-3"
+                  type="button"
+                  onClick={() => messageClassmate(classmate)}
+                  disabled={openingChat === classmate.id}
+                  aria-label={`Message ${classmate.name}`}
+                  className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-stone-200 p-3 text-left transition hover:border-school-red hover:bg-amber-50 disabled:cursor-wait disabled:opacity-70"
                 >
-                  <span className="grid h-10 w-10 place-items-center rounded-full bg-school-red text-sm font-black text-white">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-school-red text-sm font-black text-white">
                     {classmate.name
                       .split(" ")
                       .map((name) => name[0])
                       .slice(0, 2)
                       .join("")}
                   </span>
-                  <div>
-                    <p className="font-bold text-stone-900">{classmate.name}</p>
-                    <p className="text-xs text-stone-500">
-                      {activeSubject.section} • Classmate
-                    </p>
-                  </div>
-                </div>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-bold text-stone-900">{classmate.name}</span>
+                    <span className="block text-xs text-stone-500">
+                      {openingChat === classmate.id ? "Opening chat..." : `${activeSubject.section} • Classmate`}
+                    </span>
+                  </span>
+                  <MessageCircle className="h-4 w-4 shrink-0 text-stone-300 group-hover:text-school-red" />
+                </button>
               ))}
             </div>
           )}
