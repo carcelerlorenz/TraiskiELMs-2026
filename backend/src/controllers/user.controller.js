@@ -110,10 +110,12 @@ const problemResponse = (res, problem, status = 400) =>
 
 // The personal Gmail an account is recovered with. It must really be a
 // Gmail address: the school's own domain receives no mail, so this is the
-// only address a locked-out person can be reached at.
+// only address a locked-out person can be reached at. It may be left blank:
+// the person adds their own at login, after linking the authenticator app,
+// and confirms it with a code ("Add your Gmail").
 const gmailProblem = (value) => {
     const mail = String(value ?? "").trim().toLowerCase();
-    if (!mail) return fieldProblem("gmail", "Personal Gmail is required.");
+    if (!mail) return "";
     if (mail.length > 150 || !emailPattern.test(mail)) return fieldProblem("gmail", "Invalid email address.");
     if (!mail.endsWith("@gmail.com")) return fieldProblem("gmail", "Must end in @gmail.com.");
     return "";
@@ -463,7 +465,7 @@ export async function createUser(req, res) {
                 String(req.body.birthdate).trim(),
                 String(req.body.sex).trim().toLowerCase(),
                 String(email).trim(),
-                String(req.body.recovery_email).trim().toLowerCase(),
+                String(req.body.recovery_email ?? "").trim().toLowerCase() || null,
                 String(username).trim(),
                 hashedPassword,
                 role,
@@ -1053,7 +1055,7 @@ export async function updateUser(req, res) {
                     String(req.body.birthdate).trim(),
                     String(req.body.sex).trim().toLowerCase(),
                     String(email).trim(),
-                    String(req.body.recovery_email).trim().toLowerCase(),
+                    String(req.body.recovery_email ?? "").trim().toLowerCase() || null,
                     String(username).trim(),
                     role,
                     status,
@@ -1075,7 +1077,7 @@ export async function updateUser(req, res) {
         // The personal Gmail is on users, not the profile, and is only ever
         // set here; a change is told like a changed mobile number.
         const gmailBefore = existingUser[0].recovery_email ?? null;
-        const gmailAfter = fullEdit ? String(req.body.recovery_email).trim().toLowerCase() : gmailBefore;
+        const gmailAfter = fullEdit ? String(req.body.recovery_email ?? "").trim().toLowerCase() || null : gmailBefore;
         if (gmailBefore && gmailAfter && gmailAfter !== gmailBefore) {
             await notifyBySchoolMail(id, schoolMailNotices.gmailChanged(maskEmail(gmailAfter)));
         }

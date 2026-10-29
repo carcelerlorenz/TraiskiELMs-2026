@@ -58,7 +58,9 @@ const timeOf = (value) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(value ?? ""))
 export async function getSectionSchedule(req, res) {
     try {
         const [sections] = await pool.query("SELECT name, grade_level, room FROM sections ORDER BY name");
-        const section = String(req.query.section ?? sections[0]?.name ?? "");
+        // No section asked (or "", as the page sends on first opening): the
+        // first one, which is also what the page's list shows selected.
+        const section = String(req.query.section || sections[0]?.name || "");
         const [slots] = await pool.query(
             `SELECT sl.slot_id AS id, sl.section, sl.room, sl.weekday, TIME_FORMAT(sl.starts_at, '%H:%i') AS start, TIME_FORMAT(sl.ends_at, '%H:%i') AS end,
                     sl.kind, sl.class_id, s.subject_name AS subject, s.subject_code AS code, CONCAT_WS(' ', t.first_name, t.middle_name, t.last_name, t.suffix) AS teacher

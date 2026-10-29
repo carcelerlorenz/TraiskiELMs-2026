@@ -31,7 +31,7 @@ export async function sendSchoolMail(userId, { subject, body, category = "accoun
         return;
     }
     const message = schoolMailEmail(subject, body);
-    await sendEmail(user.email, subject, message.text, { html: message.html, attachments: message.attachments, only: drivers[mailDriver] });
+    await sendEmail(user.email, subject, message.text, { html: message.html, only: drivers[mailDriver] });
 }
 
 // For notices after an action that already happened: a mail that cannot be

@@ -73,11 +73,22 @@ try {
   check("Schedule tab: the section's Monday to Friday timetable with the slot", /Monday/.test(await main.innerText()) && /10:00 AM – 11:00 AM/.test(await main.innerText()));
   await p.getByRole("button", { name: /^Edit Biology 1 Monday/ }).click(); await p.waitForTimeout(400);
   const dialog = p.getByRole("dialog");
-  await dialog.getByLabel("Start").fill("13:00"); await dialog.getByLabel("End").fill("12:00");
+  // Start and End are TraiSki's own time picker (components/TimeField.jsx):
+  // click the hour, the minute and AM or PM, then click away to close it.
+  const pickTime = async (label, hhmm) => {
+    const [h, m] = hhmm.split(":").map(Number);
+    await dialog.getByLabel(label).click();
+    const picker = p.locator('[role="dialog"][aria-label="Choose a time"]');
+    await picker.getByRole("button", { name: String(h % 12 || 12), exact: true }).first().click();
+    await picker.getByRole("button", { name: String(m).padStart(2, "0"), exact: true }).last().click();
+    await picker.getByRole("button", { name: h < 12 ? "AM" : "PM", exact: true }).click();
+    await dialog.first().locator("p").first().click(); await p.waitForTimeout(150);
+  };
+  await pickTime("Start", "13:00"); await pickTime("End", "12:00");
   await dialog.getByRole("button", { name: "Save slot" }).click(); await p.waitForTimeout(700);
   check("page shows the server's message", /End time must be after start time\./.test(await dialog.innerText()));
   await p.screenshot({ path: "screenshots/schedule-admin.png" });
-  await dialog.getByLabel("End").fill("14:00"); await dialog.getByRole("button", { name: "Save slot" }).click(); await p.waitForTimeout(1200);
+  await pickTime("End", "14:00"); await dialog.getByRole("button", { name: "Save slot" }).click(); await p.waitForTimeout(1200);
   check("saved from the page: 'Slot saved.' and the new time", /Slot saved\./.test(await main.innerText()) && /1:00 PM – 2:00 PM/.test(await main.innerText()));
   await p.getByRole("button", { name: /^Edit Biology 1 Monday/ }).click(); await p.waitForTimeout(400);
   await p.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click(); await p.waitForTimeout(400);

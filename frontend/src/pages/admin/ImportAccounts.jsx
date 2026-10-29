@@ -6,6 +6,14 @@ import { buildXlsx, readSpreadsheet, saveBlob } from "../../utils/xlsx";
 import schoolSeal from "../../../PHOTO/school-seal.png";
 
 const templateHeaders = ["LRN (students)", "Employee ID (teachers)", "First name", "Last name", "Role", "Section", "Mobile number", "Guardian name", "Guardian mobile", "Home address", "Email (optional)", "Username (optional)"];
+// The two example rows shown under "Import accounts from Excel": one value
+// per heading above, in the same order ("" shows as "leave empty"), so a
+// heading added later cannot push the examples out of line. A teacher's
+// Section is their advisory section.
+const exampleRows = [
+  ["136512090001", "", "Juan", "Dela Cruz", "Student", "EDISON", "09171234567", "Maria Dela Cruz", "09181234567", "123 Rizal St., San Rafael", "", ""],
+  ["", "4512345", "Maria", "Reyes", "Teacher", "ARISTOTLE", "09191234567", "", "", "", "", ""],
+];
 
 // Which column holds what, recognised from the header text. A school list
 // (like the SF1) often has a single "Name" column as "DELA CRUZ, JUAN".
@@ -252,14 +260,20 @@ export default function ImportAccounts({ store, onClose, onDone }) {
                 username like <b>juan.delacruz</b>, an email like <b>juan.delacruz@srtvhs.edu.ph</b> and their own
                 temporary password. Students are added to every class of their section.
               </p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">
+                Example only: how your Excel file should look <span className="font-normal normal-case tracking-normal">(these two people are samples; no accounts are made from them)</span>
+              </p>
               <div className="overflow-x-auto rounded-xl border border-stone-200">
                 <table className="w-full min-w-[560px] text-left text-sm">
                   <thead className="bg-stone-50 text-xs uppercase tracking-wider text-stone-400">
                     <tr>{templateHeaders.map((header) => <th key={header} className="px-3 py-2 font-semibold">{header}</th>)}</tr>
                   </thead>
                   <tbody className="text-stone-700">
-                    <tr className="border-t border-stone-100"><td className="px-3 py-2">136512090001</td><td className="px-3 py-2">Juan</td><td className="px-3 py-2">Dela Cruz</td><td className="px-3 py-2">Student</td><td className="px-3 py-2">STEM 11-A</td><td className="px-3 py-2 text-stone-400">leave empty</td><td className="px-3 py-2 text-stone-400">leave empty</td></tr>
-                    <tr className="border-t border-stone-100"><td className="px-3 py-2 text-stone-400">leave empty</td><td className="px-3 py-2">Maria</td><td className="px-3 py-2">Reyes</td><td className="px-3 py-2">Teacher</td><td className="px-3 py-2 text-stone-400">advisory</td><td className="px-3 py-2 text-stone-400">leave empty</td><td className="px-3 py-2 text-stone-400">leave empty</td></tr>
+                    {exampleRows.map((row) => (
+                      <tr key={row[2]} className="border-t border-stone-100">
+                        {row.map((cell, index) => <td key={templateHeaders[index]} className={`px-3 py-2 ${cell ? "" : "text-stone-400"}`}>{cell || "leave empty"}</td>)}
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>

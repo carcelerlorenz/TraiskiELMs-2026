@@ -4,8 +4,9 @@ import jwt from "jsonwebtoken";
 
 // A right password does not finish a login. A temporary password may have to
 // be changed, the Privacy Notice and Terms of Use agreed to, and an
-// authenticator app linked before the portal opens. Until every required step
-// is done the account holds a *pending* token, never a session:
+// authenticator app linked, then the person's own Gmail added, before the
+// portal opens. Until every required step is done the account holds a
+// *pending* token, never a session:
 //
 //   - it lives for pendingLifetimeMinutes, not a day;
 //   - it travels in its own cookie (utils/session.js), so the session cookie
@@ -23,7 +24,7 @@ export const pendingLifetimeMs = pendingLifetimeMinutes * 60 * 1000;
 
 // The steps in the order they are asked. The names are what /auth/pending
 // reports and what the pages show.
-export const stepOrder = ["password", "privacy", "authenticator"];
+export const stepOrder = ["password", "privacy", "authenticator", "gmail"];
 
 // The step a login with these requirements is waiting on, or null when none
 // is left and the full session may be issued.
@@ -31,10 +32,12 @@ export function pendingStep({
     mustChangePassword = false,
     mustAcceptPrivacy = false,
     mustLinkAuthenticator = false,
+    mustAddGmail = false,
 } = {}) {
     if (mustChangePassword) return "password";
     if (mustAcceptPrivacy) return "privacy";
     if (mustLinkAuthenticator) return "authenticator";
+    if (mustAddGmail) return "gmail";
     return null;
 }
 
@@ -56,11 +59,10 @@ export const pendingStepRoutes = new Set([
     // Link an authenticator app (the QR screen).
     "POST /api/auth/authenticator/setup",
     "POST /api/auth/authenticator/confirm",
-    // "Set up later", within the grace period.
-    "POST /api/auth/authenticator/skip",
-    // "Use another method": a text or email code instead of the app.
-    "POST /api/auth/authenticator/alt/send",
-    "POST /api/auth/authenticator/alt/verify",
+    // "Add your Gmail" after the app is linked: a code to the Gmail typed,
+    // then the code back.
+    "POST /api/auth/gmail/send",
+    "POST /api/auth/gmail/verify",
 ]);
 
 // The route as the set above spells it: the method and the path without its

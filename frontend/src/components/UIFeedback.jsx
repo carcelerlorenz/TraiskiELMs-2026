@@ -20,6 +20,12 @@ const feedbackIcons = {
   info: Info,
 };
 
+// A success message that can be dismissed goes away by itself after
+// successHideMs ("Account was restored." and the like); the timer waits
+// while the pointer is over it. Errors stay until dismissed, so they are
+// never missed.
+const successHideMs = 8000;
+
 export function FeedbackBanner({
   type = "success",
   children,
@@ -27,10 +33,23 @@ export function FeedbackBanner({
   className = "",
 }) {
   const Icon = feedbackIcons[type] ?? Info;
+  const [paused, setPaused] = useState(false);
+  const dismissRef = useRef(onDismiss);
+  useEffect(() => { dismissRef.current = onDismiss; });
+  const autoHide = type === "success" && Boolean(onDismiss);
+  // A new message starts the time again.
+  const message = typeof children === "string" ? children : "";
+  useEffect(() => {
+    if (!autoHide || paused) return undefined;
+    const timer = window.setTimeout(() => dismissRef.current?.(), successHideMs);
+    return () => window.clearTimeout(timer);
+  }, [autoHide, paused, message]);
   return (
     <div
       role={type === "error" ? "alert" : "status"}
       aria-live={type === "error" ? "assertive" : "polite"}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
       className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${feedbackStyles[type]} ${className}`}
     >
       <Icon className="mt-0.5 h-5 w-5 shrink-0" />

@@ -183,7 +183,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
   const methodOptions = [
     methods.sms && ["sms", MessageSquareText, "Text my mobile phone", `Number ending in ${methods.sms.slice(-2)}`],
     methods.app && ["app", Smartphone, "Enter a code from my authenticator app", "Google or Microsoft Authenticator"],
-    methods.gmail && ["gmail", Mail, "Send a code to my Gmail", methods.gmail],
+    methods.gmail && ["gmail", Mail, "Send to my registered email", methods.gmail],
   ].filter(Boolean);
 
   return (

@@ -91,12 +91,11 @@ export function accountErrors(user) {
   if (!["Male", "Female"].includes(user.sex ?? "")) errors.sex = "Select male or female.";
   // The personal Gmail an account is recovered with: the school's own domain
   // receives no mail, so this is the only address that can reach the person.
+  // Optional: the person adds their own at login, after linking the app.
   const gmail = (user.gmail ?? "").trim().toLowerCase();
-  if (!gmail) {
-    errors.gmail = "Personal Gmail is required.";
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmail)) {
+  if (gmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmail)) {
     errors.gmail = "Invalid email address.";
-  } else if (!gmail.endsWith("@gmail.com")) {
+  } else if (gmail && !gmail.endsWith("@gmail.com")) {
     errors.gmail = "Must end in @gmail.com.";
   }
   if (!/^[A-Za-z0-9._-]{3,30}$/.test(user.username.trim())) errors.username = user.username.trim() ? "Invalid username." : "Username is required.";

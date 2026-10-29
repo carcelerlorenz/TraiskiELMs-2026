@@ -322,59 +322,68 @@ export async function removeFromSection(req, res) {
 }
 
 
-// CREATE A SECTION: all of its classes in one step.
-// body: { name, classes: [{ subject_id, teacher_id, schedule }] }
-// Also adds subjects to a section that already exists; a subject the section
-// already has is refused. All classes are saved together or none are.
+// CREATE A SECTION from one subject group: every active subject whose grade
+// level is that group ("Grade 11 STEM") becomes one of its classes. The admin
+// does not pick subjects one by one; a new strand is a new group of subjects
+// in the Subjects tab (e.g. "Grade 11 ABM").
+// body: { name, grade_level, classes: [{ subject_id, teacher_id, schedule }] }
+// classes only carries the teacher and schedule chosen for each subject.
+// On a section that exists this adds the subjects of its group it does not
+// have yet (one added to the group later). All are saved together or none.
 export async function createSection(req, res) {
     const connection = await pool.getConnection();
     try {
         const name = String(req.body.name ?? "").replace(/\s+/g, " ").trim();
+        const group = String(req.body.grade_level ?? "").replace(/\s+/g, " ").trim();
         const rows = Array.isArray(req.body.classes) ? req.body.classes : [];
         if (!name || name.length > 100) {
             return res.status(400).json({ success: false, message: "Section name is required." });
         }
-        if (!rows.length || rows.length > 30) {
-            return res.status(400).json({ success: false, message: "Subject is required." });
+        if (!group || group.length > 50) {
+            return res.status(400).json({ success: false, message: "Subject group is required." });
         }
-        const subjectIds = rows.map((row) => Number(row.subject_id));
-        if (new Set(subjectIds).size !== subjectIds.length) {
-            return res.status(400).json({ success: false, message: "Duplicate subject." });
+        const [[known]] = await pool.query("SELECT grade_level FROM sections WHERE name = ?", [name]);
+        if (known && known.grade_level.toLowerCase() !== group.toLowerCase()) {
+            return res.status(409).json({ success: false, message: `${name} is a ${known.grade_level} section.` });
         }
-        const [subjects] = await pool.query("SELECT subject_id, subject_name, status FROM subjects WHERE subject_id IN (?)", [subjectIds]);
-        if (subjects.length !== subjectIds.length) {
-            return res.status(400).json({ success: false, message: "Subject not found." });
+        const [subjects] = await pool.query(
+            `SELECT subject_id, subject_name FROM subjects
+             WHERE status = 'active' AND LOWER(TRIM(grade_level)) = LOWER(?)
+               AND subject_id NOT IN (SELECT subject_id FROM classes WHERE name = ? AND status = 'active')
+             ORDER BY subject_name`,
+            [group, name]
+        );
+        if (!subjects.length) {
+            const [[any]] = await pool.query("SELECT COUNT(*) AS n FROM subjects WHERE status = 'active' AND LOWER(TRIM(grade_level)) = LOWER(?)", [group]);
+            return res.status(any.n ? 409 : 400).json({
+                success: false,
+                message: any.n ? `${name} already has every ${group} subject.` : `No active ${group} subjects. Add them in the Subjects tab first.`
+            });
         }
-        const archived = subjects.find((subject) => subject.status !== "active");
-        if (archived) {
-            return res.status(400).json({ success: false, message: `${archived.subject_name} is archived. Restore it first.` });
-        }
-        const teacherIds = [...new Set(rows.map((row) => Number(row.teacher_id)).filter(Boolean))];
+        const chosen = new Map(rows.map((row) => [Number(row.subject_id), row]));
+        const teacherIds = [...new Set(subjects.map((subject) => Number(chosen.get(subject.subject_id)?.teacher_id)).filter(Boolean))];
         if (teacherIds.length) {
             const [teachers] = await pool.query("SELECT user_id FROM users WHERE user_id IN (?) AND role = 'teacher'", [teacherIds]);
             if (teachers.length !== teacherIds.length) {
                 return res.status(400).json({ success: false, message: "Teacher not found." });
             }
         }
-        const [existing] = await pool.query(
-            `SELECT s.subject_name FROM classes c JOIN subjects s ON s.subject_id = c.subject_id
-             WHERE c.name = ? AND c.status = 'active' AND c.subject_id IN (?)`,
-            [name, subjectIds]
-        );
-        if (existing.length) {
-            return res.status(409).json({ success: false, message: `${name} already has ${existing.map((row) => row.subject_name).join(", ")}.` });
-        }
 
         await connection.beginTransaction();
-        for (const row of rows) {
+        for (const subject of subjects) {
+            const row = chosen.get(subject.subject_id) ?? {};
             await connection.query(
                 "INSERT INTO classes (name, subject_id, teacher_id, schedule, status) VALUES (?, ?, ?, ?, 'active')",
-                [name, Number(row.subject_id), Number(row.teacher_id) || null, String(row.schedule ?? "").trim().slice(0, 150) || null]
+                [name, subject.subject_id, Number(row.teacher_id) || null, String(row.schedule ?? "").trim().slice(0, 150) || null]
             );
         }
+        // The section's label ("Grade 11 STEM · EDISON"); room and adviser
+        // are set in the Schedule tab.
+        await connection.query("INSERT IGNORE INTO sections (name, grade_level) VALUES (?, ?)", [name, known?.grade_level ?? group]);
         await connection.commit();
-        await logActivity(req, "Section created", `${name} • ${rows.length} ${rows.length === 1 ? "class" : "classes"}`, "Class");
-        res.status(201).json({ success: true, message: `${rows.length} ${name} ${rows.length === 1 ? "class" : "classes"} created.` });
+        const made = subjects.length;
+        await logActivity(req, "Section created", `${name} • ${group} • ${made} ${made === 1 ? "class" : "classes"}`, "Class");
+        res.status(201).json({ success: true, message: `${made} ${name} ${made === 1 ? "class" : "classes"} created.`, data: { created: made } });
     } catch (error) {
         await connection.rollback().catch(() => {});
         if (dbErrorResponse(res, error)) return;

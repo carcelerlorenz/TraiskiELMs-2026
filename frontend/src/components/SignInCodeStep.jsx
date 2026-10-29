@@ -129,7 +129,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
     hints.app && { key: "app", label: "Authenticator app", detail: "Code from the app" },
     (hints.sms || step.needs_phone) && { key: "sms", label: hints.sms ? `Text code to ${hints.sms}` : "Text code", detail: hints.sms ? "6-digit code by SMS" : "Add a mobile number" },
     hints.email && { key: "email", label: `Email code to ${hints.email}`, detail: "6-digit code to your school email" },
-    hints.gmail && { key: "gmail", label: `Email code to ${hints.gmail}`, detail: "6-digit code to your personal Gmail" },
+    hints.gmail && { key: "gmail", label: "Send to your registered email", detail: `6-digit code to ${hints.gmail}` },
     hints.backup > 0 && { key: "backup", label: "Backup code", detail: `${hints.backup} left` },
   ].filter(Boolean);
   const others = choices.filter((choice) => choice.key !== method);

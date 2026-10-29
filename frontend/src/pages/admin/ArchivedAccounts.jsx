@@ -1,7 +1,8 @@
 import { ArchiveRestore, Trash2, UserX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminEmptyState, AdminModal, AdminPageHeader, AdminPagination, AdminStatusBadge, AdminToolbar, adminFieldClass, adminSecondaryButton } from "../../components/admin/AdminUI";
-import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
+import { FeedbackBanner } from "../../components/UIFeedback";
+import RestorePinDialog from "../../components/admin/RestorePinDialog";
 import usePaged from "../../hooks/usePaged";
 import { adminRequests, formatTimestamp } from "../../utils/adminApi";
 import { savedUserIsOwner } from "../../utils/savedUser";
@@ -93,15 +94,17 @@ function ArchivedAccounts({ store }) {
   }, [query, role, rows]);
   const pager = usePaged(visible, 15, `${query}|${role}`);
 
-  const restore = async () => {
+  // Called by the PIN dialog; a wrong PIN is thrown back to it so it stays open.
+  const restore = async (pin) => {
     try {
-      const answer = await adminRequests.restoreAccount(restoring.user_id);
+      const answer = await adminRequests.restoreAccount(restoring.user_id, pin);
       if (answer.success) setNotice({ type: "success", text: `${restoring.first_name} ${restoring.last_name}'s account was restored.` });
+      setRestoring(null);
       load();
       await store.reload(["users", "logs"]);
     } catch (error) {
+      if (String(error.response?.data?.code ?? "").startsWith("RESTORE_PIN")) throw error;
       setNotice({ type: "error", text: error.response?.data?.message || messages.connection });
-    } finally {
       setRestoring(null);
     }
   };
@@ -109,7 +112,7 @@ function ArchivedAccounts({ store }) {
   return (
     <div className="space-y-5">
       <AdminPageHeader eyebrow="Records" title="Archived Accounts" description="Archived accounts are kept here with their records. Restore one to let the person log in again." />
-      {notice && <FeedbackBanner type={notice.type}>{notice.text}</FeedbackBanner>}
+      {notice && <FeedbackBanner type={notice.type} onDismiss={() => setNotice(null)}>{notice.text}</FeedbackBanner>}
       <article className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
         <AdminToolbar query={query} onQueryChange={setQuery} placeholder="Search name or username">
           <select aria-label="Role" value={role} onChange={(event) => setRole(event.target.value)} className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
@@ -146,16 +149,14 @@ function ArchivedAccounts({ store }) {
         <AdminPagination pager={pager} noun="accounts" />
         {rows && !visible.length && <AdminEmptyState icon={UserX} title={rows.length ? "No accounts match these filters" : "No archived accounts"} text={rows.length ? "Clear the search or choose another role." : "Accounts archived in User Management appear here."} />}
       </article>
-      <ConfirmDialog
-        open={Boolean(restoring)}
-        title={restoring ? `Restore ${restoring.first_name} ${restoring.last_name}'s account?` : ""}
-        message="The account becomes active again and the person can log in."
-        confirmLabel="Restore account"
-        processingLabel="Restoring..."
-        variant="success"
-        onConfirm={restore}
-        onCancel={() => setRestoring(null)}
-      />
+      {restoring && (
+        <RestorePinDialog
+          title={`Restore ${restoring.first_name} ${restoring.last_name}'s account?`}
+          message="The account becomes active again and the person can log in."
+          onRestore={restore}
+          onCancel={() => setRestoring(null)}
+        />
+      )}
       {deleting && (
         <DeleteAccountDialog
           row={deleting}

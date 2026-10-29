@@ -4,6 +4,7 @@ import API from "../../utils/api";
 import { formatSchoolDate } from "../../utils/dateTime";
 import { messages } from "../../utils/messages";
 import { ConfirmDialog } from "../../components/UIFeedback";
+import DateField from "../../components/DateField";
 import { AdminEmptyState, AdminStatusBadge, AdminToolbar, adminSecondaryButton } from "../../components/admin/AdminUI";
 
 // Reports > Login Activity: the Super Admin only (the server refuses
@@ -143,12 +144,14 @@ export default function LoginActivity() {
           </button>
         </header>
         <AdminToolbar query={search} onQueryChange={setSearch} placeholder="Search name or username">
-          <label className="flex items-center gap-2 text-xs font-semibold text-stone-500">From
-            <input type="date" value={filters.from} max={filters.to || undefined} onChange={(event) => setFilter("from", event.target.value)} className={selectClass} />
-          </label>
-          <label className="flex items-center gap-2 text-xs font-semibold text-stone-500">To
-            <input type="date" value={filters.to} min={filters.from || undefined} onChange={(event) => setFilter("to", event.target.value)} className={selectClass} />
-          </label>
+          <div className="flex items-center gap-2 text-xs font-semibold text-stone-500">
+            <label htmlFor="login-activity-from">From</label>
+            <div className="w-44 [&>div>button]:mt-0"><DateField id="login-activity-from" value={filters.from} max={filters.to || undefined} onChange={(value) => setFilter("from", value)} /></div>
+          </div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-stone-500">
+            <label htmlFor="login-activity-to">To</label>
+            <div className="w-44 [&>div>button]:mt-0"><DateField id="login-activity-to" value={filters.to} min={filters.from || undefined} onChange={(value) => setFilter("to", value)} /></div>
+          </div>
           <select aria-label="Role" value={filters.role} onChange={(event) => setFilter("role", event.target.value)} className={selectClass}>
             <option value="">All roles</option>
             {Object.entries(roleNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

@@ -1,7 +1,7 @@
 // Browser test: archives (accounts and subjects are archived, never deleted), Audit Logs page, moved report. Run from tests/e2e (see README).
 import { createRequire } from "module";
 import { fileURLToPath } from "url";
-import { agreeToPrivacy } from "./helpers.mjs";
+import { agreeToPrivacy, giveRestorePins, restoreWithPin, testRestorePin } from "./helpers.mjs";
 import { chromium } from "playwright-core";
 const backend = process.argv[2] ?? fileURLToPath(new URL("../../backend", import.meta.url));
 const require = createRequire(backend + "/package.json");
@@ -28,6 +28,7 @@ const ids = [admin, owner, otherAdmin, student, student2];
 const [subj] = await db.query("INSERT INTO subjects (subject_code, subject_name, grade_level, status) VALUES ('ZZARCH', 'Audit Archive Subject', 'Grade 11', 'active')");
 const subjectId = subj.insertId;
 await agreeToPrivacy(db);
+await giveRestorePins(db, bcrypt);
 const b = await chromium.launch(); const errors = [];
 const studentBody = (status) => ({ first_name: "Audit", last_name: "Archstudent", email: "zz.audit.archstudent@srtvhs.edu.ph", username: "zz.audit.archstudent", role: "student", status, profile: false });
 try {
@@ -48,15 +49,15 @@ try {
   check("archived by the Super Admin: the Admin sees 'System'", list.json.data.find((x) => x.user_id === student2)?.archived_by === "System");
   // an Admin can't restore an administrator account
   await db.query("UPDATE users SET status = 'inactive' WHERE user_id = ?", [otherAdmin]);
-  const adminRestore = await call("POST", `/admin/archives/accounts/${otherAdmin}/restore`, null, a.cookie);
+  const adminRestore = await call("POST", `/admin/archives/accounts/${otherAdmin}/restore`, { restore_pin: testRestorePin }, a.cookie);
   check("Admin can't restore an admin account", adminRestore.status === 403, adminRestore.json?.message);
-  const ownerRestore = await call("POST", `/admin/archives/accounts/${otherAdmin}/restore`, null, o.cookie);
+  const ownerRestore = await call("POST", `/admin/archives/accounts/${otherAdmin}/restore`, { restore_pin: testRestorePin }, o.cookie);
   check("the Super Admin can", ownerRestore.status === 200 && ownerRestore.json.message === "Account restored.");
   // subjects
   await call("PUT", `/subjects/${subjectId}`, { subject_code: "ZZARCH", subject_name: "Audit Archive Subject", grade_level: "Grade 11", status: "inactive" }, a.cookie);
   const subs = await call("GET", "/admin/archives/subjects", null, a.cookie);
   check("inactive subject listed with who archived it", subs.json.data.find((x) => x.subject_id === subjectId)?.archived_by === "Audit Archivist");
-  await call("POST", `/admin/archives/subjects/${subjectId}/restore`, null, a.cookie);
+  await call("POST", `/admin/archives/subjects/${subjectId}/restore`, { restore_pin: testRestorePin }, a.cookie);
   const delSub = await call("DELETE", `/subjects/${subjectId}`, null, a.cookie);
   const [[subStill]] = await db.query("SELECT status FROM subjects WHERE subject_id = ?", [subjectId]);
   check("DELETE subject archives it: 'Subject archived.' and the row stays", delSub.json.message === "Subject archived." && subStill?.status === "inactive", delSub.json?.message);
@@ -83,14 +84,14 @@ try {
   const arch = await p.locator("main").innerText();
   check("Archived Accounts: listed with date and who", /Audit Archstudent/.test(arch) && /by Audit Archivist/.test(arch) && /by System/.test(arch));
   await p.locator("div", { hasText: "zz.audit.archstudent" }).getByRole("button", { name: "Restore" }).first().click(); await p.waitForTimeout(400);
-  check("restore asks first", /Restore Audit Archstudent's account\?/.test(await p.getByRole("alertdialog").innerText()));
-  await p.getByRole("alertdialog").getByRole("button", { name: "Restore account" }).click(); await p.waitForTimeout(1500);
+  check("restore asks for the PIN first", /Restore Audit Archstudent's account\?/.test(await p.getByRole("dialog").innerText()));
+  await restoreWithPin(p); await p.waitForTimeout(1500);
   check("restored: 'Audit Archstudent's account was restored.'", /Audit Archstudent's account was restored\./.test(await p.locator("main").innerText()));
   await p.screenshot({ path: "archived-accounts.png" });
   await p.locator("aside").getByRole("button", { name: "Archived Classes & Subjects", exact: true }).click(); await p.waitForTimeout(1500);
   check("Archived Classes & Subjects: the subject with its date", /Audit Archive Subject/.test(await p.locator("main").innerText()));
   await p.getByRole("button", { name: "Restore" }).first().click(); await p.waitForTimeout(300);
-  await p.getByRole("alertdialog").getByRole("button", { name: "Restore", exact: true }).click(); await p.waitForTimeout(1500);
+  await restoreWithPin(p); await p.waitForTimeout(1500);
   check("subject restored", /Subject restored\./.test(await p.locator("main").innerText()));
   const [[back]] = await db.query("SELECT u.status, p.archived_at FROM users u JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ?", [student]);
   check("restored account: active, archive date cleared", back.status === "active" && back.archived_at === null);

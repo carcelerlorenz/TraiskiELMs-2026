@@ -103,19 +103,24 @@ test("agreeing to the Privacy Notice works on a pending token", () => {
     assert.equal(pendingRefusal(pendingToken("privacy"), "POST", "/api/auth/privacy/accept"), null);
 });
 
-test("the QR setup, its code and Set up later work on a pending token", () => {
-    for (const url of [
-        "/api/auth/authenticator/setup",
-        "/api/auth/authenticator/confirm",
-        "/api/auth/authenticator/skip",
-    ]) {
+test("the QR setup and its code work on a pending token", () => {
+    for (const url of ["/api/auth/authenticator/setup", "/api/auth/authenticator/confirm"]) {
         assert.equal(pendingRefusal(pendingToken("authenticator"), "POST", url), null, url);
     }
 });
 
-test("'Use another method' works on a pending token", () => {
-    assert.equal(pendingRefusal(pendingToken("authenticator"), "POST", "/api/auth/authenticator/alt/send"), null);
-    assert.equal(pendingRefusal(pendingToken("authenticator"), "POST", "/api/auth/authenticator/alt/verify"), null);
+// Linking the app and adding a Gmail are required: "Set up later", a text
+// or email code instead of the app, and "Skip for now" are closed.
+test("no way around the authenticator or Gmail step on a pending token", () => {
+    for (const url of ["/api/auth/authenticator/skip", "/api/auth/authenticator/alt/send", "/api/auth/authenticator/alt/verify", "/api/auth/gmail/skip"]) {
+        assert.equal(pendingRefusal(pendingToken("authenticator"), "POST", url)?.status, 401, url);
+    }
+});
+
+test("the Gmail step's send and verify work on a pending token", () => {
+    for (const url of ["/api/auth/gmail/send", "/api/auth/gmail/verify"]) {
+        assert.equal(pendingRefusal(pendingToken("gmail"), "POST", url), null, url);
+    }
 });
 
 // --- a finished login is untouched ---

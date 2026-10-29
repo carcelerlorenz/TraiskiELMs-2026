@@ -352,21 +352,31 @@ export const adminRequests = {
   deleteUser: (user) => API.delete(`/users/${user.dbId}`),
   // Records: archived (never deleted) accounts and subjects.
   archivedAccounts: () => API.get("/admin/archives/accounts").then((response) => response.data.data),
-  restoreAccount: (userId) => API.post(`/admin/archives/accounts/${userId}/restore`).then((response) => response.data),
+  // Restoring asks for the admin's 6-digit restore PIN.
+  restoreAccount: (userId, pin) => API.post(`/admin/archives/accounts/${userId}/restore`, { restore_pin: pin }).then((response) => response.data),
   // Super Admin only: what a permanent delete will do ("delete" or "anonymize"), then the delete itself.
   accountDeletionCheck: (userId) => API.get(`/admin/archives/accounts/${userId}/delete`).then((response) => response.data.data),
   deleteAccount: (userId, username) => API.delete(`/admin/archives/accounts/${userId}`, { data: { username } }).then((response) => response.data),
   archivedSubjects: () => API.get("/admin/archives/subjects").then((response) => response.data.data),
-  restoreSubject: (subjectId) => API.post(`/admin/archives/subjects/${subjectId}/restore`).then((response) => response.data),
+  restoreSubject: (subjectId, pin) => API.post(`/admin/archives/subjects/${subjectId}/restore`, { restore_pin: pin }).then((response) => response.data),
   // Classes & Subjects ⋮ → Archive, and Records > Archived Classes & Subjects.
   // type: "Section" (id = its name), "Class" or "Subject".
   archivedItems: () => API.get("/admin/archives/items").then((response) => response.data.data),
   archiveItem: (type, id) => API.post("/admin/archives/archive", { type, id }).then((response) => response.data),
-  restoreItem: (type, id) => API.post("/admin/archives/restore", { type, id }).then((response) => response.data),
+  restoreItem: (type, id, pin) => API.post("/admin/archives/restore", { type, id, restore_pin: pin }).then((response) => response.data),
+  restorePinStatus: () => API.get("/admin/restore-pin").then((response) => response.data.data),
+  setRestorePin: (pin, password) => API.post("/admin/restore-pin", { pin, password }).then((response) => response.data),
   // Classes & Subjects > Schedule (id: an existing slot, or empty for a new one).
   schedule: (section) => API.get("/admin/schedule", { params: { section } }).then((response) => response.data.data),
   saveSlot: (id, slot) => (id ? API.put(`/admin/schedule/${id}`, slot) : API.post("/admin/schedule", slot)).then((response) => response.data),
   deleteSlot: (id) => API.delete(`/admin/schedule/${id}`).then((response) => response.data),
+  // Dashboard > Cloud storage: how full the server's storage is.
+  storage: () => API.get("/admin/storage").then((response) => response.data.data),
+  // Freeing storage: an admin asks to remove old backups, the Super Admin decides.
+  storageCleanup: () => API.get("/admin/storage/cleanup").then((response) => response.data.data),
+  requestStorageCleanup: (keepNewest, reason) => API.post("/admin/storage/cleanup", { keep_newest: keepNewest, reason }).then((response) => response.data),
+  approveStorageCleanup: (id) => API.post(`/admin/storage/cleanup/${id}/approve`).then((response) => response.data),
+  rejectStorageCleanup: (id, note) => API.post(`/admin/storage/cleanup/${id}/reject`, { note }).then((response) => response.data),
   // People and classes > Grading Periods.
   gradingPeriods: () => API.get("/admin/grading-periods").then((response) => response.data.data),
   saveGradingPeriods: (periods) => API.put("/admin/grading-periods", { periods }).then((response) => response.data),
@@ -392,7 +402,7 @@ export const adminRequests = {
       : API.post("/subjects", payload);
   },
 
-  createSection: (name, classes) => API.post("/classes/sections", { name, classes }),
+  createSection: (name, group, classes) => API.post("/classes/sections", { name, grade_level: group, classes }),
 
   saveClass: (classRecord) => {
     const payload = {

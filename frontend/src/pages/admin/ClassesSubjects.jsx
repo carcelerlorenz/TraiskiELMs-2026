@@ -60,6 +60,9 @@ function ClassesSubjects({ store }) {
   useEffect(() => { loadSchedule(); }, []);
   // null, or { name } ("" for a new section) while creating or adding subjects.
   const [creatingSection, setCreatingSection] = useState(null);
+  // The section whose "Add subject" opened "Create subject": it opens again
+  // once the subject is saved, with the new subject ready to add.
+  const [returnToSection, setReturnToSection] = useState(null);
   const [query, setQuery] = useState("");
   const [subjectForm, setSubjectForm] = useState(null);
   const [classForm, setClassForm] = useState(null);
@@ -156,12 +159,22 @@ function ClassesSubjects({ store }) {
     }
   };
 
+  // Cancel: back to the page (not to the section it came from).
+  const closeSubjectForm = () => {
+    setSubjectForm(null);
+    setReturnToSection(null);
+  };
+
   const commitSubjectSave = async (draft = subjectForm) => {
     try {
       await store.actions.saveSubject(draft);
       setErrorNotice("");
       setNotice(`${draft.name} was saved successfully.`);
       setSubjectForm(null);
+      if (returnToSection) {
+        setCreatingSection(returnToSection);
+        setReturnToSection(null);
+      }
     } catch (error) {
       setNotice("");
       setErrorNotice(error.message);
@@ -239,11 +252,11 @@ function ClassesSubjects({ store }) {
                 );
               })}
             </div>
-            {!visibleSections.length && <AdminEmptyState icon={Layers} title={sections.length ? "No sections match your search" : "No sections yet"} text={sections.length ? "Clear the search to view all sections." : "Create classes with a section name, such as STEM 11-A, and they appear here."} />}
+            {!visibleSections.length && <AdminEmptyState icon={Layers} title={sections.length ? "No sections match your search" : "No sections yet"} text={sections.length ? "Clear the search to view all sections." : "Create a section and choose its subjects, such as Grade 11 STEM subjects."} />}
           </>
         ) : (
           <>
-            <div className="hidden grid-cols-[120px_minmax(220px,1fr)_170px_110px_130px] bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400 xl:grid"><span>Code</span><span>Subject</span><span>Grade level</span><span>Classes</span><span className="text-right">Action</span></div>
+            <div className="hidden grid-cols-[120px_minmax(220px,1fr)_170px_110px_130px] bg-stone-50 px-5 py-3 text-xs font-semibold uppercase tracking-wider text-stone-400 xl:grid"><span>Code</span><span>Subject</span><span>Grade level and strand</span><span>Classes</span><span className="text-right">Action</span></div>
             <div className="divide-y divide-stone-100">
               {visibleSubjects.map((subject) => <article key={subject.id} className="grid grid-cols-1 gap-3 px-4 py-4 sm:px-5 xl:grid-cols-[120px_minmax(220px,1fr)_170px_110px_130px] xl:items-center"><b className="text-sm text-school-red">{subject.code}</b><div><p className="font-semibold text-stone-800">{subject.name}</p></div><p className="text-sm text-stone-600">{subject.gradeLevel}</p><p className="text-sm font-semibold text-stone-800">{store.classes.filter((item) => item.subjectId === subject.id && item.status === "Active").length}</p><div className="flex gap-1.5 xl:justify-end"><button type="button" onClick={() => setSubjectForm({ ...subject })} className="flex items-center gap-1.5 rounded-lg border border-stone-200 px-3 py-2 text-xs font-semibold text-stone-600 hover:bg-amber-50 hover:text-school-red"><Pencil className="h-4 w-4" />Edit</button><RowMenu label={subject.name} archiveLabel="Archive subject" onArchive={() => setArchiving({ type: "Subject", id: subject.id, name: subject.name })} /></div></article>)}
             </div>
@@ -252,7 +265,7 @@ function ClassesSubjects({ store }) {
         )}
       </section>
 
-      {subjectForm && <AdminModal eyebrow={subjectForm.id ? "Edit subject" : "New subject"} title={subjectForm.id ? subjectForm.name : "Create subject"} onClose={() => setSubjectForm(null)} footer={<><button type="button" onClick={() => setSubjectForm(null)} className={adminSecondaryButton}>Cancel</button><button type="button" disabled={!subjectForm.code.trim() || !subjectForm.name.trim()} onClick={() => commitSubjectSave()} className={adminPrimaryButton}>Save subject</button></>}><div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><label className="text-sm font-semibold text-stone-700">Subject code<input maxLength={20} value={subjectForm.code} onChange={(event) => setSubjectForm((current) => ({ ...current, code: event.target.value.toUpperCase() }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Subject name<input maxLength={100} value={subjectForm.name} onChange={(event) => setSubjectForm((current) => ({ ...current, name: event.target.value }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Grade level<input maxLength={30} value={subjectForm.gradeLevel} onChange={(event) => setSubjectForm((current) => ({ ...current, gradeLevel: event.target.value }))} className={adminFieldClass} placeholder="e.g. Grade 11 STEM" /></label></div></AdminModal>}
+      {subjectForm && <AdminModal eyebrow={subjectForm.id ? "Edit subject" : "New subject"} title={subjectForm.id ? subjectForm.name : "Create subject"} onClose={() => closeSubjectForm()} footer={<><button type="button" onClick={() => closeSubjectForm()} className={adminSecondaryButton}>Cancel</button><button type="button" disabled={!subjectForm.code.trim() || !subjectForm.name.trim()} onClick={() => commitSubjectSave()} className={adminPrimaryButton}>Save subject</button></>}><div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><label className="text-sm font-semibold text-stone-700">Subject code<input maxLength={20} value={subjectForm.code} onChange={(event) => setSubjectForm((current) => ({ ...current, code: event.target.value.toUpperCase() }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Subject name<input maxLength={100} value={subjectForm.name} onChange={(event) => setSubjectForm((current) => ({ ...current, name: event.target.value }))} className={adminFieldClass} /></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Grade level and strand<input maxLength={30} list="subject-groups" value={subjectForm.gradeLevel} onChange={(event) => setSubjectForm((current) => ({ ...current, gradeLevel: event.target.value }))} className={adminFieldClass} placeholder="e.g. Grade 11 STEM" /><datalist id="subject-groups">{[...new Set(store.subjects.map((subject) => subject.gradeLevel.trim()).filter(Boolean))].sort().map((item) => <option key={item} value={item} />)}</datalist><span className="mt-1 block text-xs font-normal text-stone-500">Subjects with the same grade level and strand are one group. A new section takes a whole group, e.g. Grade 11 STEM subjects. Type a new one, such as Grade 11 ABM, to start a new group.</span></label></div></AdminModal>}
 
       {classForm && <AdminModal wide eyebrow={classForm.id ? "Edit class" : "New class"} title={classForm.id ? `${classForm.name} settings` : "Create class"} onClose={() => setClassForm(null)} footer={<><button type="button" onClick={() => setClassForm(null)} className={adminSecondaryButton}>Cancel</button><button type="button" disabled={!classForm.name.trim() || !classForm.subjectId} onClick={requestClassSave} className={adminPrimaryButton}>Save class</button></>}><div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><label className="text-sm font-semibold text-stone-700">Section name<input maxLength={50} value={classForm.name} onChange={(event) => setClassForm((current) => ({ ...current, name: event.target.value }))} className={adminFieldClass} placeholder="e.g. STEM 11-A" /></label><label className="text-sm font-semibold text-stone-700">Subject<select value={classForm.subjectId} onChange={(event) => setClassForm((current) => ({ ...current, subjectId: event.target.value }))} className={adminFieldClass}><option value="">Choose a subject</option>{store.subjects.filter((subject) => subject.status === "Active" || String(subject.id) === String(classForm.subjectId)).map((subject) => <option key={subject.id} value={subject.id}>{subject.code} — {subject.name}</option>)}</select></label><label className="text-sm font-semibold text-stone-700">Assigned teacher<select value={classForm.teacherId} onChange={(event) => setClassForm((current) => ({ ...current, teacherId: event.target.value }))} className={adminFieldClass}><option value="">No teacher assigned</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}</select></label><label className="text-sm font-semibold text-stone-700 sm:col-span-2">Schedule<input maxLength={100} value={classForm.schedule} onChange={(event) => setClassForm((current) => ({ ...current, schedule: event.target.value }))} className={adminFieldClass} placeholder="e.g. Mon & Wed • 9:30 AM" /></label></div><div className="mt-5"><div className="flex items-center justify-between"><div><p className="text-sm font-semibold text-stone-800">Class enrollment</p><p className="text-xs text-stone-500">Select students to enroll; clear a selection to remove them.</p>{sectionmates.length > 0 && <button type="button" onClick={() => setClassForm((current) => ({ ...current, studentIds: [...current.studentIds, ...sectionmates] }))} className="mt-1.5 text-xs font-semibold text-school-red hover:underline">Add all {sectionmates.length} {classForm.name.trim()} students from its other classes</button>}</div><AdminStatusBadge value={`${classForm.studentIds.length} selected`} /></div><div className="mt-3 grid grid-cols-1 max-h-72 gap-2 overflow-y-auto rounded-xl border border-stone-200 p-3 sm:grid-cols-2">{students.map((student) => <label key={student.id} className={`flex cursor-pointer items-center gap-3 rounded-xl p-3 ${classForm.studentIds.includes(student.id) ? "bg-red-50" : "bg-stone-50 hover:bg-amber-50"}`}><input type="checkbox" checked={classForm.studentIds.includes(student.id)} onChange={() => toggleStudent(student.id)} className="h-4 w-4 accent-school-red" /><span><b className="block text-sm font-semibold text-stone-800">{student.name}</b><span className="text-xs text-stone-500">{student.lrn ? `LRN ${student.lrn}` : student.email} • {student.className}</span></span></label>)}</div></div></AdminModal>}
 
@@ -262,8 +275,14 @@ function ClassesSubjects({ store }) {
           store={store}
           sectionName={creatingSection.name}
           onClose={() => setCreatingSection(null)}
+          onNewSubject={(group) => {
+            setReturnToSection(creatingSection);
+            setCreatingSection(null);
+            setSubjectForm({ ...newSubject, gradeLevel: group });
+          }}
           onCreated={(name, count) => {
             setCreatingSection(null);
+            loadSchedule();
             setErrorNotice("");
             setNotice(`${count} ${count === 1 ? "class was" : "classes were"} added to ${name}. Now add its students.`);
             setTab("Sections");

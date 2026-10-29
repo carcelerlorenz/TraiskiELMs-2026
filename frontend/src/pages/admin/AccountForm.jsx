@@ -6,6 +6,7 @@ import { ageFrom, schoolDomain, suffixOptions, suggestUsername } from "../../uti
 import { accountErrors, accountFieldOrder, nameCharactersOnly, personalTemporaryPassword, tidyName } from "../../utils/accountForm";
 import { adminRequests } from "../../utils/adminApi";
 import { localMobile, meetsPhoneRule } from "../../utils/phone";
+import DateField from "../../components/DateField";
 
 const invalidBorder = "!border-school-red";
 // The suffix list opens on this until the admin picks one, N/A included.
@@ -311,13 +312,14 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">3. Personal details</p>
           <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field id="account-birthdate" label="Birthdate" error={errors.birthdate}>
-              <input
-                {...inputProps("birthdate")}
-                type="date"
+              <DateField
+                id="account-birthdate"
+                min="1940-01-01"
                 max={today}
+                allowClear={false}
+                invalid={Boolean(errors.birthdate)}
                 value={draft.birthdate ?? ""}
-                onChange={(event) => set({ birthdate: event.target.value })}
-                onBlur={() => touch("birthdate")}
+                onChange={(birthdate) => { set({ birthdate }); touch("birthdate"); }}
               />
             </Field>
             <div className="text-sm font-semibold text-stone-700">
@@ -365,7 +367,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
             <Field
               id="account-gmail"
               label="Personal Gmail"
-              hint="(for account recovery)"
+              hint="(optional: the person can add it after linking the authenticator app)"
               error={errors.gmail}
               note={checking && touched.gmail ? "Checking..." : ""}
               className="sm:col-span-2"

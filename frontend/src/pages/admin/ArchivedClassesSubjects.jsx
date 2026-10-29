@@ -1,7 +1,8 @@
 import { Archive, ArchiveRestore } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminEmptyState, AdminPageHeader, AdminPagination, AdminToolbar, adminFieldClass, adminSecondaryButton } from "../../components/admin/AdminUI";
-import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
+import { FeedbackBanner } from "../../components/UIFeedback";
+import RestorePinDialog from "../../components/admin/RestorePinDialog";
 import usePaged from "../../hooks/usePaged";
 import { adminRequests, formatTimestamp } from "../../utils/adminApi";
 import { messages } from "../../utils/messages";
@@ -29,15 +30,17 @@ function ArchivedClassesSubjects({ store }) {
   }, [query, rows, type]);
   const pager = usePaged(visible, 15, `${query}|${type}`);
 
-  const restore = async () => {
+  // Called by the PIN dialog; a wrong PIN is thrown back to it so it stays open.
+  const restore = async (pin) => {
     try {
-      const answer = await adminRequests.restoreItem(restoring.type, restoring.id);
+      const answer = await adminRequests.restoreItem(restoring.type, restoring.id, pin);
       setNotice({ type: "success", text: `${restoring.name}: ${answer.message}` });
+      setRestoring(null);
       load();
       await store.reload(["classes", "subjects", "logs"]);
     } catch (error) {
+      if (String(error.response?.data?.code ?? "").startsWith("RESTORE_PIN")) throw error;
       setNotice({ type: "error", text: error.response?.data?.message || messages.connection });
-    } finally {
       setRestoring(null);
     }
   };
@@ -81,16 +84,14 @@ function ArchivedClassesSubjects({ store }) {
           />
         )}
       </article>
-      <ConfirmDialog
-        open={Boolean(restoring)}
-        title={restoring ? `Restore ${restoring.name}?` : ""}
-        message="It becomes visible again to its teachers and students, as it was before it was archived."
-        confirmLabel="Restore"
-        processingLabel="Restoring..."
-        variant="success"
-        onConfirm={restore}
-        onCancel={() => setRestoring(null)}
-      />
+      {restoring && (
+        <RestorePinDialog
+          title={`Restore ${restoring.name}?`}
+          message="It becomes visible again to its teachers and students, as it was before it was archived."
+          onRestore={restore}
+          onCancel={() => setRestoring(null)}
+        />
+      )}
     </div>
   );
 }

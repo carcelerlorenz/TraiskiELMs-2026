@@ -54,7 +54,7 @@ function PasswordField({
   );
 }
 
-function ChangePasswordPage({ onPasswordChanged, onContinue }) {
+function ChangePasswordPage({ account, onPasswordChanged, onContinue }) {
   const [form, setForm] = useState({ password: "", confirmPassword: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
@@ -141,7 +141,7 @@ function ChangePasswordPage({ onPasswordChanged, onContinue }) {
               </div>
             </div>
 
-            <FirstLoginSteps current={1} />
+            <FirstLoginSteps current="password" linkApp={Boolean(account?.mustLinkAuthenticator)} addGmail={Boolean(account?.willAddGmail)} />
                 <div className="mt-6 flex items-center gap-3">
                   <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-red-50 text-school-red">
                     <KeyRound className="h-6 w-6" />

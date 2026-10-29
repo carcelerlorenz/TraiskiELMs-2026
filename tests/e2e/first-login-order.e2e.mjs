@@ -1,7 +1,8 @@
 // Browser test: the order of a first login. Run from tests/e2e (see README).
 //
-// A new account sets its own password, then links an authenticator app, and
-// only then is told it is ready. The "password changed" screen used to come
+// A new account sets its own password, then links an authenticator app, then
+// adds its Gmail or skips it for now (gmail-step.e2e.mjs covers adding one),
+// and only then is the portal open. The "password changed" screen used to come
 // between the two, which made the account look finished while the app was
 // still unlinked.
 import { createRequire } from "module";
@@ -73,7 +74,7 @@ try {
   await logIn(page, names[0], temporary);
   let body = await page.locator("body").innerText();
   check("the temporary password leads to the new-password screen", /Create a new password/.test(body), body.split("\n").slice(0, 4).join(" | "));
-  check("the step trail shows step 1", /1\.\s*New password/.test(body) && /2\.\s*Link authenticator/.test(body) && /3\.\s*Done/.test(body));
+  check("the step trail shows step 1", /1\.\s*New password/.test(body) && /2\.\s*Link authenticator/.test(body) && /3\.\s*Add Gmail/.test(body) && /4\.\s*Done/.test(body));
 
   // --- the new password must NOT be the end of it ---
   const boxes = page.locator("input[type='password']");
@@ -113,20 +114,19 @@ try {
   check("still not the portal", !/My subjects/.test(body));
 
   await page2.locator('button:has-text("I saved my backup codes")').click();
-  await page2.waitForTimeout(1500);
+  await page2.waitForTimeout(2000);
   body = await page2.locator("body").innerText();
-  check('the last screen says "Your account is ready"', /Your account is ready/.test(body), body.split("\n").slice(0, 6).join(" | "));
-  check("it says the password is saved and the app is linked", /Your new password is saved and your authenticator app is linked\./.test(body));
-  check("a student is sent to their student portal", /continue to your student portal/.test(body));
-  check("the step trail shows step 3", /3\.\s*Done/.test(body));
-  check('the button still says "Continue to Portal"', (await page2.locator('button:has-text("Continue to Portal")').count()) === 1);
+  check("after the backup codes comes the Gmail step, not the ready screen", /Insert your Gmail for authentication/.test(body) && !/Your account is ready/.test(body), body.split("\n").slice(0, 6).join(" | "));
+  check("the step trail shows step 3", /3\.\s*Add Gmail/.test(body));
+  check("still not the portal", !/My subjects/.test(body));
 
-  await page2.locator('button:has-text("Continue to Portal")').click();
-  await page2.waitForTimeout(3500);
-  body = await page2.locator("body").innerText();
-  check("Continue to Portal opens the portal", /My subjects|Dashboard/.test(body), page2.url());
+  // The Gmail is required: no "Skip for now" (gmail-step.e2e.mjs adds one).
+  check("the Gmail step cannot be skipped", (await page2.locator('button:has-text("Skip for now")').count()) === 0);
   const [[done]] = await db.query("SELECT must_change_password, totp_secret FROM user_profiles WHERE user_id = ?", [studentId]);
-  check("the account is finished: password changed and app linked", done.must_change_password === 0 && Boolean(done.totp_secret));
+  check("password changed and app linked", done.must_change_password === 0 && Boolean(done.totp_secret));
+  await page2.goto("http://localhost:5173/dashboard", { waitUntil: "networkidle" });
+  await page2.waitForTimeout(2500);
+  check("typing /dashboard does not open the portal before the Gmail", !/My subjects/.test(await page2.locator("body").innerText()));
   await second.close();
 
   // ---------------------------------------------------------- a teacher
@@ -147,10 +147,9 @@ try {
   await page3.locator("input").last().fill(codeNow(tp.totp_pending_secret));
   await page3.waitForTimeout(3500);
   await page3.locator('button:has-text("I saved my backup codes")').click();
-  await page3.waitForTimeout(1500);
-  const t2 = await page3.locator("body").innerText();
-  check("teacher: the last screen is the ready one", /Your account is ready/.test(t2));
-  check('teacher: it says "teacher portal"', /continue to your teacher portal/.test(t2), (t2.match(/continue to your \w+ portal/) ?? ["(not found)"])[0]);
+  await page3.waitForTimeout(2000);
+  check("teacher: the Gmail step follows", /Insert your Gmail for authentication/.test(await page3.locator("body").innerText()));
+  check("teacher: no Skip for now", (await page3.locator('button:has-text("Skip for now")').count()) === 0);
   await third.close();
 
   check("no page errors", errors.length === 0, errors.join(" | "));

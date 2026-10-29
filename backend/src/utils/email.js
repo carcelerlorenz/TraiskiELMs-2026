@@ -38,7 +38,7 @@ const from = process.env.EMAIL_FROM || process.env.GMAIL_USER || process.env.SMT
 
 export class EmailError extends Error {}
 
-// Sends one email: plain text, plus `html` and inline `attachments` (the logo)
+// Sends one email: plain text, plus `html` and any `attachments`
 // when given. `only` limits it to one provider (for tests).
 export async function sendEmail(to, subject, text, { html, attachments, only } = {}) {
     const providers = only ? emailProviders.filter((provider) => provider.name === only) : emailProviders;

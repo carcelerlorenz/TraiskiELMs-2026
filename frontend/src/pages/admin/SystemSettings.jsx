@@ -5,6 +5,7 @@ import { FeedbackBanner } from "../../components/UIFeedback";
 import API from "../../utils/api";
 import { apiErrorMessage } from "../../utils/adminApi";
 import SettingsLockGate from "./SettingsLockGate";
+import { CleanupApprovals } from "./StorageCleanup";
 
 const peso = (value) => `₱${value.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -163,6 +164,8 @@ function SettingsContent() {
               Admin accounts are created and changed only by the System Owner, in User Management.
             </p>
           </section>
+
+          <CleanupApprovals />
         </div>
       )}
       {!data && !error && <p className="text-sm text-stone-500">Loading...</p>}

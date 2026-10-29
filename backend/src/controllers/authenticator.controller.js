@@ -7,7 +7,6 @@ import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 import { backupCodesLeft, newBackupCodes, removeBackupCodes } from "../utils/backupCodes.js";
 import { advanceLogin } from "./auth.controller.js";
 import { messages } from "../utils/messages.js";
-import { setupGrace, useSetupGrace } from "../utils/authenticatorGrace.js";
 import { getOtpChannel } from "../utils/otpChannel.js";
 import { otpMethodsFor } from "../utils/otpMethods.js";
 
@@ -129,7 +128,6 @@ export async function confirmAuthenticator(req, res) {
         if (req.user.pending) {
             return await advanceLogin(req, res, {
                 method: "authenticator",
-                satisfied: ["authenticator"],
                 extra: { backup_codes: backupCodes }
             });
         }
@@ -180,28 +178,5 @@ export async function renewBackupCodes(req, res) {
         if (dbErrorResponse(res, error)) return;
         console.error("Backup codes error:", error);
         fail(res, 500, "Failed to create backup codes.");
-    }
-}
-
-// POST /auth/authenticator/skip: "Set up later" during login. Opens the
-// portal with the password only while the grace lasts (utils/authenticatorGrace.js).
-export async function skipAuthenticatorSetup(req, res) {
-    try {
-        if (!req.user.pending || req.user.step !== "authenticator") return fail(res, 400, "Not available.");
-        const left = await useSetupGrace(req.user.user_id);
-        if (!left) return res.status(403).json({ success: false, code: "SETUP_REQUIRED", message: "Authenticator setup required.", data: await setupGrace(req.user.user_id) });
-        await logActivity(req, "Authenticator setup skipped", req.user.username, "Security");
-        await notifyBySchoolMail(req.user.user_id, schoolMailNotices.authenticatorSetupPending(left));
-        // "Set up later": this step is met for now (the app stays unlinked),
-        // so the next step follows, or the portal opens.
-        return await advanceLogin(req, res, {
-            method: "password",
-            satisfied: ["authenticator"],
-            extra: left
-        });
-    } catch (error) {
-        if (dbErrorResponse(res, error)) return;
-        console.error("Skip authenticator setup error:", error);
-        fail(res, 500, messages.connection);
     }
 }

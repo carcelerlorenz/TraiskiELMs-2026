@@ -94,7 +94,7 @@ async function sendGmailCode(challenge, gmail) {
         minutes: codeLifetimeMinutes,
         warning: "If you didn't request this, you can ignore this email.",
     });
-    await sendEmail(gmail, "Your TraiSki account recovery code", message.text, { html: message.html, attachments: message.attachments });
+    await sendEmail(gmail, "Your TraiSki account recovery code", message.text, { html: message.html });
     return code;
 }
 

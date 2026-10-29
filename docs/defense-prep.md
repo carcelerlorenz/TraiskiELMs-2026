@@ -176,7 +176,7 @@ Answers describe how TraiSki actually works (checked in the code).
 ### 4. System flow
 
 17. **Walk us through account creation to first login.** Admin creates the account (or imports Excel) with a temporary password (12 characters from the form; Excel imports give students 10). The student gets a School Mail welcome. At first login: password → forced password change → link an authenticator app (QR code) → 8 backup codes → portal.
-18. **What if the student can't link an app right away?** "Set up later" inside "Use another method": up to 7 days or 5 logins, then setup is required (`AUTH_SETUP_GRACE_DAYS`, `AUTH_SETUP_GRACE_LOGINS`).
+18. **What if the student can't link an app right away?** They can't get in without it: linking the app, then adding and confirming their Gmail, is required at the first login, with no "Set up later" and no text code in its place. This stops someone who knows only a temporary password and types any mobile number from getting in. A student without a phone gets help from the adviser, who can link the app with them; a lost phone later is covered by backup codes, "Send to your registered email", or the admin removing the app so it can be linked again.
 19. **Assignment to gradebook?** Teacher gives an assignment (points, due date, competency) → student submits (file or text) → teacher grades with feedback → student is notified → the gradebook and mastery update.
 20. **How is mastery connected?** Each activity is tagged with a competency; mastery is the student's points ÷ possible points on that competency's activities.
 

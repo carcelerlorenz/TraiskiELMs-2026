@@ -13,11 +13,11 @@ import {
     setSignInPhone,
     updateMe,
     verifySignInCode,
-    sendLinkAlternativeCode,
-    verifyLinkAlternativeCode,
+    sendGmailStepCode,
+    verifyGmailStepCode,
 } from "../controllers/auth.controller.js";
 import { emailRecoveryCode, resendRecoveryCode, setRecoveredPassword, startRecovery, textRecoveryCode, verifyRecoveryCode } from "../controllers/recovery.controller.js";
-import { confirmAuthenticator, getAuthenticator, getLoginMethod, removeAuthenticator, renewBackupCodes, setLoginMethod, skipAuthenticatorSetup, startAuthenticatorSetup } from "../controllers/authenticator.controller.js";
+import { confirmAuthenticator, getAuthenticator, getLoginMethod, removeAuthenticator, renewBackupCodes, setLoginMethod, startAuthenticatorSetup } from "../controllers/authenticator.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
 
 const router = express.Router();
@@ -44,11 +44,11 @@ router.post("/authenticator/setup", authenticateToken, startAuthenticatorSetup);
 router.post("/authenticator/confirm", authenticateToken, confirmAuthenticator);
 router.post("/authenticator/remove", authenticateToken, removeAuthenticator);
 router.post("/authenticator/backup-codes", authenticateToken, renewBackupCodes);
-router.post("/authenticator/skip", authenticateToken, skipAuthenticatorSetup);
 router.get("/login-method", authenticateToken, getLoginMethod);
 router.post("/login-method", authenticateToken, setLoginMethod);
-router.post("/authenticator/alt/send", authenticateToken, sendLinkAlternativeCode);
-router.post("/authenticator/alt/verify", authenticateToken, verifyLinkAlternativeCode);
+// "Add your Gmail" after the app is linked (a pending login only).
+router.post("/gmail/send", authenticateToken, sendGmailStepCode);
+router.post("/gmail/verify", authenticateToken, verifyGmailStepCode);
 // Which login step is open (a pending token only): lets a refreshed page
 // come back to its step instead of trusting what the browser saved.
 router.get("/pending", authenticateToken, getPendingLogin);

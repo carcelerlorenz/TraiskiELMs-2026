@@ -76,7 +76,7 @@ export async function sendCodeByEmail(to, code, minutes) {
         minutes,
         warning: "If you did not try to log in, change your password or tell your school's TraiSki administrator.",
     });
-    await sendEmail(to, "Your TraiSki login code", message.text, { html: message.html, attachments: message.attachments, only: mailProvider(mailDriver) });
+    await sendEmail(to, "Your TraiSki login code", message.text, { html: message.html, only: mailProvider(mailDriver) });
 }
 
 // The same code to the personal Gmail. Any mail service set up may carry it:
@@ -90,7 +90,19 @@ export async function sendCodeToGmail(to, code, minutes) {
         minutes,
         warning: "If you did not try to log in, change your password or tell your school's TraiSki administrator.",
     });
-    await sendEmail(to, "Your TraiSki login code", message.text, { html: message.html, attachments: message.attachments });
+    await sendEmail(to, "Your TraiSki login code", message.text, { html: message.html });
+}
+
+// "Add your Gmail" at login: the code that proves the address is theirs.
+export async function sendGmailConfirmCode(to, code, minutes) {
+    const message = codeEmail({
+        heading: "Confirm your Gmail",
+        intro: "Enter this code in TraiSki to add this Gmail to your account. Login codes can then be sent here.",
+        code,
+        minutes,
+        warning: "If you did not try to add this Gmail to a TraiSki account, you can ignore this email.",
+    });
+    await sendEmail(to, "Confirm your Gmail for TraiSki", message.text, { html: message.html });
 }
 
 export { sendSms };

@@ -4,7 +4,7 @@
 // tests/e2e (see README).
 import { createRequire } from "module";
 import { fileURLToPath } from "url";
-import { agreeToPrivacy } from "./helpers.mjs";
+import { agreeToPrivacy, giveRestorePins, restoreWithPin, testRestorePin } from "./helpers.mjs";
 import { chromium } from "playwright-core";
 const backend = process.argv[2] ?? fileURLToPath(new URL("../../backend", import.meta.url));
 const require = createRequire(backend + "/package.json");
@@ -39,6 +39,7 @@ for (const subjectId of subjectIds) {
 }
 const [mod] = await db.query("INSERT INTO modules (class_id, title, description, lessons, position, grading_period, published, created_by) VALUES (?, 'Audit Module', '', '[]', 1, '1st Term', 1, ?)", [classIds[0], teacher]);
 await agreeToPrivacy(db);
+await giveRestorePins(db, bcrypt);
 await db.query("INSERT INTO app_settings (setting_key, setting_value) VALUES ('otp_channel', 'off') ON DUPLICATE KEY UPDATE setting_value = 'off'");
 const statusOf = async () => (await db.query("SELECT class_id, status, archived_via FROM classes WHERE class_id IN (?) ORDER BY class_id", [classIds]))[0].map((row) => `${row.status}:${row.archived_via ?? "-"}`).join(",");
 const b = await chromium.launch(); const errors = [];
@@ -89,8 +90,8 @@ try {
   const list = await p.locator("main").first().innerText();
   check("Archived Classes & Subjects: section with type, date and who", list.includes(section) && /Section/.test(list) && /2 classes/.test(list) && /by Audit Classarchivist/.test(list));
   await p.locator("main").first().locator("div.flex", { hasText: section }).getByRole("button", { name: "Restore" }).first().click(); await p.waitForTimeout(300);
-  check("restore asks first: 'Restore ZZ 11-Audit?'", (await p.getByRole("alertdialog").innerText()).includes(`Restore ${section}?`));
-  await p.getByRole("alertdialog").getByRole("button", { name: "Restore", exact: true }).click(); await p.waitForTimeout(1500);
+  check("restore asks for the PIN first: 'Restore ZZ 11-Audit?'", (await p.getByRole("dialog").innerText()).includes(`Restore ${section}?`) && (await p.locator("#restore-pin").count()) === 1);
+  await restoreWithPin(p); await p.waitForTimeout(1500);
   check("restored: 'Section restored.' and both classes active", /Section restored\./.test(await p.locator("main").first().innerText()) && await statusOf() === "active:-,active:-");
 
   // Classes tab: one class.
@@ -112,9 +113,9 @@ try {
   check("'Subject archived.' and its class goes with it", /Subject archived\./.test(await p.locator("main").first().innerText()) && await statusOf() === "inactive:subject,inactive:class");
   const newClass = await call("POST", "/classes", { name: "ZZ 11-Other", subject_id: subjectIds[0] }, adminCookie);
   check("no new class with an archived subject", newClass.json?.message === "Audit Archive Alpha is archived. Restore it first.", newClass.json?.message);
-  const restoreClass = await call("POST", "/admin/archives/restore", { type: "Class", id: classIds[1] }, adminCookie);
+  const restoreClass = await call("POST", "/admin/archives/restore", { type: "Class", id: classIds[1], restore_pin: testRestorePin }, adminCookie);
   check("the other class restores on its own", restoreClass.json?.message === "Class restored." && await statusOf() === "inactive:subject,active:-");
-  const restoreSubject = await call("POST", "/admin/archives/restore", { type: "Subject", id: subjectIds[0] }, adminCookie);
+  const restoreSubject = await call("POST", "/admin/archives/restore", { type: "Subject", id: subjectIds[0], restore_pin: testRestorePin }, adminCookie);
   check("subject restored with its class, as before", restoreSubject.json?.message === "Subject restored." && await statusOf() === "active:-,active:-");
 
   // Audit Logs.

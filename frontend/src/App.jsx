@@ -9,6 +9,7 @@ import HelpSupportPage from "./pages/student/HelpSupportPage";
 import LoginPage from "./components/LoginPage";
 import ChangePasswordPage from "./components/ChangePasswordPage";
 import LinkAuthenticatorPage from "./components/LinkAuthenticatorPage";
+import AddGmailPage from "./components/AddGmailPage";
 import PrivacyConsentPage from "./components/PrivacyConsentPage";
 import MessagesPage from "./pages/student/MessagesPage";
 import PeerLearningPage from "./pages/student/PeerLearningPage";
@@ -31,6 +32,7 @@ import LegalInformationPage from "./pages/shared/LegalInformationPage";
 import PortalLoadingScreen from "./components/PortalLoadingScreen";
 import AdminShell from "./pages/admin/AdminShell";
 import SchoolMailPage from "./pages/shared/SchoolMailPage";
+import { schoolMailRequests } from "./utils/sharedApi";
 import NotFoundPage from "./pages/shared/NotFoundPage";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "./components/UIFeedback";
 import { TeacherDataContext } from "./contexts/teacherData";
@@ -197,8 +199,7 @@ function savedStepAccount() {
       mustChangePassword: Boolean(user.mustChangePassword),
       mustAcceptPrivacy: Boolean(user.mustAcceptPrivacy),
       mustLinkAuthenticator: Boolean(user.mustLinkAuthenticator),
-      authenticatorGrace: user.authenticatorGrace ?? null,
-      authenticatorAlternatives: user.authenticatorAlternatives ?? null,
+      willAddGmail: Boolean(user.willAddGmail),
     };
   } catch {
     return null;
@@ -235,6 +236,10 @@ function App() {
   const [pendingConsentAccount, setPendingConsentAccount] = useState(() =>
     stepFromSaved(savedSignIn) === "privacy" ? savedStepAccount() : null,
   );
+  // An account with the app linked but no Gmail yet: "Add your Gmail".
+  const [pendingGmailAccount, setPendingGmailAccount] = useState(() =>
+    stepFromSaved(savedSignIn) === "gmail" ? savedStepAccount() : null,
+  );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(
     savedView?.page === "Calendar" ? savedView.selectedDate ?? null : null,
@@ -243,6 +248,8 @@ function App() {
   const [selectedCourseTab, setSelectedCourseTab] = useState(
     savedView?.page === "Modules" ? savedView.courseTab ?? "Modules" : "Modules",
   );
+  // The message the header's School Mail panel asked for, opened by the page.
+  const [openSchoolMailId, setOpenSchoolMailId] = useState(null);
   // A class or course page restored after a refresh opens once its data has loaded.
   const [pendingRestore, setPendingRestore] = useState(
     savedView?.page === "Class Workspace" || savedView?.subjectCode ? savedView : null,
@@ -287,15 +294,16 @@ function App() {
     deleteNotification,
     unreadMessages,
     unreadSchoolMail,
+    schoolMail,
     peerHasNew,
     markPeerSeen,
     refreshActivity,
   } = usePortalActivity(sessionKey, { withMessages: userRole !== "admin" });
-  // Menu badges: unread School Mail for everyone; unread chats and new Peer
-  // Learning activity for students and teachers.
+  // Menu badges: unread chats and new Peer Learning activity for students and
+  // teachers. School Mail has its own button in the header, with its own badge.
   const menuBadges = userRole === "admin"
-    ? { "School Mail": unreadSchoolMail }
-    : { Messages: unreadMessages, "Peer Learning": peerHasNew, "School Mail": unreadSchoolMail };
+    ? {}
+    : { Messages: unreadMessages, "Peer Learning": peerHasNew };
 
   if (pendingRestore) {
     if (pendingRestore.page === "Class Workspace") {
@@ -372,12 +380,12 @@ function App() {
       mustChangePassword: Boolean(user.mustChangePassword),
       mustAcceptPrivacy: Boolean(user.mustAcceptPrivacy),
       mustLinkAuthenticator: Boolean(user.mustLinkAuthenticator),
-      authenticatorGrace: user.authenticatorGrace ?? null,
-      authenticatorAlternatives: user.authenticatorAlternatives ?? null,
+      willAddGmail: Boolean(user.willAddGmail),
     };
     setPendingPasswordAccount(step === "password" ? account : null);
     setPendingConsentAccount(step === "privacy" ? account : null);
     setPendingLinkAccount(step === "authenticator" ? account : null);
+    setPendingGmailAccount(step === "gmail" ? account : null);
     if (step) {
       setIsAuthenticated(false);
       setPendingRestore(null);
@@ -394,6 +402,7 @@ function App() {
     setPendingPasswordAccount(null);
     setPendingLinkAccount(null);
     setPendingConsentAccount(null);
+    setPendingGmailAccount(null);
     setSidebarOpen(false);
     setIsAuthenticated(false);
     window.history.replaceState(
@@ -670,9 +679,8 @@ function App() {
       role: user.role ? user.role.toLowerCase() : "student",
       mustChangePassword: user.mustChangePassword || false,
       mustLinkAuthenticator: user.mustLinkAuthenticator || false,
+      willAddGmail: user.willAddGmail || false,
       mustAcceptPrivacy: user.mustAcceptPrivacy || false,
-      authenticatorGrace: user.authenticatorGrace ?? null,
-      authenticatorAlternatives: user.authenticatorAlternatives ?? null,
     };
   };
 
@@ -817,6 +825,10 @@ function App() {
       setPendingLinkAccount(account);
       return;
     }
+    if (step === "gmail") {
+      setPendingGmailAccount(account);
+      return;
+    }
 
     enterPortal(account.role);
   };
@@ -829,7 +841,8 @@ function App() {
   };
 
   // The authenticator app is linked, a code was accepted instead, or the
-  // setup was left for later: the same answer says what follows.
+  // setup was left for later (or the Gmail added or skipped): the same
+  // answer says what follows.
   const finishLinking = (answer) => {
     nextStepRef.current = answer ?? nextStepRef.current;
     continueFromStep();
@@ -838,6 +851,15 @@ function App() {
   // open: one thing to go straight to on the page being opened —
   // { assignmentId } or { lessonId } inside a subject, or { conversationId }
   // in Messages. The calendar and the class list open their items this way.
+  // The header's School Mail panel: a message opens the page on that message,
+  // and "Mark all read" clears the badge without leaving the current page.
+  const openSchoolMail = (mailId) => {
+    setOpenSchoolMailId(mailId);
+    goToPage("School Mail");
+  };
+  const markAllSchoolMailRead = () =>
+    schoolMailRequests.markAllRead().then(refreshActivity, () => {});
+
   const goToPage = (page, subject, courseTab = "Modules", open = null) => requestNavigation(() => {
     showPortalLoading(`Getting ${page} ready`);
     if (page === "Calendar") setSelectedDate(null);
@@ -966,6 +988,18 @@ function App() {
   };
 
   if (!isAuthenticated) {
+    if (pendingGmailAccount) {
+      return (
+        <AddGmailPage
+          account={pendingGmailAccount}
+          onDone={finishLinking}
+          onLogout={() => {
+            API.post("/auth/logout").catch(() => {});
+            endSession();
+          }}
+        />
+      );
+    }
     if (pendingLinkAccount) {
       return (
         <LinkAuthenticatorPage
@@ -1036,7 +1070,7 @@ function App() {
       {loadingMessage && <PortalLoadingScreen message={loadingMessage} />}
       <Header
         onMenuClick={() => setSidebarOpen(true)}
-        menuHasNew={unreadMessages > 0 || peerHasNew || unreadSchoolMail > 0}
+        menuHasNew={unreadMessages > 0 || peerHasNew}
         onNavigate={goToPage}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((current) => !current)}
@@ -1060,6 +1094,10 @@ function App() {
         notifications={notifications}
         setNotifications={setNotifications}
         onArchiveNotification={archiveNotification}
+        schoolMail={schoolMail}
+        unreadSchoolMail={unreadSchoolMail}
+        onOpenSchoolMail={openSchoolMail}
+        onMarkAllSchoolMailRead={markAllSchoolMailRead}
       />
       <Sidebar
         activePage={activePage}
@@ -1123,7 +1161,7 @@ function App() {
               deleteNotification={deleteNotification}
             />
           ) : activePage === "School Mail" ? (
-            <SchoolMailPage onRead={refreshActivity} />
+            <SchoolMailPage onRead={refreshActivity} openMessageId={openSchoolMailId} />
           ) : userRole === "admin" ? (
             <AdminShell
               activePage={activePage}

@@ -82,9 +82,16 @@ hot days).
 - **Authenticator app** (students and teachers): after the password, a 6-digit
   code from Google Authenticator or Microsoft Authenticator. At first login the
   account links an app with a QR code and gets 8 backup codes (each works
-  once). **Set up later** (under "Use another method") allows a few logins
-  without it: 7 days or 5 logins (`AUTH_SETUP_GRACE_DAYS`,
-  `AUTH_SETUP_GRACE_LOGINS`), then setup is required.
+  once). Linking it is required on every `OTP_CHANNEL` except `off`: there
+  is no "Set up later" and no text code in place of the app. Next the person
+  adds their own Gmail and confirms it with a code sent to it; login codes
+  can then go there ("Send to your registered email"). The first login is
+  New password, Link authenticator, Add Gmail, Done, with nothing skippable.
+- **Restore PIN** (admins): restoring an archived account, section, class or
+  subject asks for the admin's own 6-digit PIN, like Messenger's PIN for
+  encrypted chats. It is made at the first restore with the account password
+  and kept only as a hash; 5 wrong PINs lock restoring for 15 minutes, and a
+  forgotten PIN is replaced with the password (migration 064).
 - **Use another method**: authenticator app, backup code, a code by text or by
   email, but only the methods that can really deliver a code are shown (see
   `OTP_METHODS` below). Text codes need an approved SMS service; email codes
@@ -152,7 +159,6 @@ The main ones:
 | `JWT_SECRET` | Long random secret that signs sign-in tokens (32+ characters) |
 | `OTP_CHANNEL` | Second login step: `authenticator` (default), `sms`, `demo` (code shown on screen, never in production) or `off`. The Super Admin can change it in System Settings. |
 | `OTP_METHODS` | Methods allowed under "Use another method", e.g. `authenticator,sms,email` |
-| `AUTH_SETUP_GRACE_DAYS`, `AUTH_SETUP_GRACE_LOGINS` | "Set up later" limit (7 days or 5 logins) |
 | `ADMIN_REQUIRE_OTP`, `SUPERADMIN_REQUIRE_OTP` | `true` to require login codes for admins / the Super Admin |
 | `SINGLE_SESSION` | One session per account (`true` by default) |
 | `MAIL_DRIVER` | `internal` (School Mail, default), `gmail`, `brevo` or `smtp` |

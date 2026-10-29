@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AdminModal, adminFieldClass, adminPrimaryButton, adminSecondaryButton } from "../../components/admin/AdminUI";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
+import TimeField from "../../components/TimeField";
 import { adminRequests, apiErrorMessage } from "../../utils/adminApi";
 import { clock, loadSchedule, weekdayNames } from "../../utils/schedule";
 
@@ -136,12 +137,14 @@ function ScheduleManager() {
                 {Object.entries(kindLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            <label className="text-sm font-semibold text-stone-700">Start
-              <input type="time" value={editing.start} onChange={change("start")} className={adminFieldClass} />
-            </label>
-            <label className="text-sm font-semibold text-stone-700">End
-              <input type="time" value={editing.end} onChange={change("end")} className={adminFieldClass} />
-            </label>
+            <div className="text-sm font-semibold text-stone-700">
+              <label htmlFor="slot-start">Start</label>
+              <TimeField id="slot-start" value={editing.start} onChange={(start) => setEditing((current) => ({ ...current, start }))} />
+            </div>
+            <div className="text-sm font-semibold text-stone-700">
+              <label htmlFor="slot-end">End</label>
+              <TimeField id="slot-end" value={editing.end} onChange={(end) => setEditing((current) => ({ ...current, end }))} />
+            </div>
             {editing.kind !== "break" && (
               <>
                 <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Subject (class)

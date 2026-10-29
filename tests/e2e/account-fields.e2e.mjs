@@ -72,12 +72,25 @@ try {
   const want = ["1. Who is this?", "2. Name", "3. Personal details", "4. Login details", "5. Contact details"];
   check("sections numbered 1-5 in order", JSON.stringify(numbered.map((t) => t.toLowerCase())) === JSON.stringify(want.map((t) => t.toLowerCase())), JSON.stringify(numbered));
 
+  // The birthdate is TraiSki's own date picker (components/DateField.jsx):
+  // open it, choose the year and month, click the day.
+  const pickDate = async (selector, iso) => {
+    const [year, month, day] = iso.split("-").map(Number);
+    await page.locator(selector).click();
+    const picker = page.locator('[role="dialog"][aria-label="Choose a date"]');
+    await picker.locator('select[aria-label="Year"]').selectOption(String(year));
+    await picker.locator('select[aria-label="Month"]').selectOption(String(month - 1));
+    const label = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" }).format(new Date(year, month - 1, day));
+    await picker.locator(`button[aria-label="${label}"]`).click();
+    await page.waitForTimeout(200);
+  };
+
   // ------------------------------------------------- nothing shouts yet
   const atOpen = await page.locator('[role="alert"]').allInnerTexts();
   check("no errors when the modal first opens", atOpen.length === 0, JSON.stringify(atOpen));
 
   // ------------------------------------------------- the age works itself out
-  await page.locator("#account-birthdate").fill("2009-03-14");
+  await pickDate("#account-birthdate", "2009-03-14");
   await page.locator("#account-firstName").click();
   await page.waitForTimeout(600);
   const ageBox = await page.locator("#account-birthdate").evaluate((el) => {
@@ -133,7 +146,7 @@ try {
   await page.waitForTimeout(300);
   check("ticking N/A shows N/A and locks the field", (await page.locator("#account-middleName").inputValue()) === "N/A" && await page.locator("#account-middleName").isDisabled());
   await page.locator("#account-suffix").selectOption("");
-  await page.locator("#account-birthdate").fill("1990-07-02");
+  await pickDate("#account-birthdate", "1990-07-02");
   await sexButton("Female").click();
   await fill({ "#account-employeeId": "4512999", "#account-gmail": "zz.audit.teacher@gmail.com", "#account-contactNumber": "9171234569" });
   await page.locator("#account-username").fill("zz.audit.teacher");
@@ -170,7 +183,7 @@ try {
   await page.waitForTimeout(1800);
   check("edit form: the middle name is filled in", (await page.locator("#account-middleName").inputValue()) === "Manuel");
   check("edit form: the suffix is selected", (await page.locator("#account-suffix").inputValue()) === "Jr.");
-  check("edit form: the birthdate is filled in", (await page.locator("#account-birthdate").inputValue()) === "2009-03-14");
+  check("edit form: the birthdate is filled in", /March 14, 2009/.test(await page.locator("#account-birthdate").innerText()));
   check("edit form: the personal Gmail is filled in", (await page.locator("#account-gmail").inputValue()) === "zz.audit.student@gmail.com");
   check("edit form: sex is selected", (await page.getByRole("radio", { name: "Male", exact: true }).getAttribute("aria-checked")) === "true");
   await page.keyboard.press("Escape");

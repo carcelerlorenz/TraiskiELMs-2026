@@ -10,6 +10,7 @@ import {
   adminSecondaryButton,
 } from "../../components/admin/AdminUI";
 import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
+import DateField from "../../components/DateField";
 import SlideCard from "../../components/SlideCard";
 import { apiErrorMessage } from "../../utils/adminApi";
 import { formatEventDate, slideRequests } from "../../utils/slidesApi";
@@ -204,24 +205,24 @@ function SlideForm({ slide, onClose, onSaved }) {
             Details <span className="font-normal text-stone-500">(optional, {form.details.length}/200)</span>
             <textarea rows="2" value={form.details} maxLength={200} onChange={(event) => set({ details: event.target.value })} placeholder="e.g. Wear your PE uniform. Program starts at 8:00 AM in the covered court." className={`${adminFieldClass} resize-none`} />
           </label>
-          <label className="text-sm font-semibold text-stone-700">
-            Event date <span className="font-normal text-stone-500">(optional)</span>
-            <input type="date" value={form.eventDate} onChange={(event) => set({ eventDate: event.target.value })} className={adminFieldClass} />
-          </label>
+          <div className="text-sm font-semibold text-stone-700">
+            <label htmlFor="slide-event-date">Event date <span className="font-normal text-stone-500">(optional)</span></label>
+            <DateField id="slide-event-date" value={form.eventDate} onChange={(eventDate) => set({ eventDate })} />
+          </div>
           <label className="text-sm font-semibold text-stone-700">
             Who sees it
             <select value={form.audience} onChange={(event) => set({ audience: event.target.value })} className={adminFieldClass}>
               {Object.entries(audienceLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <label className="text-sm font-semibold text-stone-700">
-            Show from <span className="font-normal text-stone-500">(optional)</span>
-            <input type="date" value={form.showFrom} onChange={(event) => set({ showFrom: event.target.value })} className={adminFieldClass} />
-          </label>
-          <label className="text-sm font-semibold text-stone-700">
-            Show until <span className="font-normal text-stone-500">(optional)</span>
-            <input type="date" value={form.showUntil} onChange={(event) => set({ showUntil: event.target.value })} className={adminFieldClass} />
-          </label>
+          <div className="text-sm font-semibold text-stone-700">
+            <label htmlFor="slide-show-from">Show from <span className="font-normal text-stone-500">(optional)</span></label>
+            <DateField id="slide-show-from" value={form.showFrom} max={form.showUntil || undefined} onChange={(showFrom) => set({ showFrom })} />
+          </div>
+          <div className="text-sm font-semibold text-stone-700">
+            <label htmlFor="slide-show-until">Show until <span className="font-normal text-stone-500">(optional)</span></label>
+            <DateField id="slide-show-until" value={form.showUntil} min={form.showFrom || undefined} onChange={(showUntil) => set({ showUntil })} />
+          </div>
           <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
             Link for "Learn more" <span className="font-normal text-stone-500">(optional, like the school's Facebook post)</span>
             <input maxLength={500} value={form.link} inputMode="url" onChange={(event) => set({ link: event.target.value })} placeholder="https://www.facebook.com/..." className={adminFieldClass} />

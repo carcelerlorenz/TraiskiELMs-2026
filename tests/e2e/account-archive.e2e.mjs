@@ -3,7 +3,7 @@
 // Run from tests/e2e (see README).
 import { createRequire } from "module";
 import { fileURLToPath } from "url";
-import { agreeToPrivacy } from "./helpers.mjs";
+import { agreeToPrivacy, giveRestorePins, restoreWithPin, testRestorePin } from "./helpers.mjs";
 import { chromium } from "playwright-core";
 const backend = process.argv[2] ?? fileURLToPath(new URL("../../backend", import.meta.url));
 const require = createRequire(backend + "/package.json");
@@ -24,6 +24,7 @@ const admin = await make("zz.audit.uaadmin", "Audit", "Accountadmin", "admin");
 const student = await make("zz.audit.uastudent", "Haze", "Michael", "student");
 const ids = [admin, student];
 await agreeToPrivacy(db);
+await giveRestorePins(db, bcrypt);
 await db.query("INSERT INTO app_settings (setting_key, setting_value) VALUES ('otp_channel', 'off') ON DUPLICATE KEY UPDATE setting_value = 'off'");
 const b = await chromium.launch(); const errors = [];
 try {
@@ -53,8 +54,8 @@ try {
   await main.getByRole("button", { name: "View archived" }).click(); await p.waitForTimeout(1500);
   check("View archived opens Archived Accounts", /Archived Accounts/.test(await main.innerText()) && /Haze Michael/.test(await main.innerText()));
   await main.locator("div.flex", { hasText: "zz.audit.uastudent" }).getByRole("button", { name: "Restore" }).first().click(); await p.waitForTimeout(300);
-  check("restore asks: 'Restore Haze Michael's account?'", (await p.getByRole("alertdialog").innerText()).includes("Restore Haze Michael's account?"));
-  await p.getByRole("alertdialog").getByRole("button", { name: "Restore account" }).click(); await p.waitForTimeout(1500);
+  check("restore asks for the PIN: 'Restore Haze Michael's account?'", (await p.getByRole("dialog").innerText()).includes("Restore Haze Michael's account?") && (await p.locator("#restore-pin").count()) === 1);
+  await restoreWithPin(p); await p.waitForTimeout(1500);
   check("'Haze Michael's account was restored.'", (await main.innerText()).includes("Haze Michael's account was restored."));
   const [logs] = await db.query("SELECT action FROM activity_logs WHERE created_at >= ? AND actor_id = ?", [startedAt, admin]);
   const actions = logs.map((l) => l.action);

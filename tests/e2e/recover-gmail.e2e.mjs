@@ -150,11 +150,11 @@ try {
   await page.waitForTimeout(2500);
 
   let body = await page.locator("body").innerText();
-  check('the page offers "Send a code to my Gmail"', /Send a code to my Gmail/.test(body), body.split("\n").slice(0, 8).join(" | "));
+  check('the page offers "Send to my registered email"', /Send to my registered email/.test(body), body.split("\n").slice(0, 8).join(" | "));
   check("it shows the masked Gmail under it", /•{3,}\S*@gmail\.com/.test(body), (body.match(/\S*@gmail\.com/) ?? ["(none)"])[0]);
   check("the authenticator option is untouched", /Enter a code from my authenticator app/.test(body) || !/authenticator/i.test(body));
 
-  await page.locator('label:has-text("Send a code to my Gmail")').click();
+  await page.locator('label:has-text("Send to my registered email")').click();
   await page.waitForTimeout(600);
   body = await page.locator("body").innerText();
   check("choosing it explains what will happen", /We'll send a 6-digit code to/.test(body), body.split("\n").find((l) => /6-digit/.test(l)) ?? "");
@@ -168,7 +168,7 @@ try {
   await page.locator("#recover-identifier").fill(without);
   await page.locator('button:has-text("Next")').first().click();
   await page.waitForTimeout(2500);
-  check("an account with no Gmail never sees the option", !/Send a code to my Gmail/.test(await page.locator("body").innerText()));
+  check("an account with no Gmail never sees the option", !/Send to my registered email/.test(await page.locator("body").innerText()));
 
   check("no page errors", errors.length === 0, errors.join(" | "));
 } finally {

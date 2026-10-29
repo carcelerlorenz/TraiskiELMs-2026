@@ -2,6 +2,7 @@ import {
   BookOpen,
   ChevronRight,
   CircleHelp,
+  Cloud,
   EyeOff,
   FileStack,
   GraduationCap,
@@ -12,14 +13,24 @@ import {
   UserPlus,
   UsersRound,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 import {
   AdminPageHeader,
   AdminStatCard,
   AdminStatusBadge,
 } from "../../components/admin/AdminUI";
 import SubmissionsBySubject from "./SubmissionsBySubject";
+import StorageCard from "./StorageCard";
+import { adminRequests } from "../../utils/adminApi";
 
 function AdminDashboard({ store, onNavigate }) {
+  // Cloud storage: null while loading, "failed" when it could not be read.
+  const [storage, setStorage] = useState(null);
+  useEffect(() => {
+    adminRequests.storage().then(setStorage, () => setStorage("failed"));
+  }, []);
+  // Storage near its limit goes first in "Needs your attention".
+  const storageAlert = storage && storage !== "failed" && storage.level !== "ok" ? storage : null;
   const students = store.users.filter((user) => user.role === "Student");
   const teachers = store.users.filter((user) => user.role === "Teacher");
   const activeModules = store.content.filter(
@@ -85,7 +96,19 @@ function AdminDashboard({ store, onNavigate }) {
             <h2 className="text-xl font-semibold text-stone-900">Needs your attention</h2>
           </div>
         </header>
-        {attention.length === 0 ? (
+        {storageAlert && (
+          <button type="button" onClick={() => onNavigate("Audit Logs")} className={`group flex w-full items-center gap-3 border-b border-stone-100 px-5 py-3.5 text-left ${storageAlert.level === "critical" ? "bg-red-50 hover:bg-red-100" : "hover:bg-amber-50"}`}>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-50 text-school-red">
+              <Cloud className="h-4.5 w-4.5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <b className="block text-sm text-stone-900">Cloud storage is {storageAlert.percent}% full</b>
+              <span className="block text-xs text-stone-500">Ask to remove old backups on the Cloud storage card below</span>
+            </span>
+            <span className="shrink-0 rounded-lg bg-school-red px-3 py-1.5 text-xs font-semibold text-white group-hover:bg-school-red-dark">View</span>
+          </button>
+        )}
+        {attention.length === 0 && !storageAlert ? (
           <p className="flex items-center gap-3 px-5 py-5 text-sm text-stone-600">
             <ShieldCheck className="h-5 w-5 text-emerald-600" />
             You're all caught up. Nothing is waiting for you right now.
@@ -173,6 +196,8 @@ function AdminDashboard({ store, onNavigate }) {
           </div>
         </article>
       </section>
+
+      <StorageCard status={storage} onNavigate={onNavigate} />
 
       <SubmissionsBySubject store={store} onNavigate={onNavigate} />
     </div>

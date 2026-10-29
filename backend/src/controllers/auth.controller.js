@@ -14,11 +14,10 @@ import { demoCodeAllowed, normalizePhone, phoneHint, sendSms, smsDemoMode, SmsEr
 import { messages } from "../utils/messages.js";
 import { notifyBySchoolMail, schoolMailNotices } from "../utils/schoolMail.js";
 import { getOtpChannel } from "../utils/otpChannel.js";
-import { maskPhone, otpMethodsFor, sendCodeByEmail, sendCodeToGmail, smsAvailable, smsCodeText } from "../utils/otpMethods.js";
+import { gmailAvailable, maskEmail, maskPhone, otpMethodsFor, sendCodeByEmail, sendCodeToGmail, sendGmailConfirmCode, smsAvailable, smsCodeText } from "../utils/otpMethods.js";
 import { EmailError } from "../utils/email.js";
 import { looksLikeBackupCode, useBackupCode } from "../utils/backupCodes.js";
 import { matchingStep } from "../utils/totp.js";
-import { setupGrace } from "../utils/authenticatorGrace.js";
 import { passwordOnly } from "../utils/adminLogin.js";
 import { privacyVersion, retention } from "../utils/privacy.js";
 import { endSessionRecord, loginRole, openSession, recordLogin } from "../utils/loginEvents.js";
@@ -126,7 +125,7 @@ const hashCode = (challengeId, code) => crypto.createHash("sha256").update(`${ch
 // recently (each SMS costs money). OTP_CHANNEL=demo texts nothing: the code
 // is printed here and shown on the page.
 class SendLimit extends Error {}
-async function sendSignInCode(challenge, { phone = null, email = null, gmail = null }) {
+async function sendSignInCode(challenge, { phone = null, email = null, gmail = null, confirmGmail = null }) {
     const [[recent]] = await pool.query(
         `SELECT COALESCE(SUM(sends), 0) AS sends FROM sign_in_challenges
          WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE`,
@@ -138,12 +137,14 @@ async function sendSignInCode(challenge, { phone = null, email = null, gmail = n
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
     await pool.query(
         `UPDATE sign_in_challenges
-         SET phone = ?, code_hash = ?, code_expires_at = NOW() + INTERVAL ${codeLifetimeMinutes} MINUTE,
+         SET phone = ?, gmail = ?, code_hash = ?, code_expires_at = NOW() + INTERVAL ${codeLifetimeMinutes} MINUTE,
              attempts = 0, sends = sends + 1, last_sent_at = NOW()
          WHERE challenge_id = ?`,
-        [phone, hashCode(challenge.challenge_id, code), challenge.challenge_id]
+        [phone, confirmGmail ?? gmail, hashCode(challenge.challenge_id, code), challenge.challenge_id]
     );
-    if (gmail) {
+    if (confirmGmail) {
+        await sendGmailConfirmCode(confirmGmail, code, codeLifetimeMinutes);
+    } else if (gmail) {
         await sendCodeToGmail(gmail, code, codeLifetimeMinutes);
     } else if (email) {
         await sendCodeByEmail(email, code, codeLifetimeMinutes);
@@ -447,60 +448,83 @@ async function verifyAppSignIn(req, res) {
     return await finishSignIn(res, user, Boolean(challenge.remember), { method: appMethod });
 }
 
-// "Use another method" on the "Link an authenticator app" screen (a
-// setup-only session): a code by text or email instead of the app.
-// POST /auth/authenticator/alt/send  body: { method: "sms" | "email", challenge? }
-export async function sendLinkAlternativeCode(req, res) {
+// "Add your Gmail", the step after the authenticator app is linked. The
+// Gmail typed is saved only once the code sent to it comes back, so a typo
+// never becomes the address login codes go to.
+const gmailStepOnly = (req) => req.user.pending && req.user.step === "gmail";
+
+// A Gmail another account already has. Accounts share no Gmail
+// (idx_users_recovery_email, migration 057).
+async function gmailTaken(gmail, userId) {
+    const [[same]] = await pool.query("SELECT 1 AS found FROM users WHERE LOWER(recovery_email) = ? AND user_id <> ?", [gmail, userId]);
+    return Boolean(same);
+}
+
+// POST /auth/gmail/send  body: { gmail, challenge? }
+// A new address, or the same one again after 60 seconds ("Resend code").
+export async function sendGmailStepCode(req, res) {
     try {
-        if (!req.user.pending || req.user.step !== "authenticator") return notAvailable(res);
-        const method = sentMethods.includes(req.body.method) ? req.body.method : "sms";
-        const available = await otpMethodsFor(req.user.user_id, await getOtpChannel());
-        if (!available.hints[method]) return notAvailable(res);
+        if (!gmailStepOnly(req) || !gmailAvailable()) return notAvailable(res);
+        const gmail = String(req.body.gmail ?? "").trim().toLowerCase();
+        if (!gmail || gmail.length > 150 || !/^[^\s@]+@gmail\.com$/.test(gmail)) {
+            return res.status(400).json({ success: false, message: "Enter a Gmail address that ends in @gmail.com." });
+        }
+        if (await gmailTaken(gmail, req.user.user_id)) {
+            return res.status(409).json({ success: false, message: "This Gmail is already used by another account." });
+        }
         let challenge = await findChallenge(req.body.challenge);
         if (challenge && challenge.user_id !== req.user.user_id) challenge = null;
-        if (challenge && challenge.last_sent_at && Number(challenge.seconds_since_send) < resendWaitSeconds) return waitBeforeResend(res, challenge);
+        // Waiting applies to the same address; a corrected one goes at once
+        // (the per-login and per-15-minute limits still count it).
+        if (challenge && challenge.gmail === gmail && challenge.last_sent_at && Number(challenge.seconds_since_send) < resendWaitSeconds) return waitBeforeResend(res, challenge);
         if (!challenge && await codesBlocked(req.user.user_id)) return blockedAnswer(res);
         challenge ??= await newChallenge(req.user.user_id, Boolean(req.user.rm));
-        return await sendCodeAnswer(req, res, challenge, method, available);
+        await sendSignInCode(challenge, { confirmGmail: gmail });
+        res.json({
+            success: true,
+            message: "Code sent.",
+            data: { challenge: challenge.challenge_id, sent_to: maskEmail(gmail), expires_minutes: codeLifetimeMinutes, resend_after: resendWaitSeconds }
+        });
     } catch (error) {
         if (sendProblem(res, error)) return;
         if (dbErrorResponse(res, error)) return;
-        console.error("Link alternative code error:", error);
+        console.error("Gmail step send error:", error);
         res.status(500).json({ success: false, message: "Unable to send code." });
     }
 }
 
-// POST /auth/authenticator/alt/verify  body: { challenge, code }
-// The right code opens the portal without linking an app.
-export async function verifyLinkAlternativeCode(req, res) {
+// POST /auth/gmail/verify  body: { challenge, code }
+// The right code saves the Gmail; the next step follows, or the portal opens.
+export async function verifyGmailStepCode(req, res) {
     try {
-        if (!req.user.pending || req.user.step !== "authenticator") return notAvailable(res);
+        if (!gmailStepOnly(req)) return notAvailable(res);
         const challenge = await findChallenge(req.body.challenge);
-        if (!challenge || challenge.user_id !== req.user.user_id) return challengeExpired(res);
-        const codeMethod = challenge.phone ? "sms" : "email";
+        if (!challenge || challenge.user_id !== req.user.user_id || !challenge.gmail) return challengeExpired(res);
         const problem = await wrongCode(challenge, req.body.code);
-        if (problem) {
-            if (problem.status !== 410) await recordLogin(req, { userId: challenge.user_id, result: "failed", reason: "wrong_code", method: codeMethod });
-            return res.status(problem.status).json(problem.body);
+        if (problem) return res.status(problem.status).json(problem.body);
+        if (await gmailTaken(challenge.gmail, req.user.user_id)) {
+            return res.status(409).json({ success: false, message: "This Gmail is already used by another account." });
         }
+        await pool.query("UPDATE users SET recovery_email = ? WHERE user_id = ?", [challenge.gmail, req.user.user_id]);
         await pool.query("DELETE FROM sign_in_challenges WHERE challenge_id = ?", [challenge.challenge_id]);
-        await logActivity(req, challenge.phone ? "Logged in with a text code" : "Logged in with an email code", req.user.username, "Security");
-        // A code sent instead of the app proves this login; the app may be
-        // linked another time, and the "Set up later" allowance is untouched.
-        // Any step still open comes next, and only then does the portal open.
-        return await advanceLogin(req, res, { method: codeMethod, satisfied: ["authenticator"] });
+        await logActivity(req, "Personal Gmail added", `${req.user.username} • ${maskEmail(challenge.gmail)}`, "Security");
+        return await advanceLogin(req, res);
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
-        console.error("Link alternative verify error:", error);
+        console.error("Gmail step verify error:", error);
         res.status(500).json({ success: false, message: messages.connection });
     }
 }
 
+
 // What this login still has to do before the portal opens, read from the
 // account itself every time (never from the page or the token): change a
 // temporary password, agree to the Privacy Notice and Terms of Use, link an
-// authenticator app. The authenticator step is the same test the password
-// step makes: no app linked, and no code that could be delivered instead.
+// authenticator app, add a Gmail. The authenticator step is the same test the
+// password step makes: no app linked, and no code that could be delivered
+// instead. The Gmail step follows a linked app: an account with the app but
+// no personal Gmail is asked for one, so "Use another method" can send a code
+// to it ("Send to your registered email"). It needs a mail service set up.
 async function loginRequirements(userId, role, superAdmin) {
     const [[profile]] = await pool.query(
         "SELECT must_change_password, privacy_version FROM user_profiles WHERE user_id = ?",
@@ -510,7 +534,11 @@ async function loginRequirements(userId, role, superAdmin) {
         mustChangePassword: Boolean(profile?.must_change_password),
         mustAcceptPrivacy: profile?.privacy_version !== privacyVersion,
         mustLinkAuthenticator: false,
-        alternatives: null
+        mustAddGmail: false,
+        // Whether "Add your Gmail" comes in this login at all, now or once
+        // the app is linked: the first-login step trail shows only the
+        // steps this account will really get.
+        willAddGmail: false,
     };
     // Admins and the Super Admin log in with the password alone
     // (utils/adminLogin.js), and OTP_CHANNEL=off asks nobody for a code:
@@ -519,10 +547,14 @@ async function loginRequirements(userId, role, superAdmin) {
         const channel = await getOtpChannel();
         if (channel !== "off") {
             const { hints } = await otpMethodsFor(userId, channel);
-            if ((channel === "authenticator" && !hints.app) || (!hints.app && !hints.sms && !hints.email && !hints.gmail && !smsAvailable(channel))) {
-                requirements.mustLinkAuthenticator = true;
-                requirements.alternatives = { sms: hints.sms, email: hints.email, gmail: hints.gmail };
-            }
+            // The app is required on every channel, not only on
+            // OTP_CHANNEL=authenticator: a text code alone (sms, demo) let a
+            // new account in with just a mobile number and a new password.
+            // There is no way around linking it: no "Set up later" and no
+            // text or email code instead of the app on the link screen.
+            if (!hints.app) requirements.mustLinkAuthenticator = true;
+            requirements.mustAddGmail = hints.app && !hints.gmail && gmailAvailable();
+            requirements.willAddGmail = (hints.app || requirements.mustLinkAuthenticator) && !hints.gmail && gmailAvailable();
         }
     }
     return requirements;
@@ -542,9 +574,8 @@ async function loginAnswer(user, { superAdmin, requirements, step }) {
         mustChangePassword: requirements.mustChangePassword,
         mustAcceptPrivacy: requirements.mustAcceptPrivacy,
         mustLinkAuthenticator: requirements.mustLinkAuthenticator,
-        // "Set up later" left (null when the app does not have to be linked now).
-        authenticatorGrace: requirements.mustLinkAuthenticator ? await setupGrace(user.user_id) : null,
-        authenticatorAlternatives: requirements.mustLinkAuthenticator ? requirements.alternatives ?? { sms: null, email: null, gmail: null } : null
+        mustAddGmail: requirements.mustAddGmail,
+        willAddGmail: requirements.willAddGmail,
     };
 }
 
@@ -627,11 +658,7 @@ async function finishSignIn(res, user, remember, { method = "password" } = {}) {
 // A step has just been completed, with the pending token on the request
 // (req.user). What is left is read from the account again, so finishing one
 // step can never open the portal while another is still required.
-// satisfied: steps this request has just met another way, which the account
-// alone does not show — a text or email code accepted instead of the app
-// ("Use another method"), or "Set up later" within the grace period. Both
-// leave the app unlinked, so without this the same step would be asked again.
-export async function advanceLogin(req, res, { method = null, satisfied = [], extra = null } = {}) {
+export async function advanceLogin(req, res, { method = null, extra = null } = {}) {
     const [[user]] = await pool.query(
         "SELECT user_id, first_name, last_name, email, username, role FROM users WHERE user_id = ?",
         [req.user.user_id]
@@ -639,7 +666,6 @@ export async function advanceLogin(req, res, { method = null, satisfied = [], ex
     const remember = Boolean(req.user.rm);
     const superAdmin = await isSuperAdmin(user.user_id);
     const requirements = await loginRequirements(user.user_id, user.role, superAdmin);
-    if (satisfied.includes("authenticator")) requirements.mustLinkAuthenticator = false;
     const step = pendingStep(requirements);
     const how = method ?? req.user.m ?? "password";
     if (step) return await pendingAnswer(res, user, remember, { superAdmin, requirements, step, method: how, extra });
