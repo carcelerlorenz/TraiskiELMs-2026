@@ -11,6 +11,7 @@ import { savedUserIsOwner } from "../../utils/savedUser";
 import { buildXlsx, saveBlob } from "../../utils/xlsx";
 import schoolSeal from "../../../PHOTO/school-seal.png";
 import AccountForm from "./AccountForm";
+import useVisibleInterval from "../../hooks/useVisibleInterval";
 
 // Batch registration (backend batch.controller.js): an admin fills in the
 // same account form as Add account for up to 50 students and sends them to
@@ -283,6 +284,8 @@ export function BatchRequests({ store, refreshKey, onResend }) {
 
   const load = useCallback(() => adminRequests.batches().then(setData, (problem) => setError(apiErrorMessage(problem, "Failed to load the batch registrations."))), []);
   useEffect(() => { load(); }, [load, refreshKey]);
+  // A batch sent or decided by someone else shows up without reloading.
+  useVisibleInterval(useCallback(() => adminRequests.batches().then(setData, () => {}), []), 60_000);
 
   const decide = async (kind) => {
     setError("");

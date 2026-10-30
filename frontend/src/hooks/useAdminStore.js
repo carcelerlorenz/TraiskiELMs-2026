@@ -4,8 +4,11 @@ import {
   adminRequests,
   apiErrorMessage,
 } from "../utils/adminApi";
+import useVisibleInterval from "./useVisibleInterval";
 
 const resourceNames = Object.keys(adminLoaders);
+const autoRefreshMs = 60_000;
+const autoRefreshGapMs = 20_000;
 
 const emptyState = Object.fromEntries(resourceNames.map((name) => [name, []]));
 
@@ -43,11 +46,32 @@ export default function useAdminStore() {
     [applyResults],
   );
 
+  // When everything was last loaded (for the auto-refresh below).
+  const lastLoad = useRef(0);
+
   useEffect(() => {
+    lastLoad.current = Date.now();
     Promise.allSettled(resourceNames.map((name) => adminLoaders[name]())).then((results) =>
       applyResults(resourceNames, results),
     );
   }, [applyResults]);
+
+  // Changes made elsewhere (another admin, the Super Admin, teachers and
+  // students) appear without reloading the page: everything is checked again
+  // every 60 seconds while the tab is in front and on coming back to it, but
+  // never sooner than 20 seconds after the last load. A failed check keeps
+  // what is on screen.
+  const autoRefresh = useCallback(() => {
+    if (Date.now() - lastLoad.current < autoRefreshGapMs) return;
+    lastLoad.current = Date.now();
+    Promise.allSettled(resourceNames.map((name) => adminLoaders[name]())).then((results) => {
+      const loaded = Object.fromEntries(
+        results.flatMap((result, index) => (result.status === "fulfilled" ? [[resourceNames[index], result.value]] : [])),
+      );
+      setState((current) => ({ ...current, ...loaded }));
+    });
+  }, []);
+  useVisibleInterval(autoRefresh, autoRefreshMs);
 
   const actions = useMemo(() => {
     // Runs a write, turns failures into readable errors, then refreshes.
