@@ -11,7 +11,7 @@ const primaryButton =
 const methodButton =
   "flex w-full items-center gap-3 rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-3 py-2.5 text-left transition hover:border-school-red hover:bg-[#fef2f2] disabled:cursor-not-allowed disabled:opacity-60";
 
-const methodIcons = { app: KeyRound, backup: Ticket, sms: MessageSquareText, email: Mail, gmail: AtSign };
+const methodIcons = { app: KeyRound, backup: Ticket, sms: MessageSquareText, sms_demo: MessageSquareText, email: Mail, gmail: AtSign };
 
 // Second login step (OTP_CHANNEL, OTP_METHODS): the code from the
 // authenticator app, a backup code, or a 6-digit code sent by text, to the
@@ -30,6 +30,8 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
+  // "Text code (demo)" was picked: no SMS service yet, so it only says so.
+  const [smsDemoPicked, setSmsDemoPicked] = useState(false);
   const [waitUntil, setWaitUntil] = useState(() => Date.now() + (initialStep.resend_after ?? 0) * 1000);
   const [now, setNow] = useState(() => Date.now());
   const codeRef = useRef(null);
@@ -108,6 +110,9 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   const pick = async (key) => {
     setError("");
     setInfo("");
+    setSmsDemoPicked(key === "sms_demo");
+    // Shown as an option only: nothing is sent and it cannot log anyone in.
+    if (key === "sms_demo") return;
     setCode("");
     if (key === "app" || key === "backup") {
       setMethod(key);
@@ -128,6 +133,7 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
   const choices = [
     hints.app && { key: "app", label: "Authenticator app", detail: "Code from the app" },
     (hints.sms || step.needs_phone) && { key: "sms", label: hints.sms ? `Text code to ${hints.sms}` : "Text code", detail: hints.sms ? "6-digit code by SMS" : "Add a mobile number" },
+    hints.sms_demo != null && { key: "sms_demo", label: hints.sms_demo ? `Text code to ${hints.sms_demo} (demo)` : "Text code (demo)", detail: "Demo only: SMS is not set up yet" },
     hints.email && { key: "email", label: `Email code to ${hints.email}`, detail: "6-digit code to your school email" },
     hints.gmail && { key: "gmail", label: "Send to your registered email", detail: `6-digit code to ${hints.gmail}` },
     hints.backup > 0 && { key: "backup", label: "Backup code", detail: `${hints.backup} left` },
@@ -163,6 +169,11 @@ export default function SignInCodeStep({ step: initialStep, onSignedIn, onBack }
             );
           })}
         </ul>
+      )}
+      {showMethods && smsDemoPicked && (
+        <p role="status" className="mt-3 rounded-xl border border-[#fcd34d] bg-[#fffbeb] px-4 py-3 text-sm text-[#92400e]">
+          <b>Demo only:</b> text messages are not set up yet, so no code was sent. Choose another method to log in.
+        </p>
       )}
     </div>
   );

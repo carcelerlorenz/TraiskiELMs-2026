@@ -14,6 +14,8 @@ import {
     updateMe,
     verifySignInCode,
     sendGmailStepCode,
+    setUpGmailLater,
+    getGmailStatus,
     verifyGmailStepCode,
 } from "../controllers/auth.controller.js";
 import { emailRecoveryCode, resendRecoveryCode, setRecoveredPassword, startRecovery, textRecoveryCode, verifyRecoveryCode } from "../controllers/recovery.controller.js";
@@ -46,9 +48,12 @@ router.post("/authenticator/remove", authenticateToken, removeAuthenticator);
 router.post("/authenticator/backup-codes", authenticateToken, renewBackupCodes);
 router.get("/login-method", authenticateToken, getLoginMethod);
 router.post("/login-method", authenticateToken, setLoginMethod);
-// "Add your Gmail" after the app is linked (a pending login only).
+// "Add your Gmail" after the app is linked (a pending login), or in My
+// Profile for an account with no Gmail yet; "Set up later" skips the step.
+router.get("/gmail", authenticateToken, getGmailStatus);
 router.post("/gmail/send", authenticateToken, sendGmailStepCode);
 router.post("/gmail/verify", authenticateToken, verifyGmailStepCode);
+router.post("/gmail/later", authenticateToken, setUpGmailLater);
 // Which login step is open (a pending token only): lets a refreshed page
 // come back to its step instead of trusting what the browser saved.
 router.get("/pending", authenticateToken, getPendingLogin);

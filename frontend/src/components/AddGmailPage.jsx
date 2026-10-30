@@ -11,7 +11,8 @@ import FirstLoginSteps from "./FirstLoginSteps";
 // can then go there from "Use another method" ("Send to your registered
 // email"), for a day the phone with the app is not at hand. The server asks
 // for this step only when the account has the app and no Gmail yet.
-// It is required like the other first-login steps; there is no skipping it.
+// "Set up later" skips it: later logins do not ask again and the Gmail is
+// added in My Profile instead (components/ProfileGmail.jsx).
 // onDone(answer) moves on to whatever the server says follows (the portal,
 // usually); onLogout() goes back to the login page.
 export default function AddGmailPage({ account, onDone, onLogout }) {
@@ -75,6 +76,12 @@ export default function AddGmailPage({ account, onDone, onLogout }) {
     // Another step still open goes straight on; otherwise the account is ready.
     if (reply.data?.pending) onDone(reply.data);
     else setAnswer(reply.data ?? {});
+  };
+
+  // The login goes on without a Gmail; the server answers like a confirmed one.
+  const setUpLater = async () => {
+    const reply = await request("/auth/gmail/later");
+    if (reply) onDone(reply.data ?? {});
   };
 
   const field = "mt-2 w-full rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3 text-[#292524] outline-none focus:border-[#861f2d]";
@@ -178,7 +185,11 @@ export default function AddGmailPage({ account, onDone, onLogout }) {
                     </form>
                   )}
                 </div>
-                <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-[#f5f5f4] pt-4 text-sm">
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[#f5f5f4] pt-4 text-sm">
+                  <span className="min-w-0">
+                    <button type="button" onClick={setUpLater} disabled={busy} className={link}>Set up later</button>
+                    <span className="block text-xs text-[#78716c]">You can add it anytime in My Profile.</span>
+                  </span>
                   <button type="button" onClick={onLogout} className="rounded-xl border border-[#a8a29e] bg-[#ffffff] px-4 py-2.5 text-sm font-semibold text-[#292524] hover:bg-[#f5f5f4]">Log out</button>
                 </div>
               </>

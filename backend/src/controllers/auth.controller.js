@@ -448,10 +448,17 @@ async function verifyAppSignIn(req, res) {
     return await finishSignIn(res, user, Boolean(challenge.remember), { method: appMethod });
 }
 
-// "Add your Gmail", the step after the authenticator app is linked. The
-// Gmail typed is saved only once the code sent to it comes back, so a typo
-// never becomes the address login codes go to.
-const gmailStepOnly = (req) => req.user.pending && req.user.step === "gmail";
+// "Add your Gmail", the step after the authenticator app is linked, or later
+// in My Profile for someone who chose "Set up later". The Gmail typed is
+// saved only once the code sent to it comes back, so a typo never becomes
+// the address login codes go to. A signed-in account may only add one it
+// does not have yet: a saved Gmail is the way back into the account, and is
+// not changed from an open session.
+async function mayAddGmail(req) {
+    if (req.user.pending) return req.user.step === "gmail";
+    const [[row]] = await pool.query("SELECT recovery_email FROM users WHERE user_id = ?", [req.user.user_id]);
+    return Boolean(row) && !row.recovery_email;
+}
 
 // A Gmail another account already has. Accounts share no Gmail
 // (idx_users_recovery_email, migration 057).
@@ -464,7 +471,7 @@ async function gmailTaken(gmail, userId) {
 // A new address, or the same one again after 60 seconds ("Resend code").
 export async function sendGmailStepCode(req, res) {
     try {
-        if (!gmailStepOnly(req) || !gmailAvailable()) return notAvailable(res);
+        if (!gmailAvailable() || !(await mayAddGmail(req))) return notAvailable(res);
         const gmail = String(req.body.gmail ?? "").trim().toLowerCase();
         if (!gmail || gmail.length > 150 || !/^[^\s@]+@gmail\.com$/.test(gmail)) {
             return res.status(400).json({ success: false, message: "Enter a Gmail address that ends in @gmail.com." });
@@ -497,7 +504,7 @@ export async function sendGmailStepCode(req, res) {
 // The right code saves the Gmail; the next step follows, or the portal opens.
 export async function verifyGmailStepCode(req, res) {
     try {
-        if (!gmailStepOnly(req)) return notAvailable(res);
+        if (!(await mayAddGmail(req))) return notAvailable(res);
         const challenge = await findChallenge(req.body.challenge);
         if (!challenge || challenge.user_id !== req.user.user_id || !challenge.gmail) return challengeExpired(res);
         const problem = await wrongCode(challenge, req.body.code);
@@ -508,10 +515,45 @@ export async function verifyGmailStepCode(req, res) {
         await pool.query("UPDATE users SET recovery_email = ? WHERE user_id = ?", [challenge.gmail, req.user.user_id]);
         await pool.query("DELETE FROM sign_in_challenges WHERE challenge_id = ?", [challenge.challenge_id]);
         await logActivity(req, "Personal Gmail added", `${req.user.username} • ${maskEmail(challenge.gmail)}`, "Security");
-        return await advanceLogin(req, res);
+        if (req.user.pending) return await advanceLogin(req, res);
+        // From My Profile: the person is told in School Mail, as for any change.
+        await notifyBySchoolMail(req.user.user_id, schoolMailNotices.gmailChanged(maskEmail(challenge.gmail)));
+        res.json({ success: true, message: "Gmail saved.", data: { gmail: maskEmail(challenge.gmail) } });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
         console.error("Gmail step verify error:", error);
+        res.status(500).json({ success: false, message: messages.connection });
+    }
+}
+
+// POST /auth/gmail/later: "Set up later" on the Gmail step. The login goes on
+// without it, later logins do not ask again, and My Profile offers it.
+export async function setUpGmailLater(req, res) {
+    try {
+        if (!req.user.pending || req.user.step !== "gmail") return notAvailable(res);
+        await pool.query(
+            `INSERT INTO user_profiles (user_id, gmail_skipped_at) VALUES (?, NOW())
+             ON DUPLICATE KEY UPDATE gmail_skipped_at = COALESCE(gmail_skipped_at, NOW())`,
+            [req.user.user_id]
+        );
+        await logActivity(req, "Personal Gmail set up later", req.user.username, "Security");
+        return await advanceLogin(req, res);
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Gmail set up later error:", error);
+        res.status(500).json({ success: false, message: messages.connection });
+    }
+}
+
+// GET /auth/gmail: My Profile's "Personal Gmail": the one saved (masked), and
+// whether one can be added here (a mail service is set up).
+export async function getGmailStatus(req, res) {
+    try {
+        const [[row]] = await pool.query("SELECT recovery_email FROM users WHERE user_id = ?", [req.user.user_id]);
+        res.json({ success: true, data: { gmail: row?.recovery_email ? maskEmail(row.recovery_email) : null, available: gmailAvailable() } });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Gmail status error:", error);
         res.status(500).json({ success: false, message: messages.connection });
     }
 }
@@ -527,9 +569,11 @@ export async function verifyGmailStepCode(req, res) {
 // to it ("Send to your registered email"). It needs a mail service set up.
 async function loginRequirements(userId, role, superAdmin) {
     const [[profile]] = await pool.query(
-        "SELECT must_change_password, privacy_version FROM user_profiles WHERE user_id = ?",
+        "SELECT must_change_password, privacy_version, gmail_skipped_at FROM user_profiles WHERE user_id = ?",
         [userId]
     );
+    // "Set up later" was chosen once: the Gmail is added in My Profile instead.
+    const gmailLater = Boolean(profile?.gmail_skipped_at);
     const requirements = {
         mustChangePassword: Boolean(profile?.must_change_password),
         mustAcceptPrivacy: profile?.privacy_version !== privacyVersion,
@@ -553,8 +597,8 @@ async function loginRequirements(userId, role, superAdmin) {
             // There is no way around linking it: no "Set up later" and no
             // text or email code instead of the app on the link screen.
             if (!hints.app) requirements.mustLinkAuthenticator = true;
-            requirements.mustAddGmail = hints.app && !hints.gmail && gmailAvailable();
-            requirements.willAddGmail = (hints.app || requirements.mustLinkAuthenticator) && !hints.gmail && gmailAvailable();
+            requirements.mustAddGmail = hints.app && !hints.gmail && gmailAvailable() && !gmailLater;
+            requirements.willAddGmail = (hints.app || requirements.mustLinkAuthenticator) && !hints.gmail && gmailAvailable() && !gmailLater;
         }
     }
     return requirements;

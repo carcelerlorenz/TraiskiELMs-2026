@@ -55,9 +55,17 @@ export async function otpMethodsFor(userId, channel) {
     const email = emailAvailable() && row?.email ? row.email : null;
     const gmail = gmailAvailable() && row?.recovery_email ? String(row.recovery_email) : null;
     const app = enabledOtpMethods.has("authenticator") && Boolean(row?.totp_secret);
+    // No SMS service yet (no Semaphore / PhilSMS key): "Text code (demo)" is
+    // listed under "Use another method" to show the option, but it sends
+    // nothing and signs no one in (it is not one of the methods a code can
+    // be requested by). "" when the account has no mobile number.
+    const savedPhone = normalizePhone(row?.contact_number);
+    const smsDemo = !phone && smsDemoMode && enabledOtpMethods.has("sms") && channel !== "off"
+        ? (savedPhone ? maskPhone(savedPhone) : "")
+        : null;
     return {
         // Only masked addresses ever leave the server.
-        hints: { app, sms: phone ? maskPhone(phone) : null, email: email ? maskEmail(email) : null, gmail: gmail ? maskEmail(gmail) : null, backup: app ? Number(row.backup_left) : 0 },
+        hints: { app, sms: phone ? maskPhone(phone) : null, sms_demo: smsDemo, email: email ? maskEmail(email) : null, gmail: gmail ? maskEmail(gmail) : null, backup: app ? Number(row.backup_left) : 0 },
         phone,
         email,
         gmail,

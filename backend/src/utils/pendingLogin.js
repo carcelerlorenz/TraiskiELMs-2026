@@ -63,6 +63,8 @@ export const pendingStepRoutes = new Set([
     // then the code back.
     "POST /api/auth/gmail/send",
     "POST /api/auth/gmail/verify",
+    // "Set up later" instead: added in My Profile afterwards.
+    "POST /api/auth/gmail/later",
 ]);
 
 // The route as the set above spells it: the method and the path without its
