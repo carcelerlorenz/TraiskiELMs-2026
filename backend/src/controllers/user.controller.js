@@ -1087,8 +1087,9 @@ export async function updateUser(req, res) {
             status
         } = req.body;
 
+        // An administrator's name is filled in below (adminName).
         if (
-            !first_name ||
+            (!first_name && role !== "admin") ||
             (!last_name && role !== "admin") ||
             !email ||
             !username ||
