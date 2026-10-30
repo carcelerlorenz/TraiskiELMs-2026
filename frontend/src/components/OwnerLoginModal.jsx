@@ -111,8 +111,10 @@ export default function OwnerLoginModal({ onClose, onAuthenticate, onCodeVerifie
         </div>
 
         {codeStep ? (
-          // The login code, when SUPERADMIN_REQUIRE_OTP is on.
-          <div className="mt-6 rounded-xl bg-[#fffdf9] p-4 text-[#292524]">
+          // The login code, when SUPERADMIN_REQUIRE_OTP is on. login-screen
+          // keeps it light in the dark theme like the other login screens
+          // (index.css); without it the typed code was near-white on white.
+          <div className="login-screen mt-6 rounded-xl bg-[#fffdf9] p-4 text-[#292524]">
             <SignInCodeStep
               step={codeStep}
               onBack={(message) => {

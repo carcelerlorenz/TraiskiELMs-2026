@@ -57,31 +57,38 @@ export const ageLimits = { Student: [10, 100], Teacher: [18, 100], Admin: [18, 1
 // random temporary password instead of last name + ID.
 export const isAdminRole = (role) => role === "Admin" || role === "Super Admin";
 
+// What an administrator account is called (they have no name of their own):
+// the position, or the username when there is none. The server does the same.
+export const adminDisplayName = (user) => (user.position ?? "").trim().replace(/\s+/g, " ") || (user.username ?? "").trim();
+
 // Every problem with the form, by field ({} when it can be saved).
 export function accountErrors(user) {
   const errors = {};
+  // Administrators are not asked for a name, a birthdate or sex: the account
+  // is shown by its position, or its username.
+  const admin = isAdminRole(user.role);
   const first = user.firstName.trim();
   const last = user.lastName.trim();
   const middle = (user.middleName ?? "").trim();
-  errors.firstName = first ? nameError(first) : "First name is required.";
-  errors.lastName = last ? nameError(last) : "Last name is required.";
-  // "No middle name (N/A)" ticked: nothing is stored and the field is fine
-  // empty. Otherwise it has to be filled in.
-  if (user.noMiddleName) {
-    errors.middleName = "";
-  } else {
-    errors.middleName = middle ? nameError(middle) : "Enter a middle name or select N/A.";
-  }
-  // A suffix must be chosen, even if the choice is N/A, so the admin cannot
-  // pass over it without looking.
-  if (user.suffix === undefined || user.suffix === null) {
-    errors.suffix = "Select a suffix or N/A.";
-  } else if (user.suffix !== "" && !suffixOptions.includes(user.suffix)) {
-    errors.suffix = "Select a suffix or N/A.";
+  if (!admin) {
+    errors.firstName = first ? nameError(first) : "First name is required.";
+    errors.lastName = last ? nameError(last) : "Last name is required.";
+    // "No middle name (N/A)" ticked: nothing is stored and the field is fine
+    // empty. Otherwise it has to be filled in.
+    if (user.noMiddleName) {
+      errors.middleName = "";
+    } else {
+      errors.middleName = middle ? nameError(middle) : "Enter a middle name or select N/A.";
+    }
+    // A suffix must be chosen, even if the choice is N/A, so the admin cannot
+    // pass over it without looking.
+    if (user.suffix === undefined || user.suffix === null) {
+      errors.suffix = "Select a suffix or N/A.";
+    } else if (user.suffix !== "" && !suffixOptions.includes(user.suffix)) {
+      errors.suffix = "Select a suffix or N/A.";
+    }
   }
   // Birthdate, with the age worked out from it (never typed in, never stored).
-  // Administrators are not asked for a birthdate or sex.
-  const admin = isAdminRole(user.role);
   const birthdate = (user.birthdate ?? "").trim();
   const age = ageFrom(birthdate);
   const [minAge, maxAge] = ageLimits[user.role] ?? ageLimits.Admin;

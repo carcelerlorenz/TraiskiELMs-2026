@@ -30,7 +30,7 @@ import { BatchRegistration, BatchRequests } from "./BatchRegistration";
 import IdPhotoCard from "./IdPhotoCard";
 import AccountSecurityCard from "./AccountSecurityCard";
 import AccountForm from "./AccountForm";
-import { accountErrors, emptyAccount as emptyUser, isAdminRole, toAccountDraft } from "../../utils/accountForm";
+import { accountErrors, adminDisplayName, emptyAccount as emptyUser, isAdminRole, toAccountDraft } from "../../utils/accountForm";
 import { formatMobile } from "../../utils/phone";
 import { savedUserIsOwner } from "../../utils/savedUser";
 import UserAvatar from "../../components/UserAvatar";
@@ -133,7 +133,8 @@ function UserManagement({ store, onNavigate }) {
       setSaveError(`The temporary password is too weak. ${passwordRuleMessage}`);
       return;
     }
-    const user = { ...editing, name: fullName({ ...editing, middleName: editing.noMiddleName ? "" : editing.middleName }, { initial: true }) };
+    // Administrators are named by their position (or username).
+    const user = { ...editing, name: isAdminRole(editing.role) ? adminDisplayName(editing) : fullName({ ...editing, middleName: editing.noMiddleName ? "" : editing.middleName }, { initial: true }) };
     // A new account: confirm the role first; it can't be changed later.
     if (!user.dbId) {
       setConfirmation({

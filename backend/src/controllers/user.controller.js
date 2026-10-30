@@ -169,6 +169,8 @@ function accountProblem(body, strict = true) {
     // Blank means "N/A": the person has no middle name, which is kept as NULL.
     const middle = cleanName(middle_name);
     const mail = String(email ?? "").trim();
+    // Administrators have no name of their own (see adminName).
+    if (body.role === "admin") return loginProblem(mail, username, strict);
     if (!first) return fieldProblem("firstName", "First name is required.");
     if (!last) return fieldProblem("lastName", "Last name is required.");
     if (first.length > 50) return fieldProblem("firstName", "Maximum 50 characters.");
@@ -185,12 +187,29 @@ function accountProblem(body, strict = true) {
             return fieldProblem("suffix", "Select a suffix or N/A.");
         }
     }
+    return loginProblem(mail, username, strict);
+}
+
+// The school email and username every account has.
+function loginProblem(mail, username, strict) {
     if (!emailPattern.test(mail) || mail.length > 60) return fieldProblem("emailName", "Invalid email address.");
     if (strict && !mail.toLowerCase().endsWith(`@${schoolDomain}`)) return fieldProblem("emailName", `Email must end in @${schoolDomain}.`);
     if (!usernamePattern.test(String(username ?? "").trim())) {
         return fieldProblem("username", "Invalid username.");
     }
     return "";
+}
+
+// Administrators (Admin and Super Admin) are not asked for a name: the
+// account is shown by its position ("ICT Coordinator"), or its username when
+// it has none. Fills the name fields in place, before any check.
+function adminName(body) {
+    if (body.role !== "admin") return;
+    const position = String(body.position ?? "").trim().replace(/\s+/g, " ");
+    body.first_name = position || String(body.username ?? "").trim();
+    body.middle_name = "";
+    body.last_name = "";
+    body.suffix = "";
 }
 
 // Username, school email and (when new or changed) mobile number already used
@@ -493,6 +512,7 @@ export const newAccountPassword = (body) => (personalRole(body.role)
 // student of a batch registration (batch.controller.js). Tidies body in
 // place. Returns { problem, status } or null when it can be created.
 export async function newAccountProblem(body) {
+    adminName(body);
     body.first_name = cleanName(body.first_name);
     body.last_name = cleanName(body.last_name);
     body.middle_name = cleanName(body.middle_name);
@@ -501,7 +521,7 @@ export async function newAccountProblem(body) {
     const personal = personalRole(role);
     const password = newAccountPassword(body);
 
-    if (!first_name || !last_name || !email || !username || (!personal && !password) || !role) {
+    if (!first_name || (!last_name && role !== "admin") || !email || !username || (!personal && !password) || !role) {
         return { problem: "All fields are required.", status: 400 };
     }
     if (!["admin", "teacher", "student"].includes(role)) return { problem: "Invalid role.", status: 400 };
@@ -577,7 +597,7 @@ export async function createUser(req, res) {
 
         const hashedPassword = await bcrypt.hash(password, 10);
         const userId = await insertNewAccount(req.body, hashedPassword);
-        await logActivity(req, superAdmin ? "Super Admin account created" : "Account created", `${first_name} ${last_name}`, "User");
+        await logActivity(req, superAdmin ? "Super Admin account created" : "Account created", `${first_name} ${last_name}`.trim(), "User");
         await notifyBySchoolMail(userId, schoolMailNotices.welcome({ email: String(email).trim(), username: String(username).trim() }));
 
         const [users] = await pool.query(`${userSelect} WHERE u.user_id = ?`, [userId]);
@@ -1069,7 +1089,7 @@ export async function updateUser(req, res) {
 
         if (
             !first_name ||
-            !last_name ||
+            (!last_name && role !== "admin") ||
             !email ||
             !username ||
             !role ||
@@ -1101,7 +1121,7 @@ export async function updateUser(req, res) {
 
         // A permanently deleted (anonymized) account can't be edited.
         const [existingUser] = await pool.query(
-            "SELECT u.user_id, u.status, u.role, u.recovery_email FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ? AND p.deleted_at IS NULL",
+            "SELECT u.user_id, u.status, u.role, u.recovery_email, u.first_name, u.last_name FROM users u LEFT JOIN user_profiles p ON p.user_id = u.user_id WHERE u.user_id = ? AND p.deleted_at IS NULL",
             [id]
         );
 
@@ -1115,11 +1135,19 @@ export async function updateUser(req, res) {
         if (role !== existingUser[0].role) {
             return res.status(400).json({ success: false, message: "Role can't be changed." });
         }
+        const fullEdit = req.body.profile !== false;
+        // An administrator's name follows their position (or username); a
+        // status-only change (archive, restore) leaves it as it is.
+        if (fullEdit) {
+            adminName(req.body);
+        } else if (role === "admin") {
+            req.body.first_name = existingUser[0].first_name;
+            req.body.last_name = existingUser[0].last_name;
+        }
         req.body.first_name = cleanName(req.body.first_name);
         req.body.last_name = cleanName(req.body.last_name);
         req.body.middle_name = cleanName(req.body.middle_name);
 
-        const fullEdit = req.body.profile !== false;
         const problem = accountProblem(req.body, fullEdit)
             || (fullEdit ? personalProblem(req.body) : "")
             || (fullEdit ? gmailProblem(req.body.recovery_email, role) : "")
@@ -1192,7 +1220,7 @@ export async function updateUser(req, res) {
             }
         }
 
-        const name = `${first_name} ${last_name}`;
+        const name = `${req.body.first_name} ${req.body.last_name}`.trim();
         const previousStatus = existingUser[0].status;
         await logActivity(
             req,

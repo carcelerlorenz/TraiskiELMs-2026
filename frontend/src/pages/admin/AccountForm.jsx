@@ -3,7 +3,7 @@ import { Crown, GraduationCap, Presentation, ShieldCheck } from "lucide-react";
 import { savedUserIsOwner } from "../../utils/savedUser";
 import { AdminFieldGroup, AdminModal, adminFieldClass, adminGroupInputClass, adminPrimaryButton, adminSecondaryButton } from "../../components/admin/AdminUI";
 import { ageFrom, schoolDomain, suffixOptions, suggestUsername } from "../../utils/accountHelpers";
-import { accountErrors, accountFieldOrder, isAdminRole, nameCharactersOnly, personalTemporaryPassword, tidyName } from "../../utils/accountForm";
+import { accountErrors, accountFieldOrder, adminDisplayName, isAdminRole, nameCharactersOnly, personalTemporaryPassword, tidyName } from "../../utils/accountForm";
 import { adminRequests } from "../../utils/adminApi";
 import { localMobile, meetsPhoneRule } from "../../utils/phone";
 import DateField from "../../components/DateField";
@@ -215,13 +215,13 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
         ? "Fill in last name"
         : `Fill in ${personalNumberLabel}`;
 
-  // Administrators: no birthdate or sex, but a position and a required Gmail.
+  // Administrators: no name, birthdate or sex; a position (it names the
+  // account, or the username does) and a required Gmail.
   const admin = isAdminRole(draft.role);
   // The form's parts, numbered in the order this account's form shows them.
   const sectionTitles = [
     ...(isNew && !batch ? ["Account type"] : []),
-    "Full name",
-    ...(admin ? [] : ["Personal information"]),
+    ...(admin ? ["Position"] : ["Full name", "Personal information"]),
     "Login details",
     "Contact information",
   ];
@@ -236,7 +236,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
   return (
     <AdminModal
       eyebrow={batch ? "Batch registration" : isNew ? "New account" : "Edit account"}
-      title={batch ? batch.title : isNew ? "Create an account" : `${draft.firstName} ${draft.lastName}`.trim() || "Edit account"}
+      title={batch ? batch.title : isNew ? "Create an account" : (admin ? adminDisplayName(draft) : `${draft.firstName} ${draft.lastName}`.trim()) || "Edit account"}
       onClose={onClose}
       footer={
         <>
@@ -286,6 +286,14 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
         </section>
         )}
 
+        {admin ? (
+          <section>
+            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">{heading("Position")}</p>
+            <Field id="account-position" label="Position" hint="(optional)" error={errors.position} note={limitNote(draft.position ?? "", 80) || "Shown as the account's name, e.g. ICT Coordinator. Without one, the username is shown."} className="mt-2">
+              <input {...inputProps("position")} maxLength={80} value={draft.position ?? ""} onChange={(event) => set({ position: event.target.value })} onBlur={() => touch("position")} placeholder="e.g. ICT Coordinator" />
+            </Field>
+          </section>
+        ) : (
         <section>
           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">{heading("Full name")}</p>
           <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -348,7 +356,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
               {/* One class adviser per section (the section's other teachers
                   are its subject teachers, from Classes & Subjects). Picking a
                   section that has one replaces them, after the warning below. */}
-              <Field id="account-advisory" label="Advisory class" hint="(optional)" error={errors.advisory} note={advisoryTakenBy ? "" : "The section this teacher is class adviser of. They can still teach subjects in other sections and grades."}>
+              <Field id="account-advisory" label="Advisory section" hint="(optional)" error={errors.advisory} note={advisoryTakenBy ? "" : "Their main (homeroom) section. They can still teach classes in other grades and sections."}>
                 <select
                   {...inputProps("advisory")}
                   value={draft.advisory ?? ""}
@@ -368,7 +376,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
                         const takenByOther = section.adviser_id && Number(section.adviser_id) !== Number(draft.dbId ?? 0);
                         return (
                           <option key={section.name} value={section.name}>
-                            {section.name}{takenByOther ? ` (current adviser: ${section.adviser})` : ""}
+                            {section.name}{takenByOther ? ` (adviser: ${section.adviser})` : ""}
                           </option>
                         );
                       })}
@@ -382,14 +390,9 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
                 </p>
               )}
             </div>
-          ) : admin ? (
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field id="account-position" label="Position" hint="(optional)" error={errors.position} note={limitNote(draft.position ?? "", 80)}>
-                <input {...inputProps("position")} maxLength={80} value={draft.position ?? ""} onChange={(event) => set({ position: event.target.value })} onBlur={() => touch("position")} placeholder="e.g. ICT Coordinator" />
-              </Field>
-            </div>
           ) : null}
         </section>
+        )}
 
         {/* Administrators are not asked for a birthdate or sex. */}
         {!admin && (
@@ -440,7 +443,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
 
         <section className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">{heading("Login details")}</p>
-          <p className="mt-1 text-xs text-stone-500">{isNew ? "The username and school email are made from the name; you can change them." : "What this person types to log in."}</p>
+          <p className="mt-1 text-xs text-stone-500">{!isNew ? "What this person types to log in." : admin ? "Type the username; the school email follows it." : "The username and school email are made from the name; you can change them."}</p>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field id="account-username" label="Username" error={errors.username} note={checking && touched.username ? "Checking..." : ""}>
               <input {...inputProps("username")} maxLength={30} value={draft.username} onChange={(event) => changeUsername(event.target.value.replace(/\s/g, ""))} onBlur={() => touch("username")} />

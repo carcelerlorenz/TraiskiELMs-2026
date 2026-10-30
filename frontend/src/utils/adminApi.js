@@ -3,7 +3,7 @@ import { formatDateTime } from "./dateTime";
 import { localMobile, toMobile } from "./phone";
 import { fullName, schoolDomain } from "./accountHelpers";
 import { messages } from "./messages.js";
-import { isAdminRole } from "./accountForm.js";
+import { adminDisplayName, isAdminRole } from "./accountForm.js";
 
 // Admin portal <-> backend. Database rows come back in snake_case; the admin
 // pages render the camelCase shapes below, so all mapping lives here.
@@ -125,7 +125,10 @@ export function toUser(row) {
 function userPayload(user) {
   // The account form edits first and last name and the part of the school
   // email before the @; older callers pass the full name and email.
-  const names = user.firstName !== undefined
+  // Administrators have no name: the position, or the username, stands for it.
+  const names = isAdminRole(user.role)
+    ? { first_name: adminDisplayName(user), middle_name: "", last_name: "", suffix: "" }
+    : user.firstName !== undefined
     ? {
       first_name: user.firstName.trim(),
       // N/A is sent as "": the server keeps it as NULL.
