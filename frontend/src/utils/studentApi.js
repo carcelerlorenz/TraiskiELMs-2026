@@ -241,7 +241,10 @@ export function buildStudentData(overview) {
       code: row.subject_code,
       name: row.subject_name,
       section: row.name,
-      teacher: row.teacher_id ? fullName(row.teacher_first_name, row.teacher_last_name) : "Teacher to be assigned",
+      // A subject finished in an earlier school year may have no teacher on record.
+      teacher: row.teacher_id
+        ? fullName(row.teacher_first_name, row.teacher_last_name)
+        : row.status === "active" ? "Teacher to be assigned" : "Completed",
       teacherId: row.teacher_id,
       teacherEmail: row.teacher_email ?? "",
       teacherOfficeHours: row.teacher_office_hours ?? "",

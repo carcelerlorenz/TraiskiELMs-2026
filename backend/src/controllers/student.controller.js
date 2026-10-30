@@ -46,7 +46,7 @@ export async function getOverview(req, res) {
              JOIN subjects s ON s.subject_id = c.subject_id
              LEFT JOIN users t ON t.user_id = c.teacher_id
              LEFT JOIN user_profiles tp ON tp.user_id = t.user_id
-             WHERE e.student_id = ? AND c.status = 'active'
+             WHERE e.student_id = ? AND c.status IN ('active', 'completed')
              ORDER BY s.subject_name`,
             [studentId]
         );
