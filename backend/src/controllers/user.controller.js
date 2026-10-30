@@ -139,9 +139,7 @@ const personalProblem = ({ birthdate, sex, role }) => {
     }
     if (new Date(date).getTime() > Date.now()) return fieldProblem("birthdate", "Birthdate cannot be in the future.");
     const age = ageOn(date);
-    if (role === "student" && (age < 10 || age > 25)) {
-        return fieldProblem("birthdate", "A student is usually 10 to 25 years old.");
-    }
+    // Students have no age range; teachers and admins are adults.
     if (role !== "student" && age < 18) {
         return fieldProblem("birthdate", "Must be at least 18 years old.");
     }

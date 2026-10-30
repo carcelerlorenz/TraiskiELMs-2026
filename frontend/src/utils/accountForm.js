@@ -47,9 +47,10 @@ const phoneError = (digits, label) => (!digits ? `${label} is required.` : !meet
 // The form's fields from top to bottom: the first one with a problem gets the focus.
 export const accountFieldOrder = ["firstName", "middleName", "lastName", "suffix", "birthdate", "sex", "lrn", "employeeId", "advisory", "username", "emailName", "gmail", "contactNumber", "guardianName", "guardianContact", "address"];
 
-// How old a student or a teacher can be. A birthdate outside this is almost
-// always a typo or the wrong year picked.
-export const ageLimits = { Student: [10, 25], Teacher: [18, 100], Admin: [18, 100] };
+// How old a teacher or an admin can be. A birthdate outside this is almost
+// always a typo or the wrong year picked. Students have no age range (only
+// the 100-year and not-in-the-future checks).
+export const ageLimits = { Student: [0, 100], Teacher: [18, 100], Admin: [18, 100] };
 
 // Every problem with the form, by field ({} when it can be saved).
 export function accountErrors(user) {
@@ -83,10 +84,10 @@ export function accountErrors(user) {
     errors.birthdate = "Invalid birthdate.";
   } else if (new Date(birthdate).getTime() > Date.now()) {
     errors.birthdate = "Birthdate cannot be in the future.";
-  } else if (age < minAge || age > maxAge) {
-    errors.birthdate = user.role === "Student"
-      ? `A student is usually ${minAge} to ${maxAge} years old.`
-      : `Must be at least ${minAge} years old.`;
+  } else if (age > maxAge) {
+    errors.birthdate = "Invalid birthdate.";
+  } else if (age < minAge) {
+    errors.birthdate = `Must be at least ${minAge} years old.`;
   }
   if (!["Male", "Female"].includes(user.sex ?? "")) errors.sex = "Select male or female.";
   // The personal Gmail an account is recovered with: the school's own domain

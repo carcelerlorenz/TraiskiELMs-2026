@@ -124,10 +124,20 @@ export default function DateField({ id, value, onChange, min = "2000-01-01", max
     const iso = toIso(parts);
     return (first && iso < toIso(first)) || (last && iso > toIso(last));
   };
-  const shiftMonths = (amount) => {
-    const moved = new Date(shown.year, shown.monthIndex + amount, 1);
-    setShown({ year: moved.getFullYear(), monthIndex: moved.getMonth() });
+  // Shows another month. A date already chosen follows at once: only its
+  // month or year changes and the day stays (the last day of a shorter
+  // month), so changing just the year needs no click on a day.
+  const moveTo = (year, monthIndex) => {
+    const moved = new Date(year, monthIndex, 1);
+    const next = { year: moved.getFullYear(), monthIndex: moved.getMonth() };
+    setShown(next);
+    if (!selected) return;
+    let parts = { ...next, day: Math.min(selected.day, getMonthMeta(next.year, next.monthIndex).days) };
+    if (first && toIso(parts) < toIso(first)) parts = first;
+    else if (last && toIso(parts) > toIso(last)) parts = last;
+    onChange(toIso(parts));
   };
+  const shiftMonths = (amount) => moveTo(shown.year, shown.monthIndex + amount);
   const choose = (parts) => {
     onChange(toIso(parts));
     setOpen(false);
@@ -171,7 +181,7 @@ export default function DateField({ id, value, onChange, min = "2000-01-01", max
               <select
                 aria-label="Month"
                 value={shown.monthIndex}
-                onChange={(event) => setShown((current) => ({ ...current, monthIndex: Number(event.target.value) }))}
+                onChange={(event) => moveTo(shown.year, Number(event.target.value))}
                 className={pickerSelect}
               >
                 {monthNames.map((name, index) => <option key={name} value={index}>{name}</option>)}
@@ -179,7 +189,7 @@ export default function DateField({ id, value, onChange, min = "2000-01-01", max
               <select
                 aria-label="Year"
                 value={shown.year}
-                onChange={(event) => setShown((current) => ({ ...current, year: Number(event.target.value) }))}
+                onChange={(event) => moveTo(Number(event.target.value), shown.monthIndex)}
                 className={pickerSelect}
               >
                 {years.map((year) => <option key={year} value={year}>{year}</option>)}
