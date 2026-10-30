@@ -23,8 +23,13 @@ export const slug = (text) =>
 export const studentCourseTabs = ["Modules", "Assignments", "My Mastery", "Classmates", "Teacher"];
 export const teacherClassTabs = ["Overview", "Students", "Assignments", "Grades", "Modules", "Announcements"];
 
+// What an address that leads nowhere opens (App.jsx shows the 404 page);
+// the entry keeps the address as typed in `path`.
+export const notFoundPage = "Page Not Found";
+
 // The address for a history entry, e.g. /subjects/ELS/assignments/assignment/40.
 export function portalPath(state) {
+  if (state?.traiski && state.view === "portal" && state.page === notFoundPage) return state.path || "/";
   if (!state?.traiski || state.view !== "portal" || !state.page || state.page === "Dashboard") return "/";
   if (state.page === "Modules" && state.subjectCode) {
     let path = `/subjects/${encodeURIComponent(state.subjectCode)}/${slug(state.courseTab ?? "Modules")}`;
@@ -45,7 +50,8 @@ export function portalPath(state) {
 }
 
 // The history entry an address stands for (a copied link, or a new tab).
-// `pages`: the pages this role may open. Unknown addresses open the Dashboard.
+// `pages`: the pages this role may open. An address that is not one of them
+// (a typo, an old link, another role's page) opens notFoundPage.
 export function stateFromPath(pathname, role, pages) {
   const parts = String(pathname ?? "/").split("/").filter(Boolean).map((part) => {
     try {
@@ -55,43 +61,55 @@ export function stateFromPath(pathname, role, pages) {
     }
   });
   const state = { traiski: true, view: "portal", role, page: "Dashboard" };
+  const notFound = { ...state, page: notFoundPage, path: String(pathname ?? "/") };
+  if (!parts.length) return state;
   const number = (value) => (/^\d+$/.test(value ?? "") ? Number(value) : null);
-  // "lesson/12/assignment/40" -> { lesson: 12, assignment: 40 }
-  const pairs = (rest) => {
+  // "lesson/12/assignment/40" -> { lesson: 12, assignment: 40 }, or null when
+  // a name is not one of `names` or a value is not a number.
+  const pairs = (rest, names) => {
+    if (rest.length % 2) return null;
     const found = {};
-    for (let index = 0; index + 1 < rest.length; index += 2) found[rest[index]] = number(rest[index + 1]);
+    for (let index = 0; index < rest.length; index += 2) {
+      if (!names.includes(rest[index]) || number(rest[index + 1]) === null) return null;
+      found[rest[index]] = number(rest[index + 1]);
+    }
     return found;
   };
 
   if (parts[0] === "subjects" && role === "student" && parts[1]) {
-    const extra = pairs(parts.slice(3));
+    const courseTab = parts[2] === undefined ? "Modules" : studentCourseTabs.find((tab) => slug(tab) === parts[2]);
+    const extra = pairs(parts.slice(3), ["lesson", "assignment"]);
+    if (!courseTab || !extra) return notFound;
     return {
       ...state,
       page: "Modules",
       subjectCode: parts[1],
-      courseTab: studentCourseTabs.find((tab) => slug(tab) === parts[2]) ?? "Modules",
+      courseTab,
       lessonId: extra.lesson ?? null,
       assignmentId: extra.assignment ?? null,
     };
   }
   if (parts[0] === "classes" && role === "teacher" && number(parts[1]) && number(parts[2])) {
-    const extra = pairs(parts.slice(4));
+    const teacherClassTab = parts[3] === undefined ? "Overview" : teacherClassTabs.find((tab) => slug(tab) === parts[3]);
+    const extra = pairs(parts.slice(4), ["lesson", "assignment", "module", "student"]);
+    if (!teacherClassTab || !extra) return notFound;
     return {
       ...state,
       page: "Class Workspace",
       teacherSubjectId: number(parts[1]),
       teacherSectionId: number(parts[2]),
-      teacherClassTab: teacherClassTabs.find((tab) => slug(tab) === parts[3]) ?? "Overview",
+      teacherClassTab,
       teacherLessonId: extra.lesson ?? null,
       teacherAssignmentId: extra.assignment ?? extra.module ?? null,
       teacherStudentId: extra.student ?? null,
     };
   }
   if (parts[0] === "messages" && pages.includes("Messages")) {
+    if (parts.length > 2 || (parts[1] !== undefined && number(parts[1]) === null)) return notFound;
     return { ...state, page: "Messages", conversationId: number(parts[1]) };
   }
-  const page = pages.find((item) => slug(item) === parts[0]);
-  return page ? { ...state, page } : state;
+  const page = parts.length === 1 ? pages.find((item) => slug(item) === parts[0]) : null;
+  return page ? { ...state, page } : notFound;
 }
 
 // Records a move inside the current page. mode: "push" (a new step, such as

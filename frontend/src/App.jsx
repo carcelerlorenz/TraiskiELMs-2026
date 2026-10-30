@@ -43,7 +43,7 @@ import useTeacherStore from "./hooks/useTeacherStore";
 import useIdleSignOut, { idleLimitMinutes } from "./hooks/useIdleSignOut";
 import useVisibleInterval from "./hooks/useVisibleInterval";
 import { UnsavedChangesContext } from "./contexts/unsavedChanges";
-import { portalPath, slug, stateFromPath } from "./utils/portalHistory";
+import { notFoundPage, portalPath, slug, stateFromPath } from "./utils/portalHistory";
 import { messages } from "./utils/messages.js";
 
 const legalPageNames = new Set([
@@ -102,6 +102,12 @@ const rolePages = {
     "School Mail",
   ]),
 };
+
+// Logged out, the address is kept so that page opens after logging in; one
+// that is no page of any role shows the 404 page instead of the login.
+const isPortalAddress = (pathname) =>
+  Object.entries(rolePages).some(([role, pages]) =>
+    stateFromPath(pathname, role, [...pages, ...legalPageNames]).page !== notFoundPage);
 
 const teacherClassPages = new Set([
   "Classes",
@@ -170,7 +176,7 @@ function readSavedPortalView(signIn) {
     ? window.history.state
     : stateFromPath(window.location.pathname, signIn.role, [...(rolePages[signIn.role] ?? []), ...legalPageNames]);
   if (!view?.traiski || view.view !== "portal" || view.role !== signIn.role) return null;
-  if (!rolePages[signIn.role]?.has(view.page) && !legalPageNames.has(view.page)) return null;
+  if (!rolePages[signIn.role]?.has(view.page) && !legalPageNames.has(view.page) && view.page !== notFoundPage) return null;
   return view;
 }
 
@@ -223,6 +229,8 @@ function App() {
     savedView?.page === "Class Workspace" ? "Classes" : savedView?.page ?? "Dashboard",
   );
   const [publicLegalPage, setPublicLegalPage] = useState(null);
+  // Logged out on an address that leads nowhere: the 404 page, until "Return to Login".
+  const [publicNotFound, setPublicNotFound] = useState(() => !isPortalAddress(window.location.pathname));
   // An account that must link an authenticator app before the portal opens
   // (OTP_CHANNEL=authenticator); the server allows nothing else until then.
   const [pendingLinkAccount, setPendingLinkAccount] = useState(() =>
@@ -405,6 +413,7 @@ function App() {
     setPendingGmailAccount(null);
     setSidebarOpen(false);
     setIsAuthenticated(false);
+    setPublicNotFound(false);
     window.history.replaceState(
       { traiski: true, view: "login", page: null, role: null },
       "",
@@ -580,6 +589,7 @@ function App() {
         setPublicLegalPage(null);
         setPendingPasswordAccount(null);
         setIsAuthenticated(false);
+        setPublicNotFound(!isPortalAddress(window.location.pathname));
         return;
       }
 
@@ -1046,6 +1056,20 @@ function App() {
           onBack={() => window.history.back()}
           publicAccess
         />
+      );
+    }
+
+    if (publicNotFound) {
+      return (
+        <main className="grid min-h-screen place-items-center bg-stone-100 px-4">
+          <NotFoundPage
+            isAuthenticated={false}
+            onReturn={() => {
+              window.history.replaceState({ traiski: true, view: "login", page: null, role: null }, "", "/");
+              setPublicNotFound(false);
+            }}
+          />
+        </main>
       );
     }
 
