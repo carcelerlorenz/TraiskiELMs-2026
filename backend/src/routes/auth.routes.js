@@ -21,19 +21,15 @@ import {
 import { emailRecoveryCode, resendRecoveryCode, setRecoveredPassword, startRecovery, textRecoveryCode, verifyRecoveryCode } from "../controllers/recovery.controller.js";
 import { confirmAuthenticator, getAuthenticator, getLoginMethod, removeAuthenticator, renewBackupCodes, setLoginMethod, startAuthenticatorSetup } from "../controllers/authenticator.controller.js";
 import { authenticateToken } from "../middleware/auth.middleware.js";
-import { getCaptchaConfig, requireCaptcha } from "../utils/captcha.js";
 
 const router = express.Router();
 
-// "Verify you are human" before a password is checked or a recovery starts
-// (utils/captcha.js; off until its keys are set).
-router.get("/captcha", getCaptchaConfig);
-router.post("/login", requireCaptcha, login);
-router.post("/owner-login", requireCaptcha, ownerLogin);
+router.post("/login", login);
+router.post("/owner-login", ownerLogin);
 router.get("/privacy", getPrivacyInfo);
 router.post("/privacy/accept", authenticateToken, acceptPrivacy);
 // "Can't access your account?": a texted code, then a new password.
-router.post("/recover/start", requireCaptcha, startRecovery);
+router.post("/recover/start", startRecovery);
 router.post("/recover/text", textRecoveryCode);
 // A code to the account's personal Gmail.
 router.post("/recover/gmail", emailRecoveryCode);

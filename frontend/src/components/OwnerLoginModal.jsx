@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, X } from "lucide-react";
 import schoolLogo from "../../PHOTO/optimized/logo.webp";
 import SignInCodeStep from "./SignInCodeStep";
-import HumanCheck from "./HumanCheck";
-import { useHumanCheckRequired } from "../utils/humanCheck";
 import { messages } from "../utils/messages.js";
 
 // "System owner login": a pop-up over the login page, opened by clicking the
@@ -23,10 +21,6 @@ export default function OwnerLoginModal({ onClose, onAuthenticate, onCodeVerifie
   const [busy, setBusy] = useState(false);
   const dialogRef = useRef(null);
   const firstFieldRef = useRef(null);
-  // "Verify you are human" (HumanCheck.jsx), as on the normal login.
-  const humanCheckRequired = useHumanCheckRequired();
-  const [captchaToken, setCaptchaToken] = useState("");
-  const [captchaReset, setCaptchaReset] = useState(0);
 
   // Fade and scale in; out again before closing (closing unmounts it, so both fields clear).
   useEffect(() => {
@@ -68,13 +62,10 @@ export default function OwnerLoginModal({ onClose, onAuthenticate, onCodeVerifie
     if (busy) return;
     if (!account.trim()) return setError("Email/username is required.");
     if (!password) return setError("Password is required.");
-    if (humanCheckRequired && !captchaToken) return setError("Please confirm you are human.");
     setBusy(true);
     setError("");
     try {
-      const result = await Promise.resolve(onAuthenticate(account, password, false, { ownerOnly: true, captchaToken }));
-      // The answer has been used: a fresh one for the next try.
-      setCaptchaReset((count) => count + 1);
+      const result = await Promise.resolve(onAuthenticate(account, password, false, { ownerOnly: true }));
       if (result?.twoStep) {
         setCodeStep({ ...result.twoStep, message: result.message });
         return;
@@ -86,7 +77,6 @@ export default function OwnerLoginModal({ onClose, onAuthenticate, onCodeVerifie
       }
       await Promise.resolve(onLogin(result.account));
     } catch {
-      setCaptchaReset((count) => count + 1);
       setError(messages.connection);
     } finally {
       setBusy(false);
@@ -173,7 +163,6 @@ export default function OwnerLoginModal({ onClose, onAuthenticate, onCodeVerifie
                 </button>
               </span>
             </label>
-            <HumanCheck onToken={setCaptchaToken} resetKey={captchaReset} />
             {error && <p role="alert" className="rounded-xl bg-school-red/30 px-4 py-3 text-sm font-bold text-[#fecaca]">{error}</p>}
             <button type="submit" disabled={busy} className="w-full rounded-xl bg-school-gold px-5 py-3.5 text-base font-black text-[#1c1917] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70">
               {busy ? "Logging in..." : "Log in"}

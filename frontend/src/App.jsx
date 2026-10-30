@@ -698,14 +698,12 @@ function App() {
   // ownerOnly: the hidden "System owner login" pop-up. The server accepts the
   // Super Admin only there, and only the Super Admin there; anything else
   // gets the wrong-password answer.
-  // captchaToken: the "Verify you are human" answer (components/HumanCheck.jsx).
-  const handleAuthenticate = async (identifier, password, remember = false, { ownerOnly = false, captchaToken = "" } = {}) => {
+  const handleAuthenticate = async (identifier, password, remember = false, { ownerOnly = false } = {}) => {
     try {
       const response = await API.post(ownerOnly ? "/auth/owner-login" : "/auth/login", {
         username: identifier.trim(),
         password: password,
         remember,
-        captcha_token: captchaToken,
       });
 
       // A right password leads to the second step: a code texted to the

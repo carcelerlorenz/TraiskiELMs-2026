@@ -12,8 +12,6 @@ import { clearSignOutNotice, readSignOutNotice } from "../utils/api";
 import SignInCodeStep from "./SignInCodeStep";
 import AccountRecovery from "./AccountRecovery";
 import OwnerLoginModal from "./OwnerLoginModal";
-import HumanCheck from "./HumanCheck";
-import { useHumanCheckRequired } from "../utils/humanCheck";
 import { messages } from "../utils/messages.js";
 
 function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
@@ -35,11 +33,6 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
   const [submitting, setSubmitting] = useState(false);
   // Blocks a second submit before the button turns disabled (double click).
   const submittingRef = useRef(false);
-  // "Verify you are human" (HumanCheck.jsx): the answer, and a counter that
-  // asks for a fresh one after each try.
-  const humanCheckRequired = useHumanCheckRequired();
-  const [captchaToken, setCaptchaToken] = useState("");
-  const [captchaReset, setCaptchaReset] = useState(0);
   // "System owner login" pop-up (OwnerLoginModal.jsx): the bottom-right
   // corner of the window, tapped 6 times with no more than 3 seconds between
   // taps. The same corner on a phone and on a computer. It is only a
@@ -106,18 +99,11 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
       }
       return;
     }
-    if (humanCheckRequired && !captchaToken) {
-      setError("Please confirm you are human.");
-      setErrorField("");
-      return;
-    }
 
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const result = await Promise.resolve(onAuthenticate(form.account, form.password, form.remember, { captchaToken }));
-      // The answer has been used: the check gives a fresh one for the next try.
-      setCaptchaReset((count) => count + 1);
+      const result = await Promise.resolve(onAuthenticate(form.account, form.password, form.remember));
 
       const isSuccess = result && (result.ok || result.success || result.status === 200 || result.account);
 
@@ -148,7 +134,6 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
       const authenticatedUser = result?.account || result?.user || result;
       await Promise.resolve(onLogin(authenticatedUser));
     } catch (err) {
-      setCaptchaReset((count) => count + 1);
       setError(err?.response?.data?.message || messages.connection);
     } finally {
       submittingRef.current = false;
@@ -365,7 +350,6 @@ function LoginPage({ onAuthenticate, onCodeVerified, onLogin, onOpenLegal }) {
                   {notice}
                 </p>
               )}
-              <HumanCheck onToken={setCaptchaToken} resetKey={captchaReset} />
               {error && (
                 <p role="alert" className="rounded-xl bg-[#fff1f2] px-4 py-3 text-sm font-bold text-[#b91c1c]">
                   {error}
