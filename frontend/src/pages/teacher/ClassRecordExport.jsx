@@ -45,9 +45,11 @@ export default function ClassRecordExport({ subject, section, period, assessment
     if (!printing) return undefined;
     const done = () => setPrinting(false);
     window.addEventListener("afterprint", done);
-    const frame = window.requestAnimationFrame(() => window.print());
+    // Not from inside a requestAnimationFrame callback: Chrome's print
+    // preview then never finishes ("Loading preview..." and a frozen tab).
+    const timer = window.setTimeout(() => window.print(), 100);
     return () => {
-      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
       window.removeEventListener("afterprint", done);
     };
   }, [printing]);

@@ -52,10 +52,12 @@ export default function PrintAttendanceButton({ subject, section }) {
     if (!printing) return undefined;
     const done = () => setPrinting(null);
     window.addEventListener("afterprint", done);
-    // Let the sheet render before the print dialog opens.
-    const frame = window.requestAnimationFrame(() => window.print());
+    // Let the sheet render before the print dialog opens. Not from inside a
+    // requestAnimationFrame callback: Chrome's print preview then never
+    // finishes ("Loading preview..." and the tab stops responding).
+    const timer = window.setTimeout(() => window.print(), 100);
     return () => {
-      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
       window.removeEventListener("afterprint", done);
     };
   }, [printing]);
