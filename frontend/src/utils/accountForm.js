@@ -45,7 +45,7 @@ export function personalTemporaryPassword(lastName, number) {
 const phoneError = (digits, label) => (!digits ? `${label} is required.` : !meetsPhoneRule(digits) ? "Invalid mobile number." : "");
 
 // The form's fields from top to bottom: the first one with a problem gets the focus.
-export const accountFieldOrder = ["firstName", "middleName", "lastName", "suffix", "lrn", "employeeId", "advisory", "position", "birthdate", "sex", "username", "emailName", "gmail", "contactNumber", "guardianName", "guardianContact", "address"];
+export const accountFieldOrder = ["firstName", "middleName", "lastName", "suffix", "lrn", "advisory", "position", "birthdate", "sex", "username", "emailName", "gmail", "contactNumber", "guardianName", "guardianContact", "address"];
 
 // How old a student or a teacher can be. A birthdate outside this is almost
 // always a typo or the wrong year picked. Students have a minimum only: an
@@ -120,16 +120,11 @@ export function accountErrors(user) {
   }
   if (!/^[A-Za-z0-9._-]{3,30}$/.test(user.username.trim())) errors.username = user.username.trim() ? "Invalid username." : "Username is required.";
   if (!/^[A-Za-z0-9._-]+$/.test(user.emailName.trim())) errors.emailName = user.emailName.trim() ? "Invalid email address." : "School email is required.";
-  // A new student needs an LRN, a new teacher an Employee ID (their temporary
-  // password is built from it); older accounts may have none yet.
+  // A new student needs an LRN (their temporary password is built from it);
+  // older accounts may have none yet.
   if (user.role === "Student") {
     if (!user.lrn) errors.lrn = user.dbId ? "" : "LRN is required.";
     else if (user.lrn.length !== 12) errors.lrn = "LRN must be 12 digits.";
-  }
-  if (user.role === "Teacher") {
-    const employeeId = user.employeeId ?? "";
-    if (!employeeId) errors.employeeId = user.dbId ? "" : "Employee ID is required.";
-    else if (!/^[A-Z0-9]{4,20}$/.test(employeeId)) errors.employeeId = "Employee ID: 4 to 20 letters and numbers.";
   }
   if ((user.advisory ?? "").length > 60) errors.advisory = "Maximum 60 characters.";
   // An administrator's position, optional ("ICT Coordinator").

@@ -199,21 +199,22 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
   const age = ageFrom(draft.birthdate);
   const today = new Date().toISOString().slice(0, 10);
   const shownProblems = submitted ? problemFields.length : 0;
-  // What the new account's temporary password will be (the server makes the same).
-  const personalNumber = draft.role === "Student" ? draft.lrn : draft.role === "Teacher" ? draft.employeeId : "";
-  const temporaryPreview = isAdminRole(draft.role)
+  // What the new account's temporary password will be (the server makes the
+  // same): a student's is last name + LRN; a teacher's or an administrator's
+  // is the random one made with the form.
+  const student = draft.role === "Student";
+  const temporaryPreview = !student
     ? draft.password
-    : draft.lastName.trim() && personalNumber ? personalTemporaryPassword(draft.lastName, personalNumber) : "";
+    : draft.lastName.trim() && draft.lrn ? personalTemporaryPassword(draft.lastName, draft.lrn) : "";
   // Until it can be worked out, say which fields it is waiting for rather
   // than showing a bare dash.
-  const personalNumberLabel = draft.role === "Student" ? "LRN" : "employee ID";
-  const temporaryWaitingFor = isAdminRole(draft.role)
+  const temporaryWaitingFor = !student
     ? "Generated when the account is created."
-    : !draft.lastName.trim() && !personalNumber
-      ? `Fill in last name and ${personalNumberLabel}`
+    : !draft.lastName.trim() && !draft.lrn
+      ? "Fill in last name and LRN"
       : !draft.lastName.trim()
         ? "Fill in last name"
-        : `Fill in ${personalNumberLabel}`;
+        : "Fill in LRN";
 
   // Administrators: no name, birthdate or sex; a position (it names the
   // account, or the username does) and a required Gmail.
@@ -350,9 +351,6 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
             </Field>
           ) : draft.role === "Teacher" ? (
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field id="account-employeeId" label="Employee ID" hint="(letters and numbers)" error={errors.employeeId}>
-                <input {...inputProps("employeeId")} maxLength={20} value={draft.employeeId ?? ""} onChange={(event) => set({ employeeId: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20) })} onBlur={() => touch("employeeId")} placeholder="e.g. 4512345" />
-              </Field>
               {/* One class adviser per section (the section's other teachers
                   are its subject teachers, from Classes & Subjects). Picking a
                   section that has one replaces them, after the warning below. */}
@@ -479,7 +477,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
                   {temporaryPreview || temporaryWaitingFor}
                 </p>
                 <span className="mt-1 block text-xs font-normal text-stone-500">
-                  {isAdminRole(draft.role) ? "Auto-generated." : `Last name + ${draft.role === "Student" ? "LRN" : "Employee ID"}.`} Must be changed at first login; expires after 7 days if unused.
+                  {student ? "Last name + LRN." : "Auto-generated."} Must be changed at first login; expires after 7 days if unused.
                 </span>
               </div>
             ) : (

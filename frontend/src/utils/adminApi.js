@@ -53,6 +53,13 @@ const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // a student's sections and subjects, a teacher's classes and subjects plus
 // their advisory section.
 function placement(row, role) {
+  // Administrators: their position, and Super Admin or Admin.
+  if (role === "Admin") {
+    return {
+      className: row.position || "No position set",
+      assignment: row.is_owner ? "Super Admin" : "Administrator",
+    };
+  }
   if (role === "Teacher") {
     const classes = Number(row.taught_class_count ?? 0);
     return {
@@ -149,7 +156,8 @@ function userPayload(user) {
     // The form warned that the chosen section's adviser is replaced.
     replace_adviser: user.role === "Teacher" && Boolean(user.replaceAdviser),
     lrn: user.role === "Student" ? (user.lrn ?? "").replace(/\s+/g, "") : "",
-    employee_id: user.role === "Teacher" ? (user.employeeId ?? "").trim() : "",
+    // Employee IDs are no longer asked for.
+    employee_id: "",
     position: isAdminRole(user.role) ? (user.position ?? "").trim() : "",
     // Administrators have no birthdate or sex on file.
     birthdate: isAdminRole(user.role) ? "" : user.birthdate ?? "",
@@ -327,7 +335,9 @@ export const teachingActivityRequest = () =>
 
 // Loaders, one per admin resource.
 export const adminLoaders = {
-  users: () => API.get("/users").then((r) => rows(r).filter((row) => row.role !== "admin").map(toUser)),
+  // Every account the server lets this admin see: students, teachers and
+  // administrators (the Super Admin accounts only for a Super Admin).
+  users: () => API.get("/users").then((r) => rows(r).map(toUser)),
   subjects: () => API.get("/subjects").then((r) => rows(r).map(toSubject)),
   classes: () => API.get("/classes").then((r) => rows(r).map(toClass)),
   content: () => API.get("/admin/content").then((r) => rows(r).map(toContent)),
@@ -344,8 +354,8 @@ export const adminRequests = {
   getUser: (userId) => API.get(`/users/${userId}`).then((response) => response.data.data),
   setUserPhoto: (userId, photo) => API.put(`/users/${userId}/photo`, { photo }),
   // New accounts start with a temporary password the person changes at first
-  // sign-in. Students and teachers: the server makes it (last name + LRN /
-  // Employee ID) and sends it back once; admins: the random one sent here.
+  // sign-in. Students: the server makes it (last name + LRN) and sends it
+  // back once; teachers and admins: the random one sent here.
   createUser: (user) =>
     API.post("/users", { ...userPayload(user), password: user.password, must_change_password: true }).then((response) => response.data),
   updateUser: (user) => API.put(`/users/${user.dbId}`, userPayload(user)),

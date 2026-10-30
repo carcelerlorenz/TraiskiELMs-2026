@@ -111,7 +111,7 @@ function UserManagement({ store, onNavigate }) {
       setErrorNotice("");
       setPasswordNotice(archiving ? archivedNotice(user.name) : `${user.name}'s account was saved.`);
       setEditing(null);
-      // The temporary password the server made (last name + LRN / Employee ID), shown once.
+      // The temporary password (a student: last name + LRN; others: the random one), shown once.
       if (!user.dbId) setSignInDetails({ name: user.name, username: user.username, email: `${user.emailName.trim()}@${schoolDomain}`, password: saved?.temporary_password ?? user.password });
     } catch (error) {
       const field = error.cause?.response?.data?.field;
@@ -128,8 +128,8 @@ function UserManagement({ store, onNavigate }) {
       setShowErrors(true);
       return;
     }
-    // Admins get a random temporary password (students and teachers: last name + LRN / Employee ID).
-    if (!editing.dbId && isAdminRole(editing.role) && !meetsPasswordRules(editing.password ?? "", adminPasswordLength(editing))) {
+    // Teachers and administrators get a random temporary password (students: last name + LRN).
+    if (!editing.dbId && editing.role !== "Student" && !meetsPasswordRules(editing.password ?? "", adminPasswordLength(editing))) {
       setSaveError(`The temporary password is too weak. ${passwordRuleMessage}`);
       return;
     }
@@ -230,7 +230,7 @@ function UserManagement({ store, onNavigate }) {
       <AdminPageHeader
         eyebrow="Accounts and access"
         title="User Management"
-        description="Search, review, create, and archive student and teacher accounts. Archived accounts can be restored."
+        description={savedUserIsOwner() ? "Search, review, create, and archive student, teacher and administrator accounts. Archived accounts can be restored." : "Search, review, create, and archive student and teacher accounts. Archived accounts can be restored."}
         action={<div className="flex flex-wrap gap-2"><button type="button" onClick={() => setImporting(true)} className="flex items-center gap-2 rounded-xl border border-white/40 px-4 py-3 text-sm font-semibold text-white hover:bg-white/10"><FileSpreadsheet className="h-4 w-4" />Import from Excel</button><button type="button" onClick={() => setBatching(true)} className="flex items-center gap-2 rounded-xl border border-white/40 px-4 py-3 text-sm font-semibold text-white hover:bg-white/10"><UsersRound className="h-4 w-4" />Batch registration</button><button type="button" onClick={() => openEditor(emptyUser)} className="flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-school-red shadow-sm hover:bg-amber-50"><UserPlus className="h-4 w-4" />Add account</button></div>}
       />
 
@@ -277,7 +277,7 @@ function UserManagement({ store, onNavigate }) {
                 <UserAvatar userId={user.dbId} name={user.name} className="h-10 w-10 bg-school-red text-xs font-semibold text-white" />
                 <span className="min-w-0"><b className="block truncate text-sm font-semibold text-stone-800">{user.name}</b><span className="block truncate text-xs text-stone-500">{user.username || user.id} • {user.email}</span></span>
               </div>
-              <div><span className="mr-2 text-xs font-semibold text-stone-400 xl:hidden">Role</span><AdminStatusBadge value={user.role} />{user.isOwner && <span className="ml-1"><AdminStatusBadge value="Owner" /></span>}</div>
+              <div><span className="mr-2 text-xs font-semibold text-stone-400 xl:hidden">Role</span><AdminStatusBadge value={user.role} />{user.isOwner && <span className="ml-1"><AdminStatusBadge value="Super Admin" /></span>}</div>
               <div className="text-sm text-stone-600"><span className="font-semibold text-stone-800">{user.className}</span><span className="block text-xs text-stone-400">{user.assignment}</span></div>
               <span className="flex flex-wrap gap-1"><AdminStatusBadge value={user.status} />{user.lockedUntil && new Date(user.lockedUntil) > new Date() && <AdminStatusBadge value="Locked" />}</span>
               {user.role === "Admin" && !savedUserIsOwner() ? (

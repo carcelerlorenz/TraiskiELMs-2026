@@ -23,6 +23,7 @@ const badgeStyles = {
   Normal: "bg-stone-100 text-stone-600",
   Student: "bg-violet-50 text-violet-700",
   Teacher: "bg-amber-100 text-amber-800",
+  "Super Admin": "bg-red-50 text-school-red",
   Module: "bg-violet-50 text-violet-700",
   Assignment: "bg-amber-100 text-amber-800",
 };

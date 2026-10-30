@@ -5,14 +5,14 @@ import { ConfirmDialog, FeedbackBanner } from "../../components/UIFeedback";
 import { buildXlsx, readSpreadsheet, saveBlob } from "../../utils/xlsx";
 import schoolSeal from "../../../PHOTO/school-seal.png";
 
-const templateHeaders = ["LRN (students)", "Employee ID (teachers)", "First name", "Last name", "Role", "Section", "Mobile number", "Guardian name", "Guardian mobile", "Home address", "Email (optional)", "Username (optional)"];
+const templateHeaders = ["LRN (students)", "First name", "Last name", "Role", "Section", "Mobile number", "Guardian name", "Guardian mobile", "Home address", "Email (optional)", "Username (optional)"];
 // The two example rows shown under "Import accounts from Excel": one value
 // per heading above, in the same order ("" shows as "leave empty"), so a
 // heading added later cannot push the examples out of line. A teacher's
 // Section is their advisory section.
 const exampleRows = [
-  ["136512090001", "", "Juan", "Dela Cruz", "Student", "EDISON", "09171234567", "Maria Dela Cruz", "09181234567", "123 Rizal St., San Rafael", "", ""],
-  ["", "4512345", "Maria", "Reyes", "Teacher", "ARISTOTLE", "09191234567", "", "", "", "", ""],
+  ["136512090001", "Juan", "Dela Cruz", "Student", "EDISON", "09171234567", "Maria Dela Cruz", "09181234567", "123 Rizal St., San Rafael", "", ""],
+  ["", "Maria", "Reyes", "Teacher", "ARISTOTLE", "09191234567", "", "", "", "", ""],
 ];
 
 // Which column holds what, recognised from the header text. A school list
@@ -146,7 +146,7 @@ export default function ImportAccounts({ store, onClose, onDone }) {
         // Row 1 is the school's name, rows 2 and 3 the rest of the block.
         titleRows: [0],
         boldRows: [1, 4],
-        widths: [16, 18, 18, 12, 14, 16, 22, 16, 30, 30, 22, 22],
+        widths: [16, 18, 18, 12, 14, 22, 16, 30, 30, 22, 22],
         freezeRows: 5,
         protect: true,
         // 144px at 96 dpi is 1.5in; 0.75in sits across the first three rows.
@@ -206,14 +206,14 @@ export default function ImportAccounts({ store, onClose, onDone }) {
       ["", "", "Give each person their username and temporary password. They choose their own password at first login."],
       ["", "", "Keep this file safe and delete it once the passwords have been handed out."],
       [],
-      ["Last name", "First name", "LRN", "Employee ID", "Role", "Section", "Username", "Email", "Temporary password"],
-      ...sorted.map((row) => [row.last_name, row.first_name, row.lrn ?? "", row.employee_id ?? "", row.role === "teacher" ? "Teacher" : "Student", row.section, row.username, row.email, row.password]),
+      ["Last name", "First name", "LRN", "Role", "Section", "Username", "Email", "Temporary password"],
+      ...sorted.map((row) => [row.last_name, row.first_name, row.lrn ?? "", row.role === "teacher" ? "Teacher" : "Student", row.section, row.username, row.email, row.password]),
     ];
     saveBlob(
       buildXlsx("Accounts", sheet, {
         titleRows: [0],
         boldRows: [1, 7],
-        widths: [18, 18, 18, 15, 10, 14, 24, 32, 20],
+        widths: [18, 18, 18, 10, 14, 24, 32, 20],
         freezeRows: 8,
         protect: true,
         editable: false,

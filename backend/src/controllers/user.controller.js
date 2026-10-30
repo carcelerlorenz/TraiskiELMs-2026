@@ -1,5 +1,5 @@
 import pool from "../config/database.js";
-import { minLengthFor, nameTemporaryPassword, passwordProblem, personalTemporaryPassword } from "../utils/passwordRules.js";
+import { minLengthFor, nameTemporaryPassword, passwordProblem, personalTemporaryPassword, temporaryPassword } from "../utils/passwordRules.js";
 import { clearLoginLock, loginMaxTries } from "../middleware/rateLimit.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import bcrypt from "bcrypt";
@@ -39,7 +39,7 @@ const userSelect = `
         u.created_at,
         IF(u.role = 'teacher', p.class_name, NULL) AS class_name,
         IF(u.role = 'student', p.lrn, NULL) AS lrn,
-        IF(u.role = 'teacher', p.employee_id, NULL) AS employee_id,
+        NULL AS employee_id,
         IF(u.role = 'admin', p.position, NULL) AS position,
         (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
          FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
@@ -295,17 +295,8 @@ async function lrnProblem(body, userId = null) {
     return taken ? fieldProblem("lrn", "LRN already exists.") : "";
 }
 
-// A teacher's Employee ID: 4 to 20 letters and numbers that no other account
-// uses (required for a new teacher). Saved in capital letters.
-const cleanEmployeeId = (value) => String(value ?? "").replace(/\s+/g, "").toUpperCase();
-async function employeeIdProblem(body, userId = null) {
-    const employeeId = cleanEmployeeId(body.employee_id);
-    if (body.role !== "teacher") return "";
-    if (!employeeId) return userId ? "" : fieldProblem("employeeId", "Employee ID is required.");
-    if (!/^[A-Z0-9]{4,20}$/.test(employeeId)) return fieldProblem("employeeId", "Employee ID: 4 to 20 letters and numbers.");
-    const [[taken]] = await pool.query("SELECT 1 AS found FROM user_profiles WHERE employee_id = ? AND user_id <> ?", [employeeId, userId ?? 0]);
-    return taken ? fieldProblem("employeeId", "Employee ID already exists.") : "";
-}
+// Employee IDs are no longer asked for (teachers get a random temporary
+// password); one saved before stays in user_profiles.employee_id, unshown.
 
 // An administrator's position ("ICT Coordinator"): optional, up to 80
 // letters, numbers, spaces and . , & ( ) / -. Tidies body.position.
@@ -464,7 +455,7 @@ async function saveProfile(userId, body, db = pool) {
             userId,
             body.role === "teacher" ? String(body.class_name ?? "").trim().slice(0, 100) || null : null,
             body.role === "student" ? cleanLrn(body.lrn) || null : null,
-            body.role === "teacher" ? cleanEmployeeId(body.employee_id) || null : null,
+            null,
             body.role === "admin" ? String(body.position ?? "").trim().slice(0, 80) || null : null,
             body.contact_number || null,
             body.address || null,
@@ -503,9 +494,9 @@ export async function getUsers(req, res) {
 // A new account's temporary password. Students and teachers: last name + LRN
 // / Employee ID, made here (the page cannot choose it). Admins: the random
 // password from the page.
-const personalRole = (role) => role === "student" || role === "teacher";
+const personalRole = (role) => role === "student";
 export const newAccountPassword = (body) => (personalRole(body.role)
-    ? personalTemporaryPassword(body.last_name, body.role === "student" ? cleanLrn(body.lrn) : cleanEmployeeId(body.employee_id))
+    ? personalTemporaryPassword(body.last_name, cleanLrn(body.lrn))
     : body.password);
 
 // Everything a new account is checked for, in Add account and for each
@@ -532,7 +523,6 @@ export async function newAccountProblem(body) {
         || gmailProblem(body.recovery_email, body.role)
         || profileProblem(body)
         || await lrnProblem(body)
-        || await employeeIdProblem(body)
         || positionProblem(body)
         || await advisoryProblem(body);
     if (problem) return { problem, status: 400 };
@@ -651,8 +641,6 @@ async function checkImportRows(input) {
     );
     const byLrn = new Map(existing.filter((user) => user.lrn).map((user) => [user.lrn, user]));
     const lrnsInFile = new Set();
-    const byEmployeeId = new Map(existing.filter((user) => user.employee_id).map((user) => [user.employee_id, user]));
-    const employeeIdsInFile = new Set();
     const usedUsernames = new Set(existing.map((user) => user.username.toLowerCase()));
     const usedEmails = new Set(existing.map((user) => user.email.toLowerCase()));
     const people = new Map(existing.map((user) => [personKey(user.role, user.first_name, user.last_name), user]));
@@ -670,7 +658,6 @@ async function checkImportRows(input) {
             email: cleanText(raw.email).toLowerCase(),
             username: cleanText(raw.username),
             lrn: cleanLrn(raw.lrn),
-            employee_id: cleanEmployeeId(raw.employee_id),
             contact_number: cleanText(raw.contact_number),
             guardian_name: cleanText(raw.guardian_name),
             guardian_contact: cleanText(raw.guardian_contact),
@@ -682,7 +669,6 @@ async function checkImportRows(input) {
         if (!row.first_name || !row.last_name) return fail("First and last name are required.");
         if (!row.role) return fail(`Invalid role: ${cleanText(raw.role)}.`);
         if (row.role !== "student") row.lrn = "";
-        if (row.role !== "teacher") row.employee_id = "";
         // Names: letters only (checked here so the sheet names the column).
         for (const [key, label] of [["first_name", "First name"], ["last_name", "Last name"]]) {
             const bad = nameProblem(label, row[key]);
@@ -690,11 +676,6 @@ async function checkImportRows(input) {
         }
         if (row.role === "student" && !row.lrn) return fail("LRN is required.");
         if (row.lrn && !/^\d{12}$/.test(row.lrn)) return fail("LRN must be 12 digits.");
-        if (row.role === "teacher" && !row.employee_id) return fail("Employee ID is required.");
-        if (row.employee_id && !/^[A-Z0-9]{4,20}$/.test(row.employee_id)) return fail("Employee ID: 4 to 20 letters and numbers.");
-        if (row.employee_id && byEmployeeId.has(row.employee_id)) return skip(`Already has an account (${byEmployeeId.get(row.employee_id).username}).`);
-        if (row.employee_id && employeeIdsInFile.has(row.employee_id)) return skip("This Employee ID is listed more than once in this file.");
-        if (row.employee_id) employeeIdsInFile.add(row.employee_id);
         if (row.lrn && byLrn.has(row.lrn)) return skip(`Already has an account (${byLrn.get(row.lrn).username}).`);
         if (row.lrn && lrnsInFile.has(row.lrn)) return skip("This LRN is listed more than once in this file.");
         if (row.lrn) lrnsInFile.add(row.lrn);
@@ -773,7 +754,7 @@ export async function importUsers(req, res) {
         }
 
         // Last name + LRN / Employee ID, changed at first login.
-        for (const row of ready) row.password = personalTemporaryPassword(row.last_name, row.role === "student" ? row.lrn : row.employee_id);
+        for (const row of ready) row.password = row.role === "student" ? personalTemporaryPassword(row.last_name, row.lrn) : temporaryPassword(12);
         const hashes = await Promise.all(ready.map((row) => bcrypt.hash(row.password, 10)));
         const [classRows] = await connection.query("SELECT class_id, name FROM classes WHERE status = 'active'");
 
@@ -788,7 +769,7 @@ export async function importUsers(req, res) {
             await connection.query(
                 `INSERT INTO user_profiles (user_id, class_name, lrn, employee_id, contact_number, guardian_name, guardian_contact, address, must_change_password, password_updated_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NOW())`,
-                [row.user_id, row.role === "teacher" ? row.section.slice(0, 100) || null : null, row.lrn || null, row.employee_id || null,
+                [row.user_id, row.role === "teacher" ? row.section.slice(0, 100) || null : null, row.lrn || null, null,
                     row.contact_number || null, row.guardian_name || null, row.guardian_contact || null, row.address || null]
             );
             const classIds = row.role === "student" && row.section
@@ -1155,7 +1136,6 @@ export async function updateUser(req, res) {
             || (fullEdit ? profileProblem(req.body) : "")
             || await adminLockoutProblem(req, id, role, status)
             || (fullEdit ? await lrnProblem(req.body, id) : "")
-            || (fullEdit ? await employeeIdProblem(req.body, id) : "")
             || (fullEdit ? positionProblem(req.body) : "")
             || (fullEdit ? await advisoryProblem(req.body, id) : "");
         if (problem) return problemResponse(res, problem);
