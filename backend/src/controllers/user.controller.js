@@ -139,7 +139,11 @@ const personalProblem = ({ birthdate, sex, role }) => {
     }
     if (new Date(date).getTime() > Date.now()) return fieldProblem("birthdate", "Birthdate cannot be in the future.");
     const age = ageOn(date);
-    // Students have no age range; teachers and admins are adults.
+    // Students have a minimum age only (an older, returning learner is fine);
+    // teachers and admins are adults.
+    if (role === "student" && age < 10) {
+        return fieldProblem("birthdate", "Must be at least 10 years old.");
+    }
     if (role !== "student" && age < 18) {
         return fieldProblem("birthdate", "Must be at least 18 years old.");
     }

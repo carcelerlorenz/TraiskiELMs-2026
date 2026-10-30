@@ -47,10 +47,10 @@ const phoneError = (digits, label) => (!digits ? `${label} is required.` : !meet
 // The form's fields from top to bottom: the first one with a problem gets the focus.
 export const accountFieldOrder = ["firstName", "middleName", "lastName", "suffix", "birthdate", "sex", "lrn", "employeeId", "advisory", "username", "emailName", "gmail", "contactNumber", "guardianName", "guardianContact", "address"];
 
-// How old a teacher or an admin can be. A birthdate outside this is almost
-// always a typo or the wrong year picked. Students have no age range (only
-// the 100-year and not-in-the-future checks).
-export const ageLimits = { Student: [0, 100], Teacher: [18, 100], Admin: [18, 100] };
+// How old a student or a teacher can be. A birthdate outside this is almost
+// always a typo or the wrong year picked. Students have a minimum only: an
+// older student (a returning learner) is fine.
+export const ageLimits = { Student: [10, 100], Teacher: [18, 100], Admin: [18, 100] };
 
 // Every problem with the form, by field ({} when it can be saved).
 export function accountErrors(user) {
