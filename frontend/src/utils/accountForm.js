@@ -124,6 +124,32 @@ export function accountErrors(user) {
   return Object.fromEntries(Object.entries(errors).filter(([, message]) => message));
 }
 
+// A new account before anything is typed (Add account and Batch registration).
+export const emptyAccount = {
+  name: "",
+  firstName: "",
+  middleName: "",
+  lastName: "",
+  // undefined, not "": the suffix list opens on "Select suffix" so N/A has to
+  // be chosen on purpose.
+  suffix: undefined,
+  noMiddleName: false,
+  birthdate: "",
+  sex: "",
+  gmail: "",
+  email: "",
+  username: "",
+  password: "",
+  role: "Student",
+  advisory: "",
+  lrn: "",
+  status: "Active",
+  contactNumber: "",
+  address: "",
+  guardianName: "",
+  guardianContact: "",
+};
+
 // A new account's form starts from this; an existing account is turned into it.
 export function toAccountDraft(user) {
   const [emailName, domain = ""] = (user.email ?? "").split("@");

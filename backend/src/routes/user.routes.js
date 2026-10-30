@@ -17,7 +17,8 @@ import {
 
 import { authenticateToken } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
-import { protectAdminAccounts } from "../middleware/owner.middleware.js";
+import { protectAdminAccounts, requireOwner } from "../middleware/owner.middleware.js";
+import { approveBatch, getBatches, rejectBatch, requestBatch } from "../controllers/batch.controller.js";
 
 const router = express.Router();
 
@@ -65,6 +66,12 @@ router.post(
     requireRole("admin"),
     importUsers
 );
+
+// BATCH REGISTRATION: up to 50 students, made when the Super Admin approves
+router.get("/batches", authenticateToken, requireRole("admin"), getBatches);
+router.post("/batches", authenticateToken, requireRole("admin"), requestBatch);
+router.post("/batches/:id/approve", authenticateToken, requireRole("admin"), requireOwner, approveBatch);
+router.post("/batches/:id/reject", authenticateToken, requireRole("admin"), requireOwner, rejectBatch);
 
 // GET USER BY ID
 router.get(

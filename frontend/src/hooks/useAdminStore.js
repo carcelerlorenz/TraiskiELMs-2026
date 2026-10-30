@@ -107,6 +107,9 @@ export default function useAdminStore() {
         }, ["users", "classes"], "Could not import the accounts. Nothing was saved.");
         return result;
       },
+      // Batch registration: approving makes the accounts, so the list reloads.
+      approveBatch: (id) =>
+        run(() => adminRequests.approveBatch(id), ["users"], "Approval failed. No account was created."),
       enrollSection: (section, studentIds) =>
         run(() => adminRequests.enrollSection(section, studentIds), ["classes", "users", "content"], "Failed to enroll the students."),
       removeFromSection: (section, studentIds) =>

@@ -344,6 +344,13 @@ export const adminRequests = {
     API.put(`/users/${user.dbId}`, { ...userPayload({ ...user, status }), profile: false }),
   // preview: check every row without saving anything.
   importUsers: (rows, preview) => API.post("/users/import", { rows, preview }),
+  // Batch registration: up to 50 students from the account form, made when
+  // the Super Admin approves. A refused batch answers with problems by row.
+  batches: () => API.get("/users/batches").then((response) => response.data.data),
+  requestBatch: (drafts, note) =>
+    API.post("/users/batches", { rows: drafts.map((draft) => userPayload({ ...draft, role: "Student", status: "Active" })), note }).then((response) => response.data),
+  approveBatch: (id) => API.post(`/users/batches/${id}/approve`).then((response) => response.data),
+  rejectBatch: (id, note) => API.post(`/users/batches/${id}/reject`, { note }).then((response) => response.data),
   enrollSection: (section, studentIds) =>
     API.post("/classes/sections/enroll", { section, student_ids: studentIds.map(userIdFromKey) }),
   removeFromSection: (section, studentIds) =>

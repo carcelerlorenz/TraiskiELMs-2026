@@ -26,39 +26,15 @@ import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import { fullName, nameTemporaryPassword, schoolDomain, temporaryPassword } from "../../utils/accountHelpers";
 import SignInDetails from "../../components/admin/SignInDetails";
 import ImportAccounts from "./ImportAccounts";
+import { BatchRegistration, BatchRequests } from "./BatchRegistration";
 import IdPhotoCard from "./IdPhotoCard";
 import AccountSecurityCard from "./AccountSecurityCard";
 import AccountForm from "./AccountForm";
-import { accountErrors, toAccountDraft } from "../../utils/accountForm";
+import { accountErrors, emptyAccount as emptyUser, toAccountDraft } from "../../utils/accountForm";
 import { formatMobile } from "../../utils/phone";
 import { savedUserIsOwner } from "../../utils/savedUser";
 import UserAvatar from "../../components/UserAvatar";
 import { meetsPasswordRules, passwordRuleMessage } from "../../utils/passwordRules";
-
-const emptyUser = {
-  name: "",
-  firstName: "",
-  middleName: "",
-  lastName: "",
-  // undefined, not "": the suffix list opens on "Select suffix" so N/A has to
-  // be chosen on purpose.
-  suffix: undefined,
-  noMiddleName: false,
-  birthdate: "",
-  sex: "",
-  gmail: "",
-  email: "",
-  username: "",
-  password: "",
-  role: "Student",
-  advisory: "",
-  lrn: "",
-  status: "Active",
-  contactNumber: "",
-  address: "",
-  guardianName: "",
-  guardianContact: "",
-};
 
 // Admin accounts log in with the password alone: 12 characters.
 const adminPasswordLength = (user) => (user?.role === "Admin" ? 12 : 10);
@@ -84,6 +60,9 @@ function UserManagement({ store, onNavigate }) {
   const [serverError, setServerError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
+  // Batch registration: true, or the rows of a rejected batch to fix and send again.
+  const [batching, setBatching] = useState(null);
+  const [batchSent, setBatchSent] = useState(0);
   // Shown once after an account is made: the username and temporary password.
   const [signInDetails, setSignInDetails] = useState(null);
   const [resetting, setResetting] = useState(false);
@@ -249,13 +228,21 @@ function UserManagement({ store, onNavigate }) {
         eyebrow="Accounts and access"
         title="User Management"
         description="Search, review, create, and archive student and teacher accounts. Archived accounts can be restored."
-        action={<div className="flex flex-wrap gap-2"><button type="button" onClick={() => setImporting(true)} className="flex items-center gap-2 rounded-xl border border-white/40 px-4 py-3 text-sm font-semibold text-white hover:bg-white/10"><FileSpreadsheet className="h-4 w-4" />Import from Excel</button><button type="button" onClick={() => openEditor(emptyUser)} className="flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-school-red shadow-sm hover:bg-amber-50"><UserPlus className="h-4 w-4" />Add account</button></div>}
+        action={<div className="flex flex-wrap gap-2"><button type="button" onClick={() => setImporting(true)} className="flex items-center gap-2 rounded-xl border border-white/40 px-4 py-3 text-sm font-semibold text-white hover:bg-white/10"><FileSpreadsheet className="h-4 w-4" />Import from Excel</button><button type="button" onClick={() => setBatching(true)} className="flex items-center gap-2 rounded-xl border border-white/40 px-4 py-3 text-sm font-semibold text-white hover:bg-white/10"><UsersRound className="h-4 w-4" />Batch registration</button><button type="button" onClick={() => openEditor(emptyUser)} className="flex items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-school-red shadow-sm hover:bg-amber-50"><UserPlus className="h-4 w-4" />Add account</button></div>}
       />
 
       {errorNotice && (
         <FeedbackBanner type="error" onDismiss={() => setErrorNotice("")}>{errorNotice}</FeedbackBanner>
       )}
       {importing && <ImportAccounts store={store} onClose={() => setImporting(false)} onDone={() => setPasswordNotice("")} />}
+      {batching && (
+        <BatchRegistration
+          resend={Array.isArray(batching) ? batching : null}
+          onClose={() => setBatching(null)}
+          onSent={(message) => { setBatching(null); setErrorNotice(""); setPasswordNotice(message); setBatchSent((count) => count + 1); }}
+        />
+      )}
+      <BatchRequests store={store} refreshKey={batchSent} onResend={(rows) => setBatching(rows)} />
 
       {passwordNotice && (
         <FeedbackBanner onDismiss={() => setPasswordNotice("")}>

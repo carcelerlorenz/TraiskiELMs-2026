@@ -62,7 +62,9 @@ function PhoneInput({ id, value, onChange, onBlur, invalid }) {
 
 // serverError: { field, message } from the last save, shown under its field
 // until that field changes.
-export default function AccountForm({ draft, setDraft, showErrors, saving, saveError, serverError, onSave, onClose }) {
+// batch: { title, saveLabel } when filling in a student for Batch
+// registration: the role is Student and the form has no role choice.
+export default function AccountForm({ draft, setDraft, showErrors, saving, saveError, serverError, onSave, onClose, batch }) {
   const isNew = !draft.dbId;
   // Fields the admin has typed in or left: only those show problems, until Create is pressed.
   const [touched, setTouched] = useState({});
@@ -197,8 +199,8 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
 
   return (
     <AdminModal
-      eyebrow={isNew ? "New account" : "Edit account"}
-      title={isNew ? "Add a student or teacher" : `${draft.firstName} ${draft.lastName}`.trim() || "Edit account"}
+      eyebrow={batch ? "Batch registration" : isNew ? "New account" : "Edit account"}
+      title={batch ? batch.title : isNew ? "Add a student or teacher" : `${draft.firstName} ${draft.lastName}`.trim() || "Edit account"}
       onClose={onClose}
       footer={
         <>
@@ -209,13 +211,17 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
           )}
           {saveError && !serverError?.field && <p role="alert" className="mr-auto self-center text-sm font-semibold text-school-red">{saveError}</p>}
           <button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button>
-          <button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : isNew ? "Create account" : "Save changes"}</button>
+          <button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : batch ? batch.saveLabel : isNew ? "Create account" : "Save changes"}</button>
         </>
       }
     >
       <div ref={formRef} className="space-y-6">
         {/* The role is chosen once, when the account is created. */}
-        {!isNew ? (
+        {batch ? (
+          <p className="text-sm text-stone-600">
+            Role: <b className="font-semibold text-stone-900">Student</b>
+          </p>
+        ) : !isNew ? (
           <p className="text-sm text-stone-600">
             Role: <b className="font-semibold text-stone-900">{draft.role}</b>
           </p>

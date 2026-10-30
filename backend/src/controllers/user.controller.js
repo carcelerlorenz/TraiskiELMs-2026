@@ -330,9 +330,9 @@ function profileProblem(body) {
 
 // Inserts or updates the profile row that holds details `users` has no columns for.
 // Classes and subjects come from enrollment, so the only class detail kept
-// here is a teacher's advisory section.
-async function saveProfile(userId, body) {
-    await pool.query(
+// here is a teacher's advisory section. db: a connection inside a transaction.
+async function saveProfile(userId, body, db = pool) {
+    await db.query(
         `INSERT INTO user_profiles
             (user_id, class_name, lrn, employee_id, assignment, contact_number, address, guardian_name, guardian_contact)
          VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
@@ -384,105 +384,93 @@ export async function getUsers(req, res) {
 }
 
 
+// A new account's temporary password. Students and teachers: last name + LRN
+// / Employee ID, made here (the page cannot choose it). Admins: the random
+// password from the page.
+const personalRole = (role) => role === "student" || role === "teacher";
+export const newAccountPassword = (body) => (personalRole(body.role)
+    ? personalTemporaryPassword(body.last_name, body.role === "student" ? cleanLrn(body.lrn) : cleanEmployeeId(body.employee_id))
+    : body.password);
+
+// Everything a new account is checked for, in Add account and for each
+// student of a batch registration (batch.controller.js). Tidies body in
+// place. Returns { problem, status } or null when it can be created.
+export async function newAccountProblem(body) {
+    body.first_name = cleanName(body.first_name);
+    body.last_name = cleanName(body.last_name);
+    body.middle_name = cleanName(body.middle_name);
+    const { first_name, last_name, email, username, role } = body;
+    const status = body.status || "active";
+    const personal = personalRole(role);
+    const password = newAccountPassword(body);
+
+    if (!first_name || !last_name || !email || !username || (!personal && !password) || !role) {
+        return { problem: "All fields are required.", status: 400 };
+    }
+    if (!["admin", "teacher", "student"].includes(role)) return { problem: "Invalid role.", status: 400 };
+    if (!["active", "inactive"].includes(status)) return { problem: messages.invalidStatus, status: 400 };
+
+    const problem = accountProblem(body)
+        || personalProblem(body)
+        || gmailProblem(body.recovery_email)
+        || profileProblem(body)
+        || await lrnProblem(body)
+        || await employeeIdProblem(body);
+    if (problem) return { problem, status: 400 };
+    const passwordIssue = personal ? "" : passwordProblem(password, { minLength: minLengthFor({ role }) });
+    if (passwordIssue) return { problem: passwordIssue, status: 400 };
+
+    const duplicate = await duplicateProblem(body);
+    if (duplicate) return { problem: duplicate, status: 409 };
+    return null;
+}
+
+// Saves an account that passed newAccountProblem; returns its user_id. Every
+// new account changes its temporary password at first login.
+// db: a connection inside a transaction.
+export async function insertNewAccount(body, hashedPassword, db = pool) {
+    const [result] = await db.query(
+        `INSERT INTO users
+            (first_name, middle_name, last_name, suffix, birthdate, sex,
+             email, recovery_email, username, password, role, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+            String(body.first_name).trim(),
+            orNull(body.middle_name),
+            String(body.last_name).trim(),
+            orNull(body.suffix),
+            String(body.birthdate).trim(),
+            String(body.sex).trim().toLowerCase(),
+            String(body.email).trim(),
+            String(body.recovery_email ?? "").trim().toLowerCase() || null,
+            String(body.username).trim(),
+            hashedPassword,
+            body.role,
+            body.status || "active"
+        ]
+    );
+    await saveProfile(result.insertId, body, db);
+    await db.query(
+        "UPDATE user_profiles SET must_change_password = 1, password_updated_at = NOW() WHERE user_id = ?",
+        [result.insertId]
+    );
+    return result.insertId;
+}
+
 // CREATE USER
 export async function createUser(req, res) {
     try {
-        req.body.first_name = cleanName(req.body.first_name);
-        req.body.last_name = cleanName(req.body.last_name);
-        req.body.middle_name = cleanName(req.body.middle_name);
-        const {
-            first_name,
-            last_name,
-            email,
-            username,
-            role
-        } = req.body;
-        const status = req.body.status || "active";
-        // Students and teachers: last name + LRN / Employee ID, made here (the
-        // page cannot choose it). Admins: the random password from the page.
-        const personal = role === "student" || role === "teacher";
-        const password = personal
-            ? personalTemporaryPassword(last_name, role === "student" ? cleanLrn(req.body.lrn) : cleanEmployeeId(req.body.employee_id))
-            : req.body.password;
-
-        if (
-            !first_name ||
-            !last_name ||
-            !email ||
-            !username ||
-            (!personal && !password) ||
-            !role
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "All fields are required."
-            });
-        }
-
-        const allowedRoles = ["admin", "teacher", "student"];
-
-        if (!allowedRoles.includes(role)) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid role."
-            });
-        }
-
-        if (!["active", "inactive"].includes(status)) {
-            return res.status(400).json({
-                success: false,
-                message: messages.invalidStatus
-            });
-        }
-
-        const problem = accountProblem(req.body)
-            || personalProblem(req.body)
-            || gmailProblem(req.body.recovery_email)
-            || profileProblem(req.body)
-            || await lrnProblem(req.body)
-            || await employeeIdProblem(req.body);
-        if (problem) return problemResponse(res, problem);
-        const passwordIssue = personal ? "" : passwordProblem(password, { minLength: minLengthFor({ role }) });
-        if (passwordIssue) {
-            return res.status(400).json({ success: false, message: passwordIssue });
-        }
-
-        const duplicate = await duplicateProblem(req.body);
-        if (duplicate) return problemResponse(res, duplicate, 409);
+        const issue = await newAccountProblem(req.body);
+        if (issue) return problemResponse(res, issue.problem, issue.status);
+        const { first_name, last_name, email, username } = req.body;
+        const password = newAccountPassword(req.body);
 
         const hashedPassword = await bcrypt.hash(password, 10);
-
-        const [result] = await pool.query(
-            `INSERT INTO users
-                (first_name, middle_name, last_name, suffix, birthdate, sex,
-                 email, recovery_email, username, password, role, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-                String(first_name).trim(),
-                orNull(req.body.middle_name),
-                String(last_name).trim(),
-                orNull(req.body.suffix),
-                String(req.body.birthdate).trim(),
-                String(req.body.sex).trim().toLowerCase(),
-                String(email).trim(),
-                String(req.body.recovery_email ?? "").trim().toLowerCase() || null,
-                String(username).trim(),
-                hashedPassword,
-                role,
-                status
-            ]
-        );
-
-        await saveProfile(result.insertId, req.body);
-        // Every new account changes its temporary password at first login.
-        await pool.query(
-            "UPDATE user_profiles SET must_change_password = 1, password_updated_at = NOW() WHERE user_id = ?",
-            [result.insertId]
-        );
+        const userId = await insertNewAccount(req.body, hashedPassword);
         await logActivity(req, "Account created", `${first_name} ${last_name}`, "User");
-        await notifyBySchoolMail(result.insertId, schoolMailNotices.welcome({ email: String(email).trim(), username: String(username).trim() }));
+        await notifyBySchoolMail(userId, schoolMailNotices.welcome({ email: String(email).trim(), username: String(username).trim() }));
 
-        const [users] = await pool.query(`${userSelect} WHERE u.user_id = ?`, [result.insertId]);
+        const [users] = await pool.query(`${userSelect} WHERE u.user_id = ?`, [userId]);
         users[0] = withoutLoginData(users[0], await isOwner(req.user.user_id));
 
         res.status(201).json({
