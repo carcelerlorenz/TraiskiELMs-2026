@@ -43,17 +43,31 @@ function fail(message) {
     process.exit(1);
 }
 
-// Runs a MySQL program; the password goes through the environment, not the
-// command line. Resolves with stderr when it exits 0.
+// Runs a program; for mysql and mysqldump the password goes in a short-lived
+// option file, not the command line (newer MySQL clients ignore MYSQL_PWD).
+// Resolves with stderr when it exits 0.
 function run(program, args, password, { stdout, stdin } = {}) {
+    let optionFile = null;
+    if (password !== undefined) {
+        optionFile = path.join(syncDir, `client-${process.pid}-${Date.now()}.cnf`);
+        const quoted = String(password ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        fs.writeFileSync(optionFile, `[client]\npassword="${quoted}"\n`, { mode: 0o600 });
+        // --defaults-extra-file must come first.
+        args = [`--defaults-extra-file=${optionFile}`, ...args];
+    }
+    const cleanup = () => { if (optionFile) fs.rmSync(optionFile, { force: true }); };
     return new Promise((resolve, reject) => {
-        const child = spawn(program, args, { env: { ...process.env, MYSQL_PWD: password ?? "" } });
+        const child = spawn(program, args);
         let errors = "";
         child.stderr.on("data", (chunk) => { errors += chunk; });
         if (stdout) child.stdout.pipe(stdout);
-        if (stdin) stdin.pipe(child.stdin);
-        child.on("error", (error) => reject(new Error(`could not run ${program} (${error.message}). Set MYSQLDUMP_PATH in .env.`)));
-        child.on("close", (code) => (code === 0 ? resolve(errors) : reject(new Error(`${path.basename(program)} exit code ${code}. ${errors.trim()}`))));
+        if (stdin) {
+            // mysql quitting early (cannot connect) is reported by "close" with its own message.
+            child.stdin.on("error", () => {});
+            stdin.pipe(child.stdin);
+        }
+        child.on("error", (error) => { cleanup(); reject(new Error(`could not run ${program} (${error.message}). Set MYSQLDUMP_PATH in .env.`)); });
+        child.on("close", (code) => { cleanup(); code === 0 ? resolve(errors) : reject(new Error(`${path.basename(program)} exit code ${code}. ${errors.trim()}`)); });
     });
 }
 
@@ -159,7 +173,7 @@ try {
     const files = await copyStoredFiles(live, local);
     // The code here may be ahead of live (pulled but not deployed yet): bring
     // the copied database up to this code's migrations, as live will be.
-    await run(process.execPath, [path.join(backendDir, "src", "scripts", "migrate.js")], local.DB_PASSWORD);
+    await run(process.execPath, [path.join(backendDir, "src", "scripts", "migrate.js")]);
     log(`OK: ${live.DB_NAME} on ${live.DB_HOST} copied to ${local.DB_NAME} on ${local.DB_HOST} (${(size / 1024).toFixed(0)} KB; files: ${files.added} new, ${files.removed} removed).`);
 } catch (error) {
     fail(error.message);
