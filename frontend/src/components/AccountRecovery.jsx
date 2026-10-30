@@ -6,6 +6,8 @@ import { meetsPasswordRules, passwordRuleMessage } from "../utils/passwordRules"
 import { localMobile } from "../utils/phone";
 import { messages } from "../utils/messages.js";
 import { noPasteProps, typeAgainMessage } from "../utils/noPaste";
+import HumanCheck from "./HumanCheck";
+import { useHumanCheckRequired } from "../utils/humanCheck";
 
 const fieldClass =
   "mt-2 w-full rounded-xl border border-[#d6d3d1] bg-[#ffffff] px-4 py-3.5 text-base text-[#292524] outline-none focus:border-school-red focus:ring-2 focus:ring-school-red/10";
@@ -36,6 +38,10 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // "Verify you are human" (HumanCheck.jsx) before an account is looked up.
+  const humanCheckRequired = useHumanCheckRequired();
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaReset, setCaptchaReset] = useState(0);
   const [info, setInfo] = useState("");
   const [waitUntil, setWaitUntil] = useState(0);
   // When a code sent to the Gmail runs out.
@@ -75,7 +81,10 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
   const start = async (event) => {
     event.preventDefault();
     if (!identifier.trim()) return setError("Email/username is required.");
-    const data = await run(() => API.post("/auth/recover/start", { identifier: identifier.trim() }).then((r) => r.data.data), messages.connection);
+    if (humanCheckRequired && !captchaToken) return setError("Please confirm you are human.");
+    const data = await run(() => API.post("/auth/recover/start", { identifier: identifier.trim(), captcha_token: captchaToken }).then((r) => r.data.data), messages.connection);
+    // The answer has been used: a fresh one for the next try.
+    setCaptchaReset((count) => count + 1);
     if (!data) return;
     setRecovery(data);
     // The server lists only methods OTP_CHANNEL allows and the account has set up.
@@ -205,6 +214,7 @@ export default function AccountRecovery({ initialIdentifier = "", onCancel, onDo
             Email or username
             <input maxLength={100} id="recover-identifier" value={identifier} onChange={(event) => { setIdentifier(event.target.value.replace(/\s/g, "")); setError(""); }} placeholder="e.g. juan.delacruz@srtvhs.edu.ph" autoComplete="username" className={fieldClass} />
           </label>
+          <HumanCheck onToken={setCaptchaToken} resetKey={captchaReset} />
           {errorBox}
           <div className="flex items-center gap-4">
             <button type="submit" disabled={busy} className={primaryButton}>{busy ? "Checking..." : "Next"}</button>
