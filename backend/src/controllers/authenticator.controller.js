@@ -9,6 +9,7 @@ import { advanceLogin } from "./auth.controller.js";
 import { messages } from "../utils/messages.js";
 import { getOtpChannel } from "../utils/otpChannel.js";
 import { otpMethodsFor } from "../utils/otpMethods.js";
+import { passwordOnly } from "../utils/adminLogin.js";
 
 // Linking an authenticator app (Google Authenticator, Microsoft Authenticator
 // or Authy): at login (OTP_CHANNEL=authenticator), in "Can't access your
@@ -18,14 +19,17 @@ import { otpMethodsFor } from "../utils/otpMethods.js";
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 
-// GET /auth/authenticator
+// GET /auth/authenticator. required: whether login asks this account for a
+// code (always for students and teachers unless OTP_CHANNEL=off; admins and
+// the Super Admin only with ADMIN_REQUIRE_OTP / SUPERADMIN_REQUIRE_OTP).
 export async function getAuthenticator(req, res) {
     try {
-        const [[profile]] = await pool.query("SELECT totp_enabled_at FROM user_profiles WHERE user_id = ?", [req.user.user_id]);
+        const [[profile]] = await pool.query("SELECT totp_enabled_at, is_owner FROM user_profiles WHERE user_id = ?", [req.user.user_id]);
         const enabled = Boolean(profile?.totp_enabled_at);
+        const required = (await getOtpChannel()) !== "off" && !passwordOnly(req.user.role, Boolean(profile?.is_owner));
         res.json({
             success: true,
-            data: { enabled, enabled_at: profile?.totp_enabled_at ?? null, backup_codes_left: enabled ? await backupCodesLeft(req.user.user_id) : 0 },
+            data: { enabled, required, enabled_at: profile?.totp_enabled_at ?? null, backup_codes_left: enabled ? await backupCodesLeft(req.user.user_id) : 0 },
         });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;

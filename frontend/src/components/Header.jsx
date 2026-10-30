@@ -17,6 +17,7 @@ import {
 import useCurrentTime from "../hooks/useCurrentTime";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import AuthenticatorSetup from "./AuthenticatorSetup";
+import ProfileGmail from "./ProfileGmail";
 import { formatDateTime, formatRelativeTime } from "../utils/dateTime";
 import { savedUserIsOwner, savedUserName } from "../utils/savedUser";
 
@@ -563,7 +564,7 @@ function Header({
                   <span className="grid h-9 w-9 place-items-center rounded-lg bg-stone-100 text-stone-500">
                     <Smartphone className="h-4.5 w-4.5" />
                   </span>
-                  Authenticator app
+                  Login security
                 </button>}
                 {[
                   ...(isAdmin ? [] : [["My profile", UserRound, "Profile"]]),
@@ -622,8 +623,10 @@ function Header({
           className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-stone-950/55 p-3 backdrop-blur-sm sm:p-5"
           onClick={(event) => event.target === event.currentTarget && setShowAuthenticator(false)}
         >
-          <div className="w-full max-w-md">
+          <div className="w-full max-w-md space-y-3">
             <AuthenticatorSetup optional onClose={() => setShowAuthenticator(false)} />
+            {/* The personal Gmail login codes can go to (after "Set up later" at login). */}
+            <ProfileGmail />
           </div>
         </div>,
         document.body,

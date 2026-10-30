@@ -284,7 +284,9 @@ export default function AuthenticatorSetup({ optional = false, onClose = null })
               ? `Linked${status.enabled_at ? ` since ${formatSchoolDate(new Date(status.enabled_at), { month: "short", day: "numeric", year: "numeric" })}` : ""}. Backup codes left: ${status.backup_codes_left}.`
               : "Not linked."}
           </p>
-          {optional && <p className="mt-1 text-xs text-stone-500">Optional. Not required at login.</p>}
+          {optional && status && !status.unavailable && (
+            <p className="mt-1 text-xs text-stone-500">{status.required ? "Required: login asks for a code from this app." : "Optional. Not required at login."}</p>
+          )}
         </div>
       </div>
       {notice && <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700">{notice}</p>}
