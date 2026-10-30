@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { GraduationCap, Presentation, ShieldCheck } from "lucide-react";
+import { Crown, GraduationCap, Presentation, ShieldCheck } from "lucide-react";
 import { savedUserIsOwner } from "../../utils/savedUser";
 import { AdminFieldGroup, AdminModal, adminFieldClass, adminGroupInputClass, adminPrimaryButton, adminSecondaryButton } from "../../components/admin/AdminUI";
 import { ageFrom, schoolDomain, suffixOptions, suggestUsername } from "../../utils/accountHelpers";
-import { accountErrors, accountFieldOrder, nameCharactersOnly, personalTemporaryPassword, tidyName } from "../../utils/accountForm";
+import { accountErrors, accountFieldOrder, isAdminRole, nameCharactersOnly, personalTemporaryPassword, tidyName } from "../../utils/accountForm";
 import { adminRequests } from "../../utils/adminApi";
 import { localMobile, meetsPhoneRule } from "../../utils/phone";
 import DateField from "../../components/DateField";
@@ -201,13 +201,13 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
   const shownProblems = submitted ? problemFields.length : 0;
   // What the new account's temporary password will be (the server makes the same).
   const personalNumber = draft.role === "Student" ? draft.lrn : draft.role === "Teacher" ? draft.employeeId : "";
-  const temporaryPreview = draft.role === "Admin"
+  const temporaryPreview = isAdminRole(draft.role)
     ? draft.password
     : draft.lastName.trim() && personalNumber ? personalTemporaryPassword(draft.lastName, personalNumber) : "";
   // Until it can be worked out, say which fields it is waiting for rather
   // than showing a bare dash.
   const personalNumberLabel = draft.role === "Student" ? "LRN" : "employee ID";
-  const temporaryWaitingFor = draft.role === "Admin"
+  const temporaryWaitingFor = isAdminRole(draft.role)
     ? "Generated when the account is created."
     : !draft.lastName.trim() && !personalNumber
       ? `Fill in last name and ${personalNumberLabel}`
@@ -241,13 +241,14 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
           </p>
         ) : !isNew ? (
           <p className="text-sm text-stone-600">
-            Role: <b className="font-semibold text-stone-900">{draft.role}</b>
+            Role: <b className="font-semibold text-stone-900">{draft.isOwner ? "Super Admin" : draft.role}</b>
           </p>
         ) : (
         <section>
           <p className="text-xs font-semibold uppercase tracking-wider text-school-red">1. Who is this?</p>
           <div className="mt-2 grid grid-cols-2 gap-3" role="radiogroup" aria-label="Role">
-            {[["Student", GraduationCap], ["Teacher", Presentation], ...(savedUserIsOwner() ? [["Admin", ShieldCheck]] : [])].map(([role, Icon]) => (
+            {/* Administrator accounts are the Super Admin's to make. */}
+            {[["Student", GraduationCap], ["Teacher", Presentation], ...(savedUserIsOwner() ? [["Admin", ShieldCheck], ["Super Admin", Crown]] : [])].map(([role, Icon]) => (
               <button
                 key={role}
                 type="button"
@@ -260,7 +261,10 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
               </button>
             ))}
           </div>
-          <p className="mt-1.5 text-xs text-stone-500">The role can't be changed later.</p>
+          <p className="mt-1.5 text-xs text-stone-500">
+            The role can&apos;t be changed later.
+            {draft.role === "Super Admin" && " A Super Admin can do everything you can, including making and changing administrator accounts, and logs in through the System owner login."}
+          </p>
         </section>
         )}
 
@@ -318,13 +322,12 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
             <Field id="account-lrn" label="LRN" hint="(12 digits)" error={errors.lrn} className="mt-4">
               <input {...inputProps("lrn")} maxLength={12} value={draft.lrn} onChange={(event) => set({ lrn: event.target.value.replace(/\D/g, "").slice(0, 12) })} onBlur={() => touch("lrn")} inputMode="numeric" placeholder="e.g. 136512090001" />
             </Field>
-          ) : (
+          ) : draft.role === "Teacher" ? (
+            // Administrators have no Employee ID or advisory class here.
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {draft.role === "Teacher" && (
-                <Field id="account-employeeId" label="Employee ID" hint="(letters and numbers)" error={errors.employeeId}>
-                  <input {...inputProps("employeeId")} maxLength={20} value={draft.employeeId ?? ""} onChange={(event) => set({ employeeId: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20) })} onBlur={() => touch("employeeId")} placeholder="e.g. 4512345" />
-                </Field>
-              )}
+              <Field id="account-employeeId" label="Employee ID" hint="(letters and numbers)" error={errors.employeeId}>
+                <input {...inputProps("employeeId")} maxLength={20} value={draft.employeeId ?? ""} onChange={(event) => set({ employeeId: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20) })} onBlur={() => touch("employeeId")} placeholder="e.g. 4512345" />
+              </Field>
               <Field id="account-advisory" label="Advisory section" hint="(optional)" error={errors.advisory} note="Their main (homeroom) section. They can still teach classes in other grades and sections.">
                 <select {...inputProps("advisory")} value={draft.advisory ?? ""} onChange={(event) => { touch("advisory"); set({ advisory: event.target.value }); }} onBlur={() => touch("advisory")}>
                   <option value="">None</option>
@@ -344,7 +347,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
                 </select>
               </Field>
             </div>
-          )}
+          ) : null}
         </section>
 
         <section>
@@ -429,7 +432,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
                   {temporaryPreview || temporaryWaitingFor}
                 </p>
                 <span className="mt-1 block text-xs font-normal text-stone-500">
-                  {draft.role === "Admin" ? "Auto-generated." : `Last name + ${draft.role === "Student" ? "LRN" : "Employee ID"}.`} Must be changed at first login; expires after 7 days if unused.
+                  {isAdminRole(draft.role) ? "Auto-generated." : `Last name + ${draft.role === "Student" ? "LRN" : "Employee ID"}.`} Must be changed at first login; expires after 7 days if unused.
                 </span>
               </div>
             ) : (

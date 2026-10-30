@@ -135,7 +135,9 @@ function userPayload(user) {
     ...names,
     email: user.emailName !== undefined ? `${user.emailName.trim()}@${schoolDomain}` : user.email.trim(),
     username: user.username.trim(),
-    role: user.role.toLowerCase(),
+    // A Super Admin is an admin account that is also a System Owner.
+    role: user.role === "Super Admin" ? "admin" : user.role.toLowerCase(),
+    super_admin: user.role === "Super Admin",
     status: user.status === "Archived" ? "inactive" : "active",
     class_name: user.role === "Teacher" ? user.advisory?.trim() ?? "" : "",
     lrn: user.role === "Student" ? (user.lrn ?? "").replace(/\s+/g, "") : "",

@@ -50,7 +50,12 @@ export const accountFieldOrder = ["firstName", "middleName", "lastName", "suffix
 // How old a student or a teacher can be. A birthdate outside this is almost
 // always a typo or the wrong year picked. Students have a minimum only: an
 // older student (a returning learner) is fine.
-export const ageLimits = { Student: [10, 100], Teacher: [18, 100], Admin: [18, 100] };
+export const ageLimits = { Student: [10, 100], Teacher: [18, 100], Admin: [18, 100], "Super Admin": [18, 100] };
+
+// The administrator roles the form offers the Super Admin: an Admin, or a
+// Super Admin (an administrator who is also a System Owner). Both get a
+// random temporary password instead of last name + ID.
+export const isAdminRole = (role) => role === "Admin" || role === "Super Admin";
 
 // Every problem with the form, by field ({} when it can be saved).
 export function accountErrors(user) {

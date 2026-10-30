@@ -515,9 +515,11 @@ export async function insertNewAccount(body, hashedPassword, db = pool) {
         ]
     );
     await saveProfile(result.insertId, body, db);
+    // super_admin: a Super Admin (System Owner) made by another one; createUser
+    // checks who is asking before it gets here.
     await db.query(
-        "UPDATE user_profiles SET must_change_password = 1, password_updated_at = NOW() WHERE user_id = ?",
-        [result.insertId]
+        "UPDATE user_profiles SET must_change_password = 1, password_updated_at = NOW(), is_owner = ? WHERE user_id = ?",
+        [body.role === "admin" && body.super_admin === true ? 1 : 0, result.insertId]
     );
     await syncAdvisory(result.insertId, body, db);
     return result.insertId;
@@ -526,6 +528,14 @@ export async function insertNewAccount(body, hashedPassword, db = pool) {
 // CREATE USER
 export async function createUser(req, res) {
     try {
+        // A Super Admin account: an administrator who is also a System Owner.
+        // Only a Super Admin may make one (protectAdminAccounts already keeps
+        // every administrator account to them; checked again here).
+        const superAdmin = req.body.role === "admin" && req.body.super_admin === true;
+        req.body.super_admin = superAdmin;
+        if (superAdmin && !(await isOwner(req.user.user_id))) {
+            return res.status(403).json({ success: false, message: "Only a Super Admin can create a Super Admin account." });
+        }
         const issue = await newAccountProblem(req.body);
         if (issue) return problemResponse(res, issue.problem, issue.status);
         const { first_name, last_name, email, username } = req.body;
@@ -533,7 +543,7 @@ export async function createUser(req, res) {
 
         const hashedPassword = await bcrypt.hash(password, 10);
         const userId = await insertNewAccount(req.body, hashedPassword);
-        await logActivity(req, "Account created", `${first_name} ${last_name}`, "User");
+        await logActivity(req, superAdmin ? "Super Admin account created" : "Account created", `${first_name} ${last_name}`, "User");
         await notifyBySchoolMail(userId, schoolMailNotices.welcome({ email: String(email).trim(), username: String(username).trim() }));
 
         const [users] = await pool.query(`${userSelect} WHERE u.user_id = ?`, [userId]);

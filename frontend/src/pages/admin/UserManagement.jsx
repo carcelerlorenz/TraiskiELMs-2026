@@ -30,14 +30,14 @@ import { BatchRegistration, BatchRequests } from "./BatchRegistration";
 import IdPhotoCard from "./IdPhotoCard";
 import AccountSecurityCard from "./AccountSecurityCard";
 import AccountForm from "./AccountForm";
-import { accountErrors, emptyAccount as emptyUser, toAccountDraft } from "../../utils/accountForm";
+import { accountErrors, emptyAccount as emptyUser, isAdminRole, toAccountDraft } from "../../utils/accountForm";
 import { formatMobile } from "../../utils/phone";
 import { savedUserIsOwner } from "../../utils/savedUser";
 import UserAvatar from "../../components/UserAvatar";
 import { meetsPasswordRules, passwordRuleMessage } from "../../utils/passwordRules";
 
-// Admin accounts log in with the password alone: 12 characters.
-const adminPasswordLength = (user) => (user?.role === "Admin" ? 12 : 10);
+// Admin and Super Admin passwords are at least 12 characters.
+const adminPasswordLength = (user) => (isAdminRole(user?.role) ? 12 : 10);
 
 function UserManagement({ store, onNavigate }) {
   const [query, setQuery] = useState("");
@@ -129,7 +129,7 @@ function UserManagement({ store, onNavigate }) {
       return;
     }
     // Admins get a random temporary password (students and teachers: last name + LRN / Employee ID).
-    if (!editing.dbId && editing.role === "Admin" && !meetsPasswordRules(editing.password ?? "", adminPasswordLength(editing))) {
+    if (!editing.dbId && isAdminRole(editing.role) && !meetsPasswordRules(editing.password ?? "", adminPasswordLength(editing))) {
       setSaveError(`The temporary password is too weak. ${passwordRuleMessage}`);
       return;
     }
@@ -140,7 +140,9 @@ function UserManagement({ store, onNavigate }) {
         type: "saveUser",
         user,
         title: `Create ${user.role.toLowerCase()} account?`,
-        message: `${user.name} will be added as ${user.role === "Admin" ? "an" : "a"} ${user.role}. The role can't be changed later.`,
+        message: user.role === "Super Admin"
+          ? `${user.name} will be added as a Super Admin: full control of TraiSki, including administrator accounts and System Settings. They log in through the System owner login. The role can't be changed later.`
+          : `${user.name} will be added as ${user.role === "Admin" ? "an" : "a"} ${user.role}. The role can't be changed later.`,
         confirmLabel: "Create account",
         variant: "warning",
       });

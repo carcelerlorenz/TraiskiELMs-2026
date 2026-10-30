@@ -14,8 +14,11 @@ dotenv.config();
 // Run with: npm run seed:owner (after npm run migrate)
 // Lost the owner's password? npm run seed:owner -- --reset prints a new
 // temporary one (run it on the server only; it needs the database login).
+// With more than one Super Admin (User Management > Add account), name the
+// one to reset: npm run seed:owner -- --reset juan.delacruz (else the first).
 
 const reset = process.argv.includes("--reset");
+const resetUsername = reset ? process.argv[process.argv.indexOf("--reset") + 1] ?? null : null;
 
 async function seedOwner() {
     const db = await mysql.createConnection({
@@ -28,8 +31,14 @@ async function seedOwner() {
 
     try {
         const [[existing]] = await db.query(
-            "SELECT u.username FROM users u JOIN user_profiles p ON p.user_id = u.user_id WHERE p.is_owner = 1 LIMIT 1"
+            `SELECT u.username FROM users u JOIN user_profiles p ON p.user_id = u.user_id
+             WHERE p.is_owner = 1 ${resetUsername ? "AND u.username = ?" : ""} ORDER BY u.user_id LIMIT 1`,
+            resetUsername ? [resetUsername] : []
         );
+        if (resetUsername && !existing) {
+            console.log(`No Super Admin with the username ${resetUsername}. Nothing changed.`);
+            return;
+        }
         if (existing && reset) {
             const password = temporaryPassword(12);
             await db.query("UPDATE users SET password = ? WHERE username = ?", [await bcrypt.hash(password, 10), existing.username]);
