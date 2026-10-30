@@ -12,13 +12,14 @@ import {
     updateUser,
     resetPassword,
     deactivateUser,
-    checkAccountFields
+    checkAccountFields,
+    getAdvisorySections
 } from "../controllers/user.controller.js";
 
 import { authenticateToken } from "../middleware/auth.middleware.js";
 import { requireRole } from "../middleware/role.middleware.js";
 import { protectAdminAccounts, requireOwner } from "../middleware/owner.middleware.js";
-import { approveBatch, getBatches, rejectBatch, requestBatch } from "../controllers/batch.controller.js";
+import { approveBatch, closeBatch, getBatches, rejectBatch, requestBatch } from "../controllers/batch.controller.js";
 
 const router = express.Router();
 
@@ -72,6 +73,10 @@ router.get("/batches", authenticateToken, requireRole("admin"), getBatches);
 router.post("/batches", authenticateToken, requireRole("admin"), requestBatch);
 router.post("/batches/:id/approve", authenticateToken, requireRole("admin"), requireOwner, approveBatch);
 router.post("/batches/:id/reject", authenticateToken, requireRole("admin"), requireOwner, rejectBatch);
+router.post("/batches/:id/close", authenticateToken, requireRole("admin"), closeBatch);
+
+// THE SECTIONS A TEACHER'S ADVISORY IS CHOSEN FROM
+router.get("/advisory-sections", authenticateToken, requireRole("admin"), getAdvisorySections);
 
 // GET USER BY ID
 router.get(

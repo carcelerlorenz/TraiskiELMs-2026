@@ -281,6 +281,8 @@ export function BatchRequests({ store, refreshKey, onResend }) {
   const [open, setOpen] = useState(null);
   const [note, setNote] = useState("");
   const [confirming, setConfirming] = useState(null);
+  // A decided batch to take off the list ("Close").
+  const [closing, setClosing] = useState(null);
 
   const load = useCallback(() => adminRequests.batches().then(setData, (problem) => setError(apiErrorMessage(problem, "Failed to load the batch registrations."))), []);
   useEffect(() => { load(); }, [load, refreshKey]);
@@ -299,6 +301,19 @@ export function BatchRequests({ store, refreshKey, onResend }) {
       setError(problem instanceof Error && !problem.response ? problem.message : apiErrorMessage(problem, "Failed to save the decision."));
     } finally {
       setConfirming(null);
+    }
+  };
+
+  // Off the list for good; the section goes away once nothing is left in it.
+  const closeBatch = async () => {
+    setError("");
+    try {
+      await adminRequests.closeBatch(closing.id);
+      await load();
+    } catch (problem) {
+      setError(apiErrorMessage(problem, "Failed to close the batch."));
+    } finally {
+      setClosing(null);
     }
   };
 
@@ -335,11 +350,16 @@ export function BatchRequests({ store, refreshKey, onResend }) {
                   <b className="text-stone-800">{batch.status === "approved" ? "Approved" : "Rejected"}</b> · {plural(batch.student_count, "student")}
                   {batch.status === "approved" ? ` · ${batch.created_count} created` : batch.decision_note ? ` · ${batch.decision_note}` : ""} · sent by {batch.requested_by}, decided by {batch.decided_by} on {formatDateTime(batch.decided_at)}
                 </span>
-                {batch.status === "approved" ? (
-                  <button type="button" onClick={() => setOpen(batch)} className="text-sm font-semibold text-school-red hover:underline">View list</button>
-                ) : (
-                  <button type="button" onClick={() => onResend(batch.rows)} className="text-sm font-semibold text-school-red hover:underline">Fix and send again</button>
-                )}
+                <span className="flex items-center gap-3">
+                  {batch.status === "approved" ? (
+                    <button type="button" onClick={() => setOpen(batch)} className="text-sm font-semibold text-school-red hover:underline">View list</button>
+                  ) : (
+                    <button type="button" onClick={() => onResend(batch.rows)} className="text-sm font-semibold text-school-red hover:underline">Fix and send again</button>
+                  )}
+                  <button type="button" onClick={() => setClosing(batch)} className="flex items-center gap-1 text-sm font-semibold text-stone-500 hover:text-school-red hover:underline" aria-label={`Close this ${batch.status} batch`}>
+                    <X className="h-4 w-4" />Close
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
@@ -381,6 +401,18 @@ export function BatchRequests({ store, refreshKey, onResend }) {
         variant={confirming === "approve" ? "success" : "warning"}
         onCancel={() => setConfirming(null)}
         onConfirm={() => decide(confirming)}
+      />
+      <ConfirmDialog
+        open={Boolean(closing)}
+        title="Close this batch?"
+        message={closing?.status === "approved"
+          ? "It is taken off this list, and its login list can no longer be downloaded here. The accounts it made are not changed."
+          : "It is taken off this list, and it can no longer be fixed and sent again from here. No account is affected."}
+        confirmLabel="Close batch"
+        processingLabel="Closing..."
+        variant="warning"
+        onCancel={() => setClosing(null)}
+        onConfirm={closeBatch}
       />
     </section>
   );

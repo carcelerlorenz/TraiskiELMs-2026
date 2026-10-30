@@ -351,6 +351,10 @@ export const adminRequests = {
     API.post("/users/batches", { rows: drafts.map((draft) => userPayload({ ...draft, role: "Student", status: "Active" })), note }).then((response) => response.data),
   approveBatch: (id) => API.post(`/users/batches/${id}/approve`).then((response) => response.data),
   rejectBatch: (id, note) => API.post(`/users/batches/${id}/reject`, { note }).then((response) => response.data),
+  // Takes a decided batch off the list (the record is kept).
+  closeBatch: (id) => API.post(`/users/batches/${id}/close`).then((response) => response.data),
+  // The sections a teacher's advisory is chosen from, with their advisers.
+  advisorySections: () => API.get("/users/advisory-sections").then((response) => response.data.data),
   enrollSection: (section, studentIds) =>
     API.post("/classes/sections/enroll", { section, student_ids: studentIds.map(userIdFromKey) }),
   removeFromSection: (section, studentIds) =>

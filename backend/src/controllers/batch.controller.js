@@ -95,7 +95,7 @@ const batchSelect = `
 export async function getBatches(req, res) {
     try {
         const [pending] = await pool.query(`${batchSelect} WHERE b.status = 'pending' ORDER BY b.batch_id`);
-        const [decided] = await pool.query(`${batchSelect} WHERE b.status <> 'pending' ORDER BY b.decided_at DESC, b.batch_id DESC LIMIT 10`);
+        const [decided] = await pool.query(`${batchSelect} WHERE b.status <> 'pending' AND b.closed_at IS NULL ORDER BY b.decided_at DESC, b.batch_id DESC LIMIT 10`);
         res.json({ success: true, data: { pending, decided, limit: batchLimit } });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
@@ -204,6 +204,24 @@ export async function approveBatch(req, res) {
         if (dbErrorResponse(res, error)) return;
         console.error("Batch registration approve error:", error);
         res.status(500).json({ success: false, message: "Approval failed. No account was created." });
+    }
+}
+
+// POST /users/batches/:id/close: takes a decided batch (approved or rejected)
+// off User Management. The record stays in the database and the Audit Logs.
+export async function closeBatch(req, res) {
+    try {
+        const [result] = await pool.query(
+            "UPDATE batch_registrations SET closed_at = NOW() WHERE batch_id = ? AND status <> 'pending' AND closed_at IS NULL",
+            [Number(req.params.id)]
+        );
+        if (!result.affectedRows) return res.status(409).json({ success: false, message: "Only a decided batch can be closed." });
+        await logActivity(req, "Batch registration closed", `Batch ${Number(req.params.id)}`, "User");
+        res.json({ success: true, message: "Batch closed." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Batch registration close error:", error);
+        res.status(500).json({ success: false, message: messages.connection });
     }
 }
 

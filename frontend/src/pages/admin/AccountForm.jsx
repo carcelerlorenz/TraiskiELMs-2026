@@ -74,6 +74,24 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
   const [checking, setChecking] = useState(false);
   const [dismissedServerError, setDismissedServerError] = useState(null);
   const formRef = useRef(null);
+  // A teacher's advisory is one of the sections, by grade level; each section
+  // has one adviser, so a section another teacher advises cannot be picked.
+  // null while loading.
+  const [advisorySections, setAdvisorySections] = useState(null);
+  useEffect(() => {
+    let active = true;
+    adminRequests.advisorySections().then((rows) => { if (active) setAdvisorySections(rows ?? []); }, () => { if (active) setAdvisorySections([]); });
+    return () => { active = false; };
+  }, []);
+  // An advisory typed before the list existed (not a section) stays offered
+  // until it is changed; while the list loads, the saved one is just shown.
+  const [savedAdvisory] = useState(() => (draft.advisory ?? "").trim());
+  const sectionsLoaded = Array.isArray(advisorySections);
+  const isSection = (name) => sectionsLoaded && advisorySections.some((section) => section.name === name);
+  const oldAdvisory = savedAdvisory && !isSection(savedAdvisory) ? savedAdvisory : "";
+  const advisoryGroups = Object.entries(
+    (advisorySections ?? []).reduce((groups, section) => ({ ...groups, [section.grade_level]: [...(groups[section.grade_level] ?? []), section] }), {}),
+  );
 
   const allErrors = { ...accountErrors(draft) };
   if (!allErrors.username && remote.username?.taken && remote.username.value === draft.username.trim().toLowerCase()) allErrors.username = "Username already exists.";
@@ -307,8 +325,23 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
                   <input {...inputProps("employeeId")} maxLength={20} value={draft.employeeId ?? ""} onChange={(event) => set({ employeeId: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20) })} onBlur={() => touch("employeeId")} placeholder="e.g. 4512345" />
                 </Field>
               )}
-              <Field id="account-advisory" label="Advisory section" hint="(optional)" error={errors.advisory}>
-                <input {...inputProps("advisory")} maxLength={60} value={draft.advisory ?? ""} onChange={(event) => set({ advisory: event.target.value })} placeholder="e.g. STEM 11-A Adviser" />
+              <Field id="account-advisory" label="Advisory section" hint="(optional)" error={errors.advisory} note="Their main (homeroom) section. They can still teach classes in other grades and sections.">
+                <select {...inputProps("advisory")} value={draft.advisory ?? ""} onChange={(event) => { touch("advisory"); set({ advisory: event.target.value }); }} onBlur={() => touch("advisory")}>
+                  <option value="">None</option>
+                  {oldAdvisory && <option value={oldAdvisory}>{sectionsLoaded ? `${oldAdvisory} (old entry, not a section)` : oldAdvisory}</option>}
+                  {advisoryGroups.map(([gradeLevel, sections]) => (
+                    <optgroup key={gradeLevel} label={gradeLevel}>
+                      {sections.map((section) => {
+                        const takenByOther = section.adviser_id && Number(section.adviser_id) !== Number(draft.dbId ?? 0);
+                        return (
+                          <option key={section.name} value={section.name} disabled={takenByOther}>
+                            {section.name}{takenByOther ? ` (adviser: ${section.adviser})` : ""}
+                          </option>
+                        );
+                      })}
+                    </optgroup>
+                  ))}
+                </select>
               </Field>
             </div>
           )}

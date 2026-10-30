@@ -283,6 +283,68 @@ async function employeeIdProblem(body, userId = null) {
     return taken ? fieldProblem("employeeId", "Employee ID already exists.") : "";
 }
 
+// A teacher's advisory section: one of the sections (Classes & Subjects), at
+// most one per teacher and one adviser per section. It is only their main
+// (homeroom) section: the classes they teach, in any grade, still come from
+// the class lists. An older typed advisory that is not a section is kept as
+// long as it is not changed. Tidies body.class_name; returns a problem or "".
+async function advisoryProblem(body, userId = null) {
+    if (body.role !== "teacher") return "";
+    const advisory = String(body.class_name ?? "").trim();
+    body.class_name = advisory;
+    if (!advisory) return "";
+    // Unchanged: always fine, so other details can be edited.
+    if (userId) {
+        const [[current]] = await pool.query("SELECT class_name FROM user_profiles WHERE user_id = ?", [userId]);
+        if ((current?.class_name ?? "") === advisory) return "";
+    }
+    const [[section]] = await pool.query(
+        `SELECT s.name, s.adviser_id, CONCAT_WS(' ', a.first_name, a.last_name) AS adviser, a.status AS adviser_status
+         FROM sections s LEFT JOIN users a ON a.user_id = s.adviser_id WHERE s.name = ?`,
+        [advisory]
+    );
+    if (!section) return fieldProblem("advisory", "Choose a section from the list.");
+    if (section.adviser_id && Number(section.adviser_id) !== Number(userId ?? 0)) {
+        return fieldProblem("advisory", `${section.name} already has an adviser: ${section.adviser}${section.adviser_status === "inactive" ? " (archived account)" : ""}.`);
+    }
+    body.class_name = section.name;
+    return "";
+}
+
+// Keeps the section's adviser (shown on the schedule) the same as the
+// teacher's advisory: the one chosen gets them, any other they had loses them.
+// An old typed advisory that is not a section changes nothing here.
+async function syncAdvisory(userId, body, db = pool) {
+    if (body.role !== "teacher") return;
+    const advisory = String(body.class_name ?? "").trim();
+    if (advisory) {
+        const [[section]] = await db.query("SELECT 1 AS found FROM sections WHERE name = ?", [advisory]);
+        if (!section) return;
+    }
+    await db.query("UPDATE sections SET adviser_id = NULL WHERE adviser_id = ? AND name <> ?", [userId, advisory]);
+    if (advisory) {
+        await db.query("UPDATE sections SET adviser_id = ? WHERE name = ? AND (adviser_id IS NULL OR adviser_id = ?)", [userId, advisory, userId]);
+    }
+}
+
+// GET /users/advisory-sections (admin): the account form's advisory choice,
+// every section with active classes, by grade level, with its adviser.
+export async function getAdvisorySections(req, res) {
+    try {
+        const [rows] = await pool.query(
+            `SELECT s.name, s.grade_level, s.adviser_id, CONCAT_WS(' ', a.first_name, a.last_name) AS adviser
+             FROM sections s LEFT JOIN users a ON a.user_id = s.adviser_id
+             WHERE EXISTS (SELECT 1 FROM classes c WHERE c.name = s.name AND c.status = 'active')
+             ORDER BY s.grade_level, s.name`
+        );
+        res.json({ success: true, data: rows });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Advisory sections error:", error);
+        res.status(500).json({ success: false, message: messages.connection });
+    }
+}
+
 // An admin cannot lock themselves out, and the school always keeps at least
 // one active administrator. Returns a message or "".
 async function adminLockoutProblem(req, targetId, nextRole, nextStatus) {
@@ -417,7 +479,8 @@ export async function newAccountProblem(body) {
         || gmailProblem(body.recovery_email)
         || profileProblem(body)
         || await lrnProblem(body)
-        || await employeeIdProblem(body);
+        || await employeeIdProblem(body)
+        || await advisoryProblem(body);
     if (problem) return { problem, status: 400 };
     const passwordIssue = personal ? "" : passwordProblem(password, { minLength: minLengthFor({ role }) });
     if (passwordIssue) return { problem: passwordIssue, status: 400 };
@@ -456,6 +519,7 @@ export async function insertNewAccount(body, hashedPassword, db = pool) {
         "UPDATE user_profiles SET must_change_password = 1, password_updated_at = NOW() WHERE user_id = ?",
         [result.insertId]
     );
+    await syncAdvisory(result.insertId, body, db);
     return result.insertId;
 }
 
@@ -1018,7 +1082,8 @@ export async function updateUser(req, res) {
             || (fullEdit ? profileProblem(req.body) : "")
             || await adminLockoutProblem(req, id, role, status)
             || (fullEdit ? await lrnProblem(req.body, id) : "")
-            || (fullEdit ? await employeeIdProblem(req.body, id) : "");
+            || (fullEdit ? await employeeIdProblem(req.body, id) : "")
+            || (fullEdit ? await advisoryProblem(req.body, id) : "");
         if (problem) return problemResponse(res, problem);
 
         // A status-only change sends no contact number, so only the username and email are checked.
@@ -1076,6 +1141,7 @@ export async function updateUser(req, res) {
         if (req.body.profile !== false) {
             const [[before]] = await pool.query("SELECT contact_number FROM user_profiles WHERE user_id = ?", [id]);
             await saveProfile(id, req.body);
+            await syncAdvisory(id, req.body);
             if (req.body.contact_number && before?.contact_number && before.contact_number !== req.body.contact_number) {
                 await notifyBySchoolMail(id, schoolMailNotices.mobileChanged(phoneHint(req.body.contact_number)));
             }
