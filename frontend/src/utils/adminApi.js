@@ -3,6 +3,7 @@ import { formatDateTime } from "./dateTime";
 import { localMobile, toMobile } from "./phone";
 import { fullName, schoolDomain } from "./accountHelpers";
 import { messages } from "./messages.js";
+import { isAdminRole } from "./accountForm.js";
 
 // Admin portal <-> backend. Database rows come back in snake_case; the admin
 // pages render the camelCase shapes below, so all mapping lives here.
@@ -73,6 +74,8 @@ export function toUser(row) {
     advisory: role === "Teacher" ? row.class_name ?? "" : "",
     lrn: role === "Student" ? row.lrn ?? "" : "",
     employeeId: role === "Teacher" ? row.employee_id ?? "" : "",
+    // An administrator's position ("ICT Coordinator"), optional.
+    position: role === "Admin" ? row.position ?? "" : "",
     id: userKey(row.user_id),
     dbId: row.user_id,
     // Shown in the user list with the middle initial and the suffix:
@@ -140,10 +143,14 @@ function userPayload(user) {
     super_admin: user.role === "Super Admin",
     status: user.status === "Archived" ? "inactive" : "active",
     class_name: user.role === "Teacher" ? user.advisory?.trim() ?? "" : "",
+    // The form warned that the chosen section's adviser is replaced.
+    replace_adviser: user.role === "Teacher" && Boolean(user.replaceAdviser),
     lrn: user.role === "Student" ? (user.lrn ?? "").replace(/\s+/g, "") : "",
     employee_id: user.role === "Teacher" ? (user.employeeId ?? "").trim() : "",
-    birthdate: user.birthdate ?? "",
-    sex: (user.sex ?? "").toLowerCase(),
+    position: isAdminRole(user.role) ? (user.position ?? "").trim() : "",
+    // Administrators have no birthdate or sex on file.
+    birthdate: isAdminRole(user.role) ? "" : user.birthdate ?? "",
+    sex: isAdminRole(user.role) ? "" : (user.sex ?? "").toLowerCase(),
     recovery_email: (user.gmail ?? "").trim().toLowerCase(),
     contact_number: toMobile(localMobile(user.contactNumber)),
     address: user.address,

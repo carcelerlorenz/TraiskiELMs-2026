@@ -45,7 +45,7 @@ export function personalTemporaryPassword(lastName, number) {
 const phoneError = (digits, label) => (!digits ? `${label} is required.` : !meetsPhoneRule(digits) ? "Invalid mobile number." : "");
 
 // The form's fields from top to bottom: the first one with a problem gets the focus.
-export const accountFieldOrder = ["firstName", "middleName", "lastName", "suffix", "birthdate", "sex", "lrn", "employeeId", "advisory", "username", "emailName", "gmail", "contactNumber", "guardianName", "guardianContact", "address"];
+export const accountFieldOrder = ["firstName", "middleName", "lastName", "suffix", "lrn", "employeeId", "advisory", "position", "birthdate", "sex", "username", "emailName", "gmail", "contactNumber", "guardianName", "guardianContact", "address"];
 
 // How old a student or a teacher can be. A birthdate outside this is almost
 // always a typo or the wrong year picked. Students have a minimum only: an
@@ -80,10 +80,14 @@ export function accountErrors(user) {
     errors.suffix = "Select a suffix or N/A.";
   }
   // Birthdate, with the age worked out from it (never typed in, never stored).
+  // Administrators are not asked for a birthdate or sex.
+  const admin = isAdminRole(user.role);
   const birthdate = (user.birthdate ?? "").trim();
   const age = ageFrom(birthdate);
   const [minAge, maxAge] = ageLimits[user.role] ?? ageLimits.Admin;
-  if (!birthdate) {
+  if (admin) {
+    // Nothing to check.
+  } else if (!birthdate) {
     errors.birthdate = "Birthdate is required.";
   } else if (age === null) {
     errors.birthdate = "Invalid birthdate.";
@@ -94,12 +98,15 @@ export function accountErrors(user) {
   } else if (age < minAge) {
     errors.birthdate = `Must be at least ${minAge} years old.`;
   }
-  if (!["Male", "Female"].includes(user.sex ?? "")) errors.sex = "Select male or female.";
+  if (!admin && !["Male", "Female"].includes(user.sex ?? "")) errors.sex = "Select male or female.";
   // The personal Gmail an account is recovered with: the school's own domain
   // receives no mail, so this is the only address that can reach the person.
-  // Optional: the person adds their own at login, after linking the app.
+  // Optional for students and teachers (they add their own at login, after
+  // linking the app); required for administrators.
   const gmail = (user.gmail ?? "").trim().toLowerCase();
-  if (gmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmail)) {
+  if (!gmail && admin) {
+    errors.gmail = "Personal Gmail is required.";
+  } else if (gmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmail)) {
     errors.gmail = "Invalid email address.";
   } else if (gmail && !gmail.endsWith("@gmail.com")) {
     errors.gmail = "Must end in @gmail.com.";
@@ -118,6 +125,10 @@ export function accountErrors(user) {
     else if (!/^[A-Z0-9]{4,20}$/.test(employeeId)) errors.employeeId = "Employee ID: 4 to 20 letters and numbers.";
   }
   if ((user.advisory ?? "").length > 60) errors.advisory = "Maximum 60 characters.";
+  // An administrator's position, optional ("ICT Coordinator").
+  const position = (user.position ?? "").trim();
+  if (admin && position.length > 80) errors.position = "Maximum 80 characters.";
+  else if (admin && position && !/^[\p{L}\p{M}0-9 .,&()/-]+$/u.test(position)) errors.position = "Letters, numbers and . , & ( ) / - only.";
   // Contact details are required: every account's mobile number, and for a
   // student also the guardian and home address.
   errors.contactNumber = phoneError(user.contactNumber, "Mobile number");
@@ -148,6 +159,7 @@ export const emptyAccount = {
   password: "",
   role: "Student",
   advisory: "",
+  position: "",
   lrn: "",
   status: "Active",
   contactNumber: "",
@@ -176,6 +188,9 @@ export function toAccountDraft(user) {
     oldEmail: user.dbId && domain && domain.toLowerCase() !== schoolDomain ? user.email : "",
     lrn: (user.lrn ?? "").replace(/\D/g, "").slice(0, 12),
     employeeId: (user.employeeId ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20),
+    position: user.position ?? "",
+    // Set when the chosen advisory section's adviser is to be replaced.
+    replaceAdviser: false,
     contactNumber: localMobile(user.contactNumber),
     guardianName: user.guardianName ?? "",
     guardianContact: localMobile(user.guardianContact),

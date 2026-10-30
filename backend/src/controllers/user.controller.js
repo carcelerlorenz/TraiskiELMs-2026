@@ -40,6 +40,7 @@ const userSelect = `
         IF(u.role = 'teacher', p.class_name, NULL) AS class_name,
         IF(u.role = 'student', p.lrn, NULL) AS lrn,
         IF(u.role = 'teacher', p.employee_id, NULL) AS employee_id,
+        IF(u.role = 'admin', p.position, NULL) AS position,
         (SELECT GROUP_CONCAT(DISTINCT c.name ORDER BY c.name SEPARATOR ', ')
          FROM class_enrollments e JOIN classes c ON c.class_id = e.class_id
          WHERE e.student_id = u.user_id AND c.status = 'active') AS enrolled_sections,
@@ -113,9 +114,11 @@ const problemResponse = (res, problem, status = 400) =>
 // only address a locked-out person can be reached at. It may be left blank:
 // the person adds their own at login, after linking the authenticator app,
 // and confirms it with a code ("Add your Gmail").
-const gmailProblem = (value) => {
+// An administrator must have one: it is how they get back in and get login
+// codes when the authenticator app is not at hand.
+const gmailProblem = (value, role = "") => {
     const mail = String(value ?? "").trim().toLowerCase();
-    if (!mail) return "";
+    if (!mail) return role === "admin" ? fieldProblem("gmail", "Personal Gmail is required.") : "";
     if (mail.length > 150 || !emailPattern.test(mail)) return fieldProblem("gmail", "Invalid email address.");
     if (!mail.endsWith("@gmail.com")) return fieldProblem("gmail", "Must end in @gmail.com.");
     return "";
@@ -132,6 +135,8 @@ const ageOn = (birthdate, now = new Date()) => {
 };
 
 const personalProblem = ({ birthdate, sex, role }) => {
+    // Administrators are not asked for a birthdate or sex.
+    if (role === "admin") return "";
     const date = String(birthdate ?? "").trim();
     if (!date) return fieldProblem("birthdate", "Birthdate is required.");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(date).getTime())) {
@@ -283,11 +288,25 @@ async function employeeIdProblem(body, userId = null) {
     return taken ? fieldProblem("employeeId", "Employee ID already exists.") : "";
 }
 
+// An administrator's position ("ICT Coordinator"): optional, up to 80
+// letters, numbers, spaces and . , & ( ) / -. Tidies body.position.
+function positionProblem(body) {
+    if (body.role !== "admin") return "";
+    const position = String(body.position ?? "").trim().replace(/\s+/g, " ");
+    body.position = position;
+    if (position.length > 80) return fieldProblem("position", "Maximum 80 characters.");
+    if (position && !/^[\p{L}\p{M}0-9 .,&()/-]+$/u.test(position)) return fieldProblem("position", "Letters, numbers and . , & ( ) / - only.");
+    return "";
+}
+
 // A teacher's advisory section: one of the sections (Classes & Subjects), at
-// most one per teacher and one adviser per section. It is only their main
-// (homeroom) section: the classes they teach, in any grade, still come from
-// the class lists. An older typed advisory that is not a section is kept as
-// long as it is not changed. Tidies body.class_name; returns a problem or "".
+// most one per teacher and one class adviser per section (the other teachers
+// of the section are its subject teachers, from the class lists). It is only
+// their main (homeroom) section: the classes they teach, in any grade, still
+// come from the class lists. Choosing a section that has an adviser replaces
+// them, but only when the form says so (replace_adviser, after its warning).
+// An older typed advisory that is not a section is kept as long as it is not
+// changed. Tidies body.class_name; returns a problem or "".
 async function advisoryProblem(body, userId = null) {
     if (body.role !== "teacher") return "";
     const advisory = String(body.class_name ?? "").trim();
@@ -304,7 +323,7 @@ async function advisoryProblem(body, userId = null) {
         [advisory]
     );
     if (!section) return fieldProblem("advisory", "Choose a section from the list.");
-    if (section.adviser_id && Number(section.adviser_id) !== Number(userId ?? 0)) {
+    if (section.adviser_id && Number(section.adviser_id) !== Number(userId ?? 0) && body.replace_adviser !== true) {
         return fieldProblem("advisory", `${section.name} already has an adviser: ${section.adviser}${section.adviser_status === "inactive" ? " (archived account)" : ""}.`);
     }
     body.class_name = section.name;
@@ -313,17 +332,28 @@ async function advisoryProblem(body, userId = null) {
 
 // Keeps the section's adviser (shown on the schedule) the same as the
 // teacher's advisory: the one chosen gets them, any other they had loses them.
+// A section with another adviser changes hands only with replace_adviser: the
+// one before loses it as their advisory too, and is told in School Mail.
 // An old typed advisory that is not a section changes nothing here.
 async function syncAdvisory(userId, body, db = pool) {
     if (body.role !== "teacher") return;
     const advisory = String(body.class_name ?? "").trim();
+    let section = null;
     if (advisory) {
-        const [[section]] = await db.query("SELECT 1 AS found FROM sections WHERE name = ?", [advisory]);
+        [[section]] = await db.query("SELECT name, adviser_id FROM sections WHERE name = ?", [advisory]);
         if (!section) return;
     }
     await db.query("UPDATE sections SET adviser_id = NULL WHERE adviser_id = ? AND name <> ?", [userId, advisory]);
-    if (advisory) {
-        await db.query("UPDATE sections SET adviser_id = ? WHERE name = ? AND (adviser_id IS NULL OR adviser_id = ?)", [userId, advisory, userId]);
+    if (!section) return;
+    const previous = section.adviser_id && Number(section.adviser_id) !== Number(userId) ? section.adviser_id : null;
+    if (previous && body.replace_adviser !== true) return;
+    await db.query("UPDATE sections SET adviser_id = ? WHERE name = ?", [userId, section.name]);
+    if (previous) {
+        await db.query("UPDATE user_profiles SET class_name = NULL WHERE user_id = ? AND class_name = ?", [previous, section.name]);
+        await notifyBySchoolMail(previous, {
+            subject: `You are no longer the adviser of ${section.name}.`,
+            body: `Another teacher is now the class adviser of ${section.name}. Your classes and subjects are not changed.\n\nIf this is a mistake, contact your school administrator.`,
+        });
     }
 }
 
@@ -394,16 +424,18 @@ function profileProblem(body) {
 
 // Inserts or updates the profile row that holds details `users` has no columns for.
 // Classes and subjects come from enrollment, so the only class detail kept
-// here is a teacher's advisory section. db: a connection inside a transaction.
+// here is a teacher's advisory section; an administrator has a position.
+// db: a connection inside a transaction.
 async function saveProfile(userId, body, db = pool) {
     await db.query(
         `INSERT INTO user_profiles
-            (user_id, class_name, lrn, employee_id, assignment, contact_number, address, guardian_name, guardian_contact)
-         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
+            (user_id, class_name, lrn, employee_id, position, assignment, contact_number, address, guardian_name, guardian_contact)
+         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
             class_name = VALUES(class_name),
             lrn = VALUES(lrn),
             employee_id = COALESCE(VALUES(employee_id), employee_id),
+            position = VALUES(position),
             assignment = NULL,
             contact_number = VALUES(contact_number),
             address = VALUES(address),
@@ -414,6 +446,7 @@ async function saveProfile(userId, body, db = pool) {
             body.role === "teacher" ? String(body.class_name ?? "").trim().slice(0, 100) || null : null,
             body.role === "student" ? cleanLrn(body.lrn) || null : null,
             body.role === "teacher" ? cleanEmployeeId(body.employee_id) || null : null,
+            body.role === "admin" ? String(body.position ?? "").trim().slice(0, 80) || null : null,
             body.contact_number || null,
             body.address || null,
             body.guardian_name || null,
@@ -476,10 +509,11 @@ export async function newAccountProblem(body) {
 
     const problem = accountProblem(body)
         || personalProblem(body)
-        || gmailProblem(body.recovery_email)
+        || gmailProblem(body.recovery_email, body.role)
         || profileProblem(body)
         || await lrnProblem(body)
         || await employeeIdProblem(body)
+        || positionProblem(body)
         || await advisoryProblem(body);
     if (problem) return { problem, status: 400 };
     const passwordIssue = personal ? "" : passwordProblem(password, { minLength: minLengthFor({ role }) });
@@ -504,8 +538,8 @@ export async function insertNewAccount(body, hashedPassword, db = pool) {
             orNull(body.middle_name),
             String(body.last_name).trim(),
             orNull(body.suffix),
-            String(body.birthdate).trim(),
-            String(body.sex).trim().toLowerCase(),
+            orNull(body.birthdate),
+            orNull(body.sex)?.toLowerCase() ?? null,
             String(body.email).trim(),
             String(body.recovery_email ?? "").trim().toLowerCase() || null,
             String(body.username).trim(),
@@ -1088,11 +1122,12 @@ export async function updateUser(req, res) {
         const fullEdit = req.body.profile !== false;
         const problem = accountProblem(req.body, fullEdit)
             || (fullEdit ? personalProblem(req.body) : "")
-            || (fullEdit ? gmailProblem(req.body.recovery_email) : "")
+            || (fullEdit ? gmailProblem(req.body.recovery_email, role) : "")
             || (fullEdit ? profileProblem(req.body) : "")
             || await adminLockoutProblem(req, id, role, status)
             || (fullEdit ? await lrnProblem(req.body, id) : "")
             || (fullEdit ? await employeeIdProblem(req.body, id) : "")
+            || (fullEdit ? positionProblem(req.body) : "")
             || (fullEdit ? await advisoryProblem(req.body, id) : "");
         if (problem) return problemResponse(res, problem);
 
@@ -1117,8 +1152,8 @@ export async function updateUser(req, res) {
                     orNull(req.body.middle_name),
                     req.body.last_name,
                     orNull(req.body.suffix),
-                    String(req.body.birthdate).trim(),
-                    String(req.body.sex).trim().toLowerCase(),
+                    orNull(req.body.birthdate),
+                    orNull(req.body.sex)?.toLowerCase() ?? null,
                     String(email).trim(),
                     String(req.body.recovery_email ?? "").trim().toLowerCase() || null,
                     String(username).trim(),

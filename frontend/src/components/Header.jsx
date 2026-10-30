@@ -623,8 +623,16 @@ function Header({
           className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-stone-950/55 p-3 backdrop-blur-sm sm:p-5"
           onClick={(event) => event.target === event.currentTarget && setShowAuthenticator(false)}
         >
-          <div className="w-full max-w-md space-y-3">
-            <AuthenticatorSetup optional onClose={() => setShowAuthenticator(false)} />
+          <div className="relative w-full max-w-md space-y-3">
+            <button
+              type="button"
+              onClick={() => setShowAuthenticator(false)}
+              aria-label="Close login security"
+              className="absolute right-3 top-3 z-10 grid h-9 w-9 place-items-center rounded-lg text-stone-500 transition hover:bg-stone-100 hover:text-school-red"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <AuthenticatorSetup optional />
             {/* The personal Gmail login codes can go to (after "Set up later" at login). */}
             <ProfileGmail />
           </div>

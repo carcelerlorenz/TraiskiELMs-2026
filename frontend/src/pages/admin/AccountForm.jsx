@@ -215,10 +215,28 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
         ? "Fill in last name"
         : `Fill in ${personalNumberLabel}`;
 
+  // Administrators: no birthdate or sex, but a position and a required Gmail.
+  const admin = isAdminRole(draft.role);
+  // The form's parts, numbered in the order this account's form shows them.
+  const sectionTitles = [
+    ...(isNew && !batch ? ["Account type"] : []),
+    "Full name",
+    ...(admin ? [] : ["Personal information"]),
+    "Login details",
+    "Contact information",
+  ];
+  const heading = (label) => `${sectionTitles.indexOf(label) + 1}. ${label}`;
+  const typeLabel = draft.isOwner ? "Super Admin" : draft.role;
+  // The chosen advisory section, when another teacher advises it now (only
+  // once it is picked: that is what replace_adviser goes with).
+  const advisoryTakenBy = draft.role === "Teacher" && draft.advisory && draft.replaceAdviser
+    ? (advisorySections ?? []).find((section) => section.name === draft.advisory && section.adviser_id && Number(section.adviser_id) !== Number(draft.dbId ?? 0)) ?? null
+    : null;
+
   return (
     <AdminModal
       eyebrow={batch ? "Batch registration" : isNew ? "New account" : "Edit account"}
-      title={batch ? batch.title : isNew ? "Add a student or teacher" : `${draft.firstName} ${draft.lastName}`.trim() || "Edit account"}
+      title={batch ? batch.title : isNew ? "Create an account" : `${draft.firstName} ${draft.lastName}`.trim() || "Edit account"}
       onClose={onClose}
       footer={
         <>
@@ -237,15 +255,15 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
         {/* The role is chosen once, when the account is created. */}
         {batch ? (
           <p className="text-sm text-stone-600">
-            Role: <b className="font-semibold text-stone-900">Student</b>
+            Account type: <b className="font-semibold text-stone-900">Student</b>
           </p>
         ) : !isNew ? (
           <p className="text-sm text-stone-600">
-            Role: <b className="font-semibold text-stone-900">{draft.isOwner ? "Super Admin" : draft.role}</b>
+            Account type: <b className="font-semibold text-stone-900">{typeLabel}</b>
           </p>
         ) : (
         <section>
-          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">1. Who is this?</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">{heading("Account type")}</p>
           <div className="mt-2 grid grid-cols-2 gap-3" role="radiogroup" aria-label="Role">
             {/* Administrator accounts are the Super Admin's to make. */}
             {[["Student", GraduationCap], ["Teacher", Presentation], ...(savedUserIsOwner() ? [["Admin", ShieldCheck], ["Super Admin", Crown]] : [])].map(([role, Icon]) => (
@@ -262,14 +280,14 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
             ))}
           </div>
           <p className="mt-1.5 text-xs text-stone-500">
-            The role can&apos;t be changed later.
+            The account type can&apos;t be changed later.
             {draft.role === "Super Admin" && " A Super Admin can do everything you can, including making and changing administrator accounts, and logs in through the System owner login."}
           </p>
         </section>
         )}
 
         <section>
-          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">2. Name</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">{heading("Full name")}</p>
           <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {nameInput("firstName", "First name", "e.g. Juan")}
             <div>
@@ -323,13 +341,25 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
               <input {...inputProps("lrn")} maxLength={12} value={draft.lrn} onChange={(event) => set({ lrn: event.target.value.replace(/\D/g, "").slice(0, 12) })} onBlur={() => touch("lrn")} inputMode="numeric" placeholder="e.g. 136512090001" />
             </Field>
           ) : draft.role === "Teacher" ? (
-            // Administrators have no Employee ID or advisory class here.
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field id="account-employeeId" label="Employee ID" hint="(letters and numbers)" error={errors.employeeId}>
                 <input {...inputProps("employeeId")} maxLength={20} value={draft.employeeId ?? ""} onChange={(event) => set({ employeeId: event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20) })} onBlur={() => touch("employeeId")} placeholder="e.g. 4512345" />
               </Field>
-              <Field id="account-advisory" label="Advisory section" hint="(optional)" error={errors.advisory} note="Their main (homeroom) section. They can still teach classes in other grades and sections.">
-                <select {...inputProps("advisory")} value={draft.advisory ?? ""} onChange={(event) => { touch("advisory"); set({ advisory: event.target.value }); }} onBlur={() => touch("advisory")}>
+              {/* One class adviser per section (the section's other teachers
+                  are its subject teachers, from Classes & Subjects). Picking a
+                  section that has one replaces them, after the warning below. */}
+              <Field id="account-advisory" label="Advisory class" hint="(optional)" error={errors.advisory} note={advisoryTakenBy ? "" : "The section this teacher is class adviser of. They can still teach subjects in other sections and grades."}>
+                <select
+                  {...inputProps("advisory")}
+                  value={draft.advisory ?? ""}
+                  onChange={(event) => {
+                    const name = event.target.value;
+                    const section = (advisorySections ?? []).find((item) => item.name === name);
+                    touch("advisory");
+                    set({ advisory: name, replaceAdviser: Boolean(section?.adviser_id && Number(section.adviser_id) !== Number(draft.dbId ?? 0)) });
+                  }}
+                  onBlur={() => touch("advisory")}
+                >
                   <option value="">None</option>
                   {oldAdvisory && <option value={oldAdvisory}>{sectionsLoaded ? `${oldAdvisory} (old entry, not a section)` : oldAdvisory}</option>}
                   {advisoryGroups.map(([gradeLevel, sections]) => (
@@ -337,8 +367,8 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
                       {sections.map((section) => {
                         const takenByOther = section.adviser_id && Number(section.adviser_id) !== Number(draft.dbId ?? 0);
                         return (
-                          <option key={section.name} value={section.name} disabled={takenByOther}>
-                            {section.name}{takenByOther ? ` (adviser: ${section.adviser})` : ""}
+                          <option key={section.name} value={section.name}>
+                            {section.name}{takenByOther ? ` (current adviser: ${section.adviser})` : ""}
                           </option>
                         );
                       })}
@@ -346,12 +376,25 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
                   ))}
                 </select>
               </Field>
+              {advisoryTakenBy && (
+                <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs leading-5 text-amber-900 sm:col-span-2">
+                  <b>{advisoryTakenBy.adviser}</b> is the class adviser of <b>{advisoryTakenBy.name}</b> now. Saving makes this teacher its adviser instead; {advisoryTakenBy.adviser} keeps their classes and is told in School Mail.
+                </p>
+              )}
+            </div>
+          ) : admin ? (
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field id="account-position" label="Position" hint="(optional)" error={errors.position} note={limitNote(draft.position ?? "", 80)}>
+                <input {...inputProps("position")} maxLength={80} value={draft.position ?? ""} onChange={(event) => set({ position: event.target.value })} onBlur={() => touch("position")} placeholder="e.g. ICT Coordinator" />
+              </Field>
             </div>
           ) : null}
         </section>
 
+        {/* Administrators are not asked for a birthdate or sex. */}
+        {!admin && (
         <section>
-          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">3. Personal details</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">{heading("Personal information")}</p>
           <div className="mt-2 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field id="account-birthdate" label="Birthdate" error={errors.birthdate}>
               <DateField
@@ -393,10 +436,11 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
             </div>
           </Field>
         </section>
+        )}
 
         <section className="rounded-2xl border border-stone-200 bg-stone-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">4. Login details</p>
-          <p className="mt-1 text-xs text-stone-500">{isNew ? "Auto-generated from name." : "What this person types to log in."}</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">{heading("Login details")}</p>
+          <p className="mt-1 text-xs text-stone-500">{isNew ? "The username and school email are made from the name; you can change them." : "What this person types to log in."}</p>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field id="account-username" label="Username" error={errors.username} note={checking && touched.username ? "Checking..." : ""}>
               <input {...inputProps("username")} maxLength={30} value={draft.username} onChange={(event) => changeUsername(event.target.value.replace(/\s/g, ""))} onBlur={() => touch("username")} />
@@ -409,7 +453,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
             <Field
               id="account-gmail"
               label="Personal Gmail"
-              hint="(optional: the person can add it after linking the authenticator app)"
+              hint={admin ? "(required: for account recovery and login codes)" : "(optional: the person can add it after linking the authenticator app)"}
               error={errors.gmail}
               note={checking && touched.gmail ? "Checking..." : ""}
               className="sm:col-span-2"
@@ -445,7 +489,7 @@ export default function AccountForm({ draft, setDraft, showErrors, saving, saveE
 
         {/* The school needs a way to reach every student (and their guardian) and teacher. */}
         <section className="rounded-2xl border border-stone-200 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">5. Contact details</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-school-red">{heading("Contact information")}</p>
           <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field id="account-contactNumber" label="Mobile number" error={errors.contactNumber} note={checking && touched.contactNumber ? "Checking..." : ""}>
               <PhoneInput id="account-contactNumber" value={draft.contactNumber} onChange={(contactNumber) => set({ contactNumber })} onBlur={() => touch("contactNumber")} invalid={Boolean(errors.contactNumber)} />
