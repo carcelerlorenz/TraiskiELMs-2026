@@ -4,6 +4,7 @@ import app from "./app.js";
 import pool from "./config/database.js";
 import { smsDemoMode } from "./utils/sms.js";
 import { startRetentionJob } from "./utils/privacy.js";
+import { startKeepAwake } from "./utils/keepAwake.js";
 
 dotenv.config();
 
@@ -54,6 +55,7 @@ async function startServer() {
 
         const server = app.listen(PORT, () => {
             console.log(`TraiSki server running on port ${PORT}`);
+            startKeepAwake();
             if (smsDemoMode) {
                 console.warn("SMS is in demo mode (no SEMAPHORE_API_KEY or PHILSMS_API_TOKEN): codes are not texted. They show on the page only for a browser on this computer, never in production. Do not put TraiSki online like this.");
             }

@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import useCurrentTime from "../../hooks/useCurrentTime";
+import useVisibleInterval from "../../hooks/useVisibleInterval";
 import { formatRelativeTime } from "../../utils/dateTime";
 import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFeedback";
 import { apiErrorMessage, discussionRequests } from "../../utils/sharedApi";
@@ -203,6 +204,10 @@ function PeerLearningPage({ role = "student" }) {
   useEffect(() => {
     discussionRequests.list().then(applyData, showError);
   }, [applyData, showError]);
+  // Other people's posts and replies appear without reloading the page: every
+  // 30 seconds while the tab is in front, and on coming back to it. A failed
+  // check keeps what is shown.
+  useVisibleInterval(useCallback(() => discussionRequests.list().then(applyData, () => {}), [applyData]), 30_000);
 
   // Runs a change, then reloads; shows the server's message if it fails.
   // successMessage may be a function of the response.
