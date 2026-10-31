@@ -100,6 +100,29 @@ try {
   await page.waitForTimeout(3000);
   const body = await page.locator("body").innerText();
   check("uploading the blank template is understood, not rejected", !/not allowed|invalid excel|could not find/i.test(body), body.split("\n").filter((l) => /row|column|head|account/i.test(l)).slice(0, 3).join(" | "));
+  check("the blank template says to type people under the headings", /has the headings but no one under them yet/.test(body));
+
+  // --- the rows to type in are Text, so Excel keeps 09... and the LRN as typed ---
+  const styles = await page.evaluate(async (bytes) => new TextDecoder("latin1").decode(new Uint8Array(bytes)), [...fs.readFileSync(file)]);
+  check("the open cells are Text (keeps the 0 of 09171234567)", /<xf numFmtId="49" applyNumberFormat="1" applyProtection="1"><protection locked="0"\/><\/xf>/.test(styles));
+
+  // --- a template with one student typed in: the row number and the 0 Excel drops ---
+  const filledFile = "template-filled.xlsx";
+  await page.evaluate(async () => {
+    const module = await import("/src/utils/xlsx.js");
+    const rows = [["", "", "San Rafael Technological and Vocational High School"], ["", "", "TraiSki account list template"], ["", "", "Type one account per row under the headings."], [],
+      ["LRN (students)", "First name", "Last name", "Role", "Section", "Mobile number", "Guardian name", "Guardian mobile", "Home address", "Email (optional)", "Username (optional)"],
+      [999900007777, "Teresa", "Zzaudit", "Student", "", 9175550199, "Ana Zzaudit", "09175550198", "San Rafael"]];
+    window.__filled = await module.buildXlsx("Accounts", rows).arrayBuffer();
+  });
+  fs.writeFileSync(filledFile, Buffer.from(await page.evaluate(() => [...new Uint8Array(window.__filled)])));
+  await openImport();
+  await page.locator('input[type="file"]').first().setInputFiles(filledFile);
+  await page.waitForTimeout(3000);
+  const review = await page.locator("body").innerText();
+  fs.rmSync(filledFile, { force: true });
+  check("the filled template is checked, row 6 ready", /1 ready/.test(review) && /\n6\s+Teresa Zzaudit/.test(review), review.split("\n").filter((l) => /ready|Teresa|Invalid/i.test(l)).slice(0, 4).join(" | "));
+  check("a mobile number without its 0 is accepted", !/Invalid mobile number/.test(review));
 
   check("no page errors", errors.length === 0, errors.join(" | "));
 } finally {

@@ -17,6 +17,8 @@ function sheetXml(rows, { boldRows = [], titleRows = [], widths = [], freezeRows
   // With the sheet protected every cell is locked unless it says otherwise.
   // A template (editable) gives the columns the unlocked style, so the rows
   // people type into stay open while the headings keep their locked style.
+  // That style is also Text, so Excel keeps what is typed as typed: the 0 of
+  // 09171234567 and all 12 digits of an LRN.
   // A finished record is the other way round: nothing is unlocked, because
   // the point of handing it in as a file is that it says what TraiSki said.
   const openStyle = protect && editable ? ' style="2"' : "";
@@ -155,7 +157,7 @@ export function buildXlsx(sheetName, rows, options = {}) {
     ["_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
     ["xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${safeName}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
     ["xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
-    ["xl/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><color rgb="FF861F2D"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf fontId="1" applyFont="1" applyProtection="1"><protection locked="1"/></xf><xf applyProtection="1"><protection locked="0"/></xf><xf fontId="2" applyFont="1" applyProtection="1"><protection locked="1"/></xf></cellXfs></styleSheet>'],
+    ["xl/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="14"/><color rgb="FF861F2D"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf fontId="1" applyFont="1" applyProtection="1"><protection locked="1"/></xf><xf numFmtId="49" applyNumberFormat="1" applyProtection="1"><protection locked="0"/></xf><xf fontId="2" applyFont="1" applyProtection="1"><protection locked="1"/></xf></cellXfs></styleSheet>'],
     ["xl/worksheets/sheet1.xml", sheetXml(rows, options)],
     ...imageParts,
   ]);
@@ -232,7 +234,10 @@ async function readXlsx(buffer) {
     if (target) sheetPath = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
   }
   if (!files[sheetPath]) throw new Error("Invalid Excel file.");
-  return tags(parseXml(await files[sheetPath]()), "row").map((row) => {
+  // Each row goes where its number says: Excel leaves empty rows out of the
+  // file, and the import names a row by its number in the sheet.
+  const sheet = [];
+  for (const row of tags(parseXml(await files[sheetPath]()), "row")) {
     const cells = [];
     for (const cell of tags(row, "c")) {
       const type = cell.getAttribute("t");
@@ -241,8 +246,10 @@ async function readXlsx(buffer) {
         : tags(cell, "v")[0]?.textContent ?? "";
       cells[columnIndex(cell.getAttribute("r") ?? columnName(cells.length))] = type === "s" ? shared[Number(value)] ?? "" : value;
     }
-    return Array.from(cells, (value) => value ?? "");
-  });
+    const number = Number(row.getAttribute("r"));
+    sheet[number > 0 ? number - 1 : sheet.length] = Array.from(cells, (value) => value ?? "");
+  }
+  return Array.from(sheet, (row) => row ?? []);
 }
 
 function readCsv(text) {

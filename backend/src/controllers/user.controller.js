@@ -700,10 +700,11 @@ async function checkImportRows(input) {
         const problem = accountProblem(row);
         if (problem) return fail(importColumns[problem.field] ? `${importColumns[problem.field]}: ${problem}` : problem);
         // Contact details: checked when given (saved as 09XXXXXXXXX); a row
-        // without them is still imported, with a reminder to add them.
+        // without them is still imported, with a reminder to add them. Excel
+        // drops the 0 of a number typed in a General cell (9171234567).
         for (const [key, label] of [["contact_number", "Mobile number"], ["guardian_contact", "Guardian's mobile number"]]) {
             if (!row[key]) continue;
-            const phone = normalizePhone(row[key]);
+            const phone = normalizePhone(/^9\d{9}$/.test(row[key]) ? `0${row[key]}` : row[key]);
             if (!phone) return fail(`${label}: Invalid mobile number.`);
             row[key] = phone;
         }

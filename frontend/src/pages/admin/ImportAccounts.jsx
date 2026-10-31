@@ -163,7 +163,7 @@ export default function ImportAccounts({ store, onClose, onDone }) {
     setFileName(file.name);
     try {
       const fileRows = rowsFromSheet(await readSpreadsheet(file));
-      if (!fileRows.length) throw new Error("No accounts in file.");
+      if (!fileRows.length) throw new Error("This file has the headings but no one under them yet. Type one student or teacher per row below the headings, save the file, then choose it again.");
       if (fileRows.length > 1000) throw new Error("Maximum 1,000 accounts per import.");
       setRows(fileRows);
       setChecked(await store.actions.previewImport(fileRows));
