@@ -17,6 +17,7 @@
     "seed:handout": "node src/scripts/seedHandout.js",
     "seed:photos": "node src/scripts/seedSamplePhotos.js",
     "seed:owner": "node src/scripts/seedOwner.js",
+    "seed:curriculum": "node src/scripts/seedCurriculum.js",
     "sync:rubrics": "node src/scripts/syncRubrics.js",
     "backup": "node src/scripts/backup.js",
     "uploads:store": "node src/scripts/storeUploads.js",
