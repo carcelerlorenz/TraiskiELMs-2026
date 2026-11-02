@@ -20,11 +20,12 @@ const feedbackIcons = {
   info: Info,
 };
 
-// A success message that can be dismissed goes away by itself after
-// successHideMs ("Account was restored." and the like); the timer waits
-// while the pointer is over it. Errors stay until dismissed, so they are
-// never missed.
-const successHideMs = 8000;
+// A success message that can be dismissed goes away by itself ("Account was
+// restored." and the like): after 4 seconds, longer for a long message (about
+// a third of a second a word, up to 8). The timer waits while the pointer is
+// over it. Errors stay until dismissed, so they are never missed.
+const successHideMs = (message) =>
+  Math.min(8000, Math.max(4000, message.split(/\s+/).filter(Boolean).length * 300));
 
 export function FeedbackBanner({
   type = "success",
@@ -41,7 +42,7 @@ export function FeedbackBanner({
   const message = typeof children === "string" ? children : "";
   useEffect(() => {
     if (!autoHide || paused) return undefined;
-    const timer = window.setTimeout(() => dismissRef.current?.(), successHideMs);
+    const timer = window.setTimeout(() => dismissRef.current?.(), successHideMs(message));
     return () => window.clearTimeout(timer);
   }, [autoHide, paused, message]);
   return (
