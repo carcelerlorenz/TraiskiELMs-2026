@@ -4,7 +4,7 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { logActivity } from "../utils/activityLog.js";
 import { getClassStudentIds, notifyUsers } from "../utils/notify.js";
 import { taughtBy } from "../utils/classAccess.js";
-import { syncLessonRows } from "../utils/lessons.js";
+import { shownLesson, syncLessonRows } from "../utils/lessons.js";
 import { currentGradingPeriod, gradingPeriods } from "../utils/gradingPeriods.js";
 import { handoutExtensions, removeUpload, resolveUpload, saveUpload, UploadError, uploadOnDisk } from "../utils/files.js";
 import { saveCoverImage } from "../utils/images.js";
@@ -217,10 +217,18 @@ export async function getOverview(req, res) {
                     COALESCE(JSON_LENGTH(l.quiz), 0) AS question_count
              FROM module_lessons l
              JOIN modules m ON m.module_id = l.module_id
-             WHERE m.class_id IN (?) AND m.status <> 'archived'
+             WHERE m.class_id IN (?) AND m.status <> 'archived' AND ${shownLesson}
              ORDER BY l.module_id, l.position`,
             [classIds]
         );
+        // The module's list of page titles leaves out the hidden quiz pages too.
+        const [quizPages] = modules.length
+            ? await pool.query("SELECT module_id, title FROM module_lessons WHERE kind = 'quiz' AND module_id IN (?)", [modules.map((module) => module.module_id)])
+            : [[]];
+        const quizTitles = new Set(quizPages.map((row) => `${row.module_id}:${row.title}`));
+        for (const module of modules) {
+            if (Array.isArray(module.lessons)) module.lessons = module.lessons.filter((title) => !quizTitles.has(`${module.module_id}:${title}`));
+        }
 
         const [announcements] = await pool.query(
             `SELECT announcement_id, class_id, title, content, created_at
@@ -236,7 +244,7 @@ export async function getOverview(req, res) {
              FROM lesson_progress p
              JOIN module_lessons l ON l.lesson_id = p.lesson_id
              JOIN modules m ON m.module_id = l.module_id
-             WHERE m.class_id IN (?) AND m.status <> 'archived'`,
+             WHERE m.class_id IN (?) AND m.status <> 'archived' AND ${shownLesson}`,
             [classIds]
         );
         const [moduleCompletions] = await pool.query(
@@ -943,8 +951,16 @@ export async function updateModule(req, res) {
             fields.push("description = ?");
             values.push(req.body.description || null);
         }
-        const lessons = req.body.lessons === undefined ? null : cleanLessons(req.body.lessons);
+        let lessons = req.body.lessons === undefined ? null : cleanLessons(req.body.lessons);
         if (lessons) {
+            // The hidden quiz pages (shownLesson) are not in the teacher's list:
+            // keep them, at the end, as the module's question bank.
+            const [quizPages] = await pool.query(
+                "SELECT title FROM module_lessons WHERE module_id = ? AND kind = 'quiz' ORDER BY position",
+                [moduleRecord.module_id]
+            );
+            const quizTitles = quizPages.map((page) => page.title);
+            lessons = [...lessons.filter((title) => !quizTitles.includes(title)), ...quizTitles];
             fields.push("lessons = ?");
             values.push(JSON.stringify(lessons));
         }

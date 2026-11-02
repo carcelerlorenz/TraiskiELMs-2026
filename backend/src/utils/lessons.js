@@ -5,6 +5,12 @@ export function lessonKind(title) {
     return "reading";
 }
 
+// Module quiz pages (kind 'quiz', the old knowledge checks) are no longer
+// shown to anyone: quizzes are given from New assignment. They are kept as
+// the question bank a new quiz starts from (utils/quiz.js moduleQuestionBank).
+// For a lesson row `l` in SQL:
+export const shownLesson = "l.kind <> 'quiz'";
+
 // Makes a module's lesson rows (module_lessons) match the list of titles a
 // teacher saved, keeping each lesson's content and student progress:
 // unchanged titles keep their row, a renamed lesson reuses a leftover row of

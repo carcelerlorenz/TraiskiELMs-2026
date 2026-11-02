@@ -7,6 +7,7 @@ import { messages } from "../utils/messages.js";
 import { isOwner } from "../middleware/owner.middleware.js";
 import { loginLogActions } from "../utils/loginEvents.js";
 import { personName } from "../utils/ownerPrivacy.js";
+import { shownLesson } from "../utils/lessons.js";
 
 const contentTables = {
     assignments: { table: "assignments", key: "assignment_id", label: "Assignment" },
@@ -438,11 +439,11 @@ export async function getTeachingActivity(req, res) {
                        JOIN assignments a ON a.assignment_id = sub.assignment_id
                       WHERE ${classAssignment} AND ${enrolled} AND sub.status = 'checked' AND sub.checked_at >= sub.submitted_at) AS grading_hours,
                     (SELECT COUNT(*) FROM module_lessons l JOIN modules m ON m.module_id = l.module_id
-                      WHERE m.class_id = c.class_id AND m.published = 1 AND m.status = 'visible') AS lessons,
+                      WHERE m.class_id = c.class_id AND m.published = 1 AND m.status = 'visible' AND ${shownLesson}) AS lessons,
                     (SELECT COUNT(*) FROM lesson_progress lp JOIN module_lessons l ON l.lesson_id = lp.lesson_id
                        JOIN modules m ON m.module_id = l.module_id
                        JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = lp.student_id
-                      WHERE m.class_id = c.class_id AND m.published = 1 AND m.status = 'visible' AND lp.completed_at IS NOT NULL) AS lessons_done
+                      WHERE m.class_id = c.class_id AND m.published = 1 AND m.status = 'visible' AND ${shownLesson} AND lp.completed_at IS NOT NULL) AS lessons_done
              FROM classes c
              JOIN subjects s ON s.subject_id = c.subject_id
              LEFT JOIN users u ON u.user_id = c.teacher_id

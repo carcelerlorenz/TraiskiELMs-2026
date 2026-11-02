@@ -3,6 +3,7 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { contentTypeFor, removeUpload, resolveUpload, saveUpload, UploadError, uploadOnDisk } from "../utils/files.js";
 import { getClassTeacherIds, notifyUsers } from "../utils/notify.js";
 import { attachRubrics } from "../utils/rubric.js";
+import { shownLesson } from "../utils/lessons.js";
 import { extensionColumns, submissionWindow } from "../utils/extensions.js";
 import { quizAnswerKey, quizForStudent, scoreQuiz } from "../utils/quiz.js";
 
@@ -152,7 +153,7 @@ export async function getOverview(req, res) {
                  JOIN modules m ON m.module_id = l.module_id
                  JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
                  LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
-                 WHERE l.module_id IN (?) AND ${givenOrNoAssignment}
+                 WHERE l.module_id IN (?) AND ${givenOrNoAssignment} AND ${shownLesson}
                  ORDER BY l.module_id, l.position, l.lesson_id`,
                 [studentId, moduleIds]
             )
@@ -656,7 +657,7 @@ async function findStudentLesson(studentId, lessonId) {
          JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
          LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
          LEFT JOIN lesson_progress p ON p.lesson_id = l.lesson_id AND p.student_id = e.student_id
-         WHERE l.lesson_id = ? AND m.published = 1 AND m.status = 'visible' AND ${givenOrNoAssignment}
+         WHERE l.lesson_id = ? AND m.published = 1 AND m.status = 'visible' AND ${givenOrNoAssignment} AND ${shownLesson}
            AND NOT EXISTS (SELECT 1 FROM class_hidden_terms h WHERE h.class_id = m.class_id AND h.grading_period = m.grading_period)`,
         [studentId, lessonId]
     );
@@ -939,7 +940,7 @@ export async function finishModule(req, res) {
              JOIN class_enrollments e ON e.class_id = m.class_id AND e.student_id = ?
              LEFT JOIN assignments a ON a.assignment_id = l.assignment_id
              LEFT JOIN lesson_progress p ON p.lesson_id = l.lesson_id AND p.student_id = e.student_id
-             WHERE l.module_id = ? AND ${givenOrNoAssignment}
+             WHERE l.module_id = ? AND ${givenOrNoAssignment} AND ${shownLesson}
              ORDER BY l.position, l.lesson_id`,
             [studentId, module.module_id]
         );
