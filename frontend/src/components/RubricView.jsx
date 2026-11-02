@@ -2,9 +2,25 @@ import { levelDescription, rubricLevelLabels } from "../utils/rubric";
 
 // The teacher's grading form with a rubric: one level per criterion (four
 // buttons each), the chosen level's description, and the total added up.
-export function RubricGrading({ rubric, levels, score, maxPoints, onChoose }) {
+// "Set all" picks one level for every criterion, to adjust from there.
+export function RubricGrading({ rubric, levels, score, maxPoints, onChoose, onChooseAll }) {
   return (
     <div className="mt-5 space-y-4">
+      <div>
+        <p className="text-xs font-semibold text-stone-500">Set all criteria to</p>
+        <div className="mt-1.5 grid grid-cols-4 gap-1">
+          {rubricLevelLabels.map((label, level) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => onChooseAll(level)}
+              className="rounded-lg border border-dashed border-stone-300 px-1 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-stone-600 hover:border-school-red hover:text-school-red"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
       {rubric.criteria.map((criterion, index) => {
         const chosen = levels[index];
         return (

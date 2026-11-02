@@ -38,7 +38,7 @@ import { lessonIcons } from "../student/lessonIcons";
 import TeacherLessonView from "./TeacherLessonView";
 import RubricEditor from "./RubricEditor";
 import { RubricGrading } from "../../components/RubricView";
-import { rubricLevelLabels, rubricProblem, scaleRubric, templateRubric } from "../../utils/rubric";
+import { rubricFeedback, rubricLevelLabels, rubricProblem, scaleRubric, templateRubric } from "../../utils/rubric";
 import PrintAttendanceButton from "./AttendanceSheet";
 import {
   AdminModal,
@@ -213,6 +213,9 @@ function ClassWorkspace({
       // Previous / Next student, in the submission list's order.
       const reviewOrder = selectedAssignment.submissions;
       const reviewIndex = reviewOrder.findIndex((item) => item.id === selectedSubmission.id);
+      // The next handed-in work still waiting for a grade (after this one, wrapping around).
+      const nextUngraded = [...reviewOrder.slice(reviewIndex + 1), ...reviewOrder.slice(0, reviewIndex)]
+        .find((item) => item.submittedAtTime && item.status !== "Graded");
       workspaceContent = (
         <SubmissionReview
           key={`${selectedAssignment.id}-${selectedSubmission.id}`}
@@ -237,6 +240,8 @@ function ClassWorkspace({
             );
           }}
           onSave={saveGrade}
+          nextUngradedName={nextUngraded?.name ?? null}
+          onNextUngraded={nextUngraded ? () => showView({ studentId: nextUngraded.id }, "replace") : null}
         />
       );
     } else if (selectedAssignment) {
@@ -2431,6 +2436,8 @@ function SubmissionReview({
   position,
   onPrev,
   onNext,
+  nextUngradedName,
+  onNextUngraded,
 }) {
   // Only handed-in work can be graded (the server refuses anything else).
   const turnedIn = Boolean(submission.submittedAtTime);
@@ -2450,6 +2457,17 @@ function SubmissionReview({
   const [typedScore, setScore] = useState(submission.grade?.toString() ?? "");
   const score = rubric ? (rubricScore === null ? "" : String(rubricScore)) : typedScore;
   const [feedback, setFeedback] = useState(submission.feedback ?? "");
+  // Feedback follows the levels (rubricFeedback) until the teacher types their own.
+  const [autoFeedback, setAutoFeedback] = useState(() => rubricFeedback(rubric, savedLevels()));
+  const chooseLevels = (next) => {
+    const written = rubricFeedback(rubric, next);
+    setLevels(next);
+    if (!feedback.trim() || feedback === autoFeedback) setFeedback(written);
+    setAutoFeedback(written);
+    setSaved(false);
+    setSaveError("");
+    setShowError(false);
+  };
   const [showError, setShowError] = useState(false);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -2478,8 +2496,12 @@ function SubmissionReview({
     else action();
   };
 
+  // "Save and next" opens the next ungraded work once this grade is saved.
+  // A rubric grade shows its score on the button, so it saves without asking.
+  const [thenNext, setThenNext] = useState(false);
   const handleSubmit = (event) => {
     event.preventDefault();
+    const goNext = event.nativeEvent?.submitter?.value === "next";
     if (!scoreIsValid) {
       setShowError(true);
       setSaved(false);
@@ -2488,17 +2510,23 @@ function SubmissionReview({
 
     setShowError(false);
     setSaveError("");
-    setConfirmingGrade(true);
+    setThenNext(goNext);
+    if (rubric) confirmGradeSave(goNext);
+    else setConfirmingGrade(true);
   };
 
-  const confirmGradeSave = async () => {
+  const confirmGradeSave = async (goNext = thenNext) => {
     setSaving(true);
     try {
       await Promise.resolve(onSave({ score: numericScore, feedback: feedback.trim(), rubricLevels: rubric ? levels : undefined }));
+      setConfirmingGrade(false);
+      if (goNext && onNextUngraded) {
+        onNextUngraded();
+        return;
+      }
       setShowError(false);
       setSaveError("");
       setSaved(true);
-      setConfirmingGrade(false);
     } catch (error) {
       setSaved(false);
       setSaveError(error.message || "Failed to save grade.");
@@ -2711,12 +2739,10 @@ function SubmissionReview({
               levels={levels}
               score={rubricScore}
               maxPoints={assignment.maxPoints}
-              onChoose={(criterionIndex, level) => {
-                setLevels((current) => current.map((value, index) => (index === criterionIndex ? level : value)));
-                setSaved(false);
-                setSaveError("");
-                setShowError(false);
-              }}
+              onChoose={(criterionIndex, level) =>
+                chooseLevels(levels.map((value, index) => (index === criterionIndex ? level : value)))
+              }
+              onChooseAll={(level) => chooseLevels(levels.map(() => level))}
             />
           ) : (
           <>
@@ -2774,13 +2800,28 @@ function SubmissionReview({
             placeholder="Add feedback for the student..."
           />
 
+          {onNextUngraded && (
+            <button
+              type="submit"
+              value="next"
+              disabled={saving}
+              className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-3 text-sm font-semibold text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70"
+            >
+              <ChevronRight className="h-4 w-4" />
+              {saving ? "Saving grade..." : `Save${score !== "" ? ` ${score}/${assignment.maxPoints}` : ""} and grade next`}
+            </button>
+          )}
+          {onNextUngraded && nextUngradedName && (
+            <p className="mt-1 text-center text-xs text-stone-500">Next waiting: {nextUngradedName}</p>
+          )}
           <button
             type="submit"
+            value="save"
             disabled={saving}
-            className="mt-5 flex w-full items-center justify-center gap-2 rounded-lg bg-school-red px-4 py-3 text-sm font-semibold text-white hover:bg-school-red-dark disabled:cursor-not-allowed disabled:opacity-70"
+            className={`${onNextUngraded ? "mt-2 border border-stone-300 bg-white text-stone-700 hover:bg-stone-100" : "mt-5 bg-school-red text-white hover:bg-school-red-dark"} flex w-full items-center justify-center gap-2 rounded-lg px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-70`}
           >
             <Save className="h-4 w-4" />
-            {saving ? "Saving grade..." : "Save grade"}
+            {saving ? "Saving grade..." : onNextUngraded ? "Save only" : `Save grade${rubric && score !== "" ? ` (${score}/${assignment.maxPoints})` : ""}`}
           </button>
           {saved && (
             <FeedbackBanner className="mt-3" onDismiss={() => setSaved(false)}>
@@ -2807,7 +2848,7 @@ function SubmissionReview({
         processingLabel="Saving grade..."
         variant="warning"
         onCancel={() => setConfirmingGrade(false)}
-        onConfirm={confirmGradeSave}
+        onConfirm={() => confirmGradeSave()}
       />
       <ConfirmDialog
         open={Boolean(pendingLeave)}

@@ -220,5 +220,21 @@ export function rubricProblem(rubric, points) {
   return total === points ? "" : `The rubric adds up to ${total} points, but the assignment is worth ${points}. Use “Fit to ${points} points”.`;
 }
 
+// Feedback written from the levels given (the teacher can still edit it):
+// what was done well, and what to work on.
+export function rubricFeedback(rubric, levels) {
+  if (!rubric || levels.some((level) => level === null)) return "";
+  const named = (level) => rubric.criteria.filter((_, index) => levels[index] === level).map((criterion) => `“${criterion.name}”`);
+  const list = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
+  const [excellent, proficient, developing, beginning] = [0, 1, 2, 3].map(named);
+  const lines = [];
+  if (excellent.length === rubric.criteria.length) return "Excellent work on every part of this activity. Keep it up!";
+  if (excellent.length) lines.push(`Great work on ${list(excellent)}.`);
+  if (proficient.length) lines.push(`${list(proficient)}: good, with a few small gaps to fix.`);
+  if (developing.length) lines.push(`Work more on ${list(developing)}: parts of it are missing or unclear.`);
+  if (beginning.length) lines.push(`${list(beginning)} ${beginning.length > 1 ? "need" : "needs"} the most work. Review the lesson and ask me if you need help.`);
+  return lines.join(" ");
+}
+
 export const levelDescription = (criterion, index) =>
   criterion.levels[index]?.description || (index === 0 && criterion.description) || genericLevelDescriptions[index];
