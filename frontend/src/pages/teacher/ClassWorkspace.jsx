@@ -31,7 +31,7 @@ import {
 import { useTeacherData } from "../../contexts/teacherData";
 import { currentGradingPeriod, gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { formatDateTime } from "../../utils/dateTime";
-import { gradeTotals, gradingRuleText, limitScore, workStatus } from "../../utils/grading";
+import { gradeTotals, gradingRuleText, limitScore, suggestedFeedback, workStatus } from "../../utils/grading";
 import { apiErrorMessage, downloadSubmissionFile, formatFileSize, maxUploadBytes, openModuleHandout, openModuleMaterial, submissionAttemptLimit, submissionParts, submissionTypeLabels } from "../../utils/sharedApi";
 import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import { lessonIcons } from "../student/lessonIcons";
@@ -41,7 +41,7 @@ import QuizBuilder from "./QuizBuilder";
 import { answerKeyOf, newQuestion, quizProblem, quizTotal } from "../../utils/quiz";
 import { QuizReview } from "../../components/QuizView";
 import { RubricScoreSheet, RubricTable } from "../../components/RubricView";
-import { levelIndexForPoints, rubricFeedback, rubricProblem, scaleRubric, splitScore, templateRubric } from "../../utils/rubric";
+import { rubricProblem, scaleRubric, splitScore, templateRubric } from "../../utils/rubric";
 import PrintAttendanceButton from "./AttendanceSheet";
 import {
   AdminModal,
@@ -2706,21 +2706,11 @@ function SubmissionReview({
     const fits = value !== "" && Number.isFinite(number) && number >= 0 && number <= assignment.maxPoints && Number.isInteger(number * 2);
     return rubric && fits ? splitScore(maxes, number) : null;
   };
-  // The level each criterion's share reaches, for the feedback.
-  const levelsOf = (value) => {
-    const shares = breakdownOf(value);
-    return maxes.map((max, index) => (shares ? levelIndexForPoints(shares[index], max) : null));
-  };
   const [score, setScore] = useState(submission.grade?.toString() ?? "");
   const breakdown = breakdownOf(score);
   const [feedback, setFeedback] = useState(submission.feedback ?? "");
-  // Feedback follows the score (rubricFeedback) until the teacher types their own.
-  const [autoFeedback, setAutoFeedback] = useState(() => rubricFeedback(rubric, levelsOf(submission.grade?.toString() ?? "")));
   const setRubricScore = (value) => {
-    const written = rubricFeedback(rubric, levelsOf(value));
     setScore(value);
-    if (written && (!feedback.trim() || feedback === autoFeedback)) setFeedback(written);
-    setAutoFeedback(written);
     setSaved(false);
     setSaveError("");
     setShowError(false);
@@ -2739,6 +2729,8 @@ function SubmissionReview({
     score !== (submission.grade?.toString() ?? "") ||
     feedback !== (submission.feedback ?? "");
   useUnsavedChanges(hasUnsavedGrade);
+  // Offered under Feedback for the teacher to use with one click.
+  const suggestion = suggestedFeedback(score, assignment.maxPoints);
   const numericScore = Number(score);
   const scoreIsValid =
     score !== "" &&
@@ -3059,6 +3051,19 @@ function SubmissionReview({
             className="mt-2 w-full resize-none rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-900 outline-none focus:border-school-red"
             placeholder="Add feedback for the student..."
           />
+          {suggestion && feedback.trim() !== suggestion && (
+            <button
+              type="button"
+              onClick={() => {
+                setFeedback(suggestion);
+                setSaved(false);
+                setSaveError("");
+              }}
+              className="mt-1.5 w-full rounded-lg border border-dashed border-stone-300 px-3 py-2 text-left text-xs text-stone-600 hover:border-school-red hover:text-stone-900"
+            >
+              <b className="text-school-red">Use suggested feedback:</b> {suggestion}
+            </button>
+          )}
 
           {onNextUngraded && (
             <button

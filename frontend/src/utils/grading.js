@@ -15,6 +15,18 @@ export function limitScore(value, max, previous = "") {
   return Number(text) > max ? String(max) : text;
 }
 
+// A one-line feedback the teacher can use for a score out of `max`, or ""
+// while the score is not valid. Only offered, never filled in by itself.
+export function suggestedFeedback(score, max) {
+  const value = Number(score);
+  if (score === "" || !Number.isFinite(value) || value < 0 || value > max || !max) return "";
+  const share = value / max;
+  if (share >= 0.9) return "Excellent work! You met every part of the task. Keep it up.";
+  if (share >= 0.75) return "Good work. A few parts need more detail or care; check the rubric to see what to improve.";
+  if (share >= 0.5) return "You covered some of the task, but several parts are missing or unclear. Review the lesson and the rubric before your next activity.";
+  return "This work needs much more. Review the lesson and the rubric, and ask me if you need help.";
+}
+
 // A student's state on one assignment, from their submission record (see
 // toSubmission in teacherApi): "graded", "ungraded" (handed in, waiting for a
 // grade), "missing", "notDue", or "notAssigned" (joined the class after the
