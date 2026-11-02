@@ -2,6 +2,7 @@ import pool from "../config/database.js";
 import { dbErrorResponse } from "../utils/dbErrors.js";
 import { contentTypeFor, removeUpload, resolveUpload, saveUpload, UploadError, uploadOnDisk } from "../utils/files.js";
 import { getClassTeacherIds, notifyUsers } from "../utils/notify.js";
+import { attachRubrics } from "../utils/rubric.js";
 
 // An assignment a whose deadline passed before the student (enrollment e)
 // joined the class, and that they never started: it is excused, so it does
@@ -70,18 +71,20 @@ export async function getOverview(req, res) {
 
         const [assignments] = await pool.query(
             `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.allow_late, a.max_points, a.created_at, a.competency,
-                    a.submission_type, a.grading_period
+                    a.submission_type, a.grading_period, a.rubric
              FROM assignments a
              JOIN class_enrollments e ON e.class_id = a.class_id AND e.student_id = ?
              WHERE a.class_id IN (?) AND a.status = 'visible' AND a.assigned_at IS NOT NULL AND NOT ${excused}
              ORDER BY a.due_date, a.assignment_id`,
             [studentId, classIds]
         );
+        // How the work is checked, shown before and after grading.
+        await attachRubrics(pool, assignments);
 
         const [submissions] = assignments.length
             ? await pool.query(
                 `SELECT s.submission_id, s.assignment_id, s.file_name, s.file_size, s.submission_text, s.status,
-                        s.attempts, s.score, s.feedback, s.submitted_at, s.late, s.checked_at, s.teacher_viewed_at,
+                        s.attempts, s.score, s.rubric_scores, s.feedback, s.submitted_at, s.late, s.checked_at, s.teacher_viewed_at,
                         CONCAT_WS(' ', g.first_name, g.middle_name, g.last_name, g.suffix) AS graded_by_name
                  FROM submissions s
                  LEFT JOIN users g ON g.user_id = s.checked_by

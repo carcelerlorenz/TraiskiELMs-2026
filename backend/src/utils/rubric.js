@@ -9,7 +9,7 @@ const pointsLabel = /\((\d+) pts?\)$/;
 
 // Splits `target` points in proportion to `values`, as whole numbers that add
 // up exactly (largest remainder), giving every criterion at least 1 point.
-function apportion(values, target) {
+export function apportion(values, target) {
     const total = values.reduce((sum, value) => sum + value, 0);
     if (!total || target < values.length) return values;
     const exact = values.map((value) => (value * target) / total);
@@ -95,4 +95,143 @@ export async function syncActivityPoints(db, assignmentIds) {
         changedCount += 1;
     }
     return changedCount;
+}
+
+// GRADING RUBRICS (assignments.rubric, migration 071). Every criterion has
+// four levels, highest first; the teacher picks one per criterion and the
+// score is the sum of the levels' points.
+export const rubricLevelLabels = ["Excellent", "Proficient", "Developing", "Beginning"];
+const levelShares = [1, 0.75, 0.5, 0.25];
+const rubricSources = ["premade", "essay", "lab", "project", "reflection", "custom"];
+const sum = (values) => values.reduce((total, value) => total + value, 0);
+
+const defaultLevels = (points) => levelShares.map((share) => ({ points: Math.round(points * share), description: "" }));
+
+// The criteria of an activity page's "How it is checked": table rows (name,
+// Points, and an optional "Full marks if..." column) or "Clarity (2 pts)" terms.
+function criteriaFromPage(body) {
+    if (!Array.isArray(body)) return [];
+    const start = body.findIndex((block) => block[0] === "h" && rubricHeading.test(block[1]));
+    const criteria = [];
+    if (start === -1) return criteria;
+    for (let i = start + 1; i < body.length && body[i][0] !== "h"; i += 1) {
+        const [type, value, text] = body[i];
+        if (type === "table") {
+            const [head, ...rows] = value.rows;
+            const column = head.indexOf("Points");
+            if (column === -1) continue;
+            rows.forEach((row) => {
+                if (!/^\d+$/.test(row[column])) return;
+                const description = row.find((cell, index) => index !== 0 && index !== column);
+                criteria.push({ name: String(row[0]).trim(), points: Number(row[column]), description: String(description ?? "").trim() });
+            });
+        } else if (type === "term" && pointsLabel.test(value)) {
+            criteria.push({ name: value.replace(pointsLabel, "").trim(), points: Number(value.match(pointsLabel)[1]), description: String(text ?? "").trim() });
+        }
+    }
+    return criteria;
+}
+
+// The pre-made assignments' scoring guide at the end of the description:
+// "Scoring (20 points): Correct answers, 12; Clear work, 8." (or Pagmamarka ... puntos).
+const scoringGuide = /(?:Scoring|Pagmamarka)\s*\(\d+\s+(?:points?|puntos)\):\s*(.+?)\s*$/is;
+function criteriaFromDescription(description) {
+    const match = String(description ?? "").match(scoringGuide);
+    if (!match) return [];
+    const parts = match[1].replace(/\.$/, "").split(/;\s*/).map((part) => part.match(/^(.+),\s*(\d+)$/s));
+    return parts.every(Boolean)
+        ? parts.map((part) => ({ name: part[1].trim(), points: Number(part[2]), description: "" }))
+        : [];
+}
+
+// The rubric an assignment is graded with, or null for a score only. A
+// stored one is the teacher's choice ({ source: "none" } = no rubric);
+// otherwise the pre-made one, scaled to the assignment's points.
+export function assignmentRubric(assignment, pageBody) {
+    const stored = typeof assignment.rubric === "string" ? JSON.parse(assignment.rubric) : assignment.rubric;
+    if (stored) return stored.source === "none" ? null : stored;
+    const fromPage = criteriaFromPage(pageBody);
+    const criteria = fromPage.length ? fromPage : criteriaFromDescription(assignment.description);
+    if (!criteria.length) return null;
+    const points = apportion(criteria.map((criterion) => criterion.points), Number(assignment.max_points));
+    return {
+        source: "premade",
+        criteria: criteria.map((criterion, index) => ({ ...criterion, points: points[index], levels: defaultLevels(points[index]) }))
+    };
+}
+
+// Sets `rubric` on each assignment row (rows need assignment_id, description,
+// max_points and rubric). `db` is a pool or connection.
+export async function attachRubrics(db, assignments) {
+    const ids = assignments.map((row) => row.assignment_id);
+    const pages = new Map();
+    if (ids.length) {
+        const [rows] = await db.query(
+            "SELECT assignment_id, body FROM module_lessons WHERE kind = 'activity' AND assignment_id IN (?)",
+            [ids]
+        );
+        rows.forEach((row) => pages.set(row.assignment_id, row.body));
+    }
+    for (const row of assignments) row.rubric = assignmentRubric(row, pages.get(row.assignment_id));
+    return assignments;
+}
+
+// A stored rubric following new assignment points (each level keeps its share).
+export function rescaleRubric(rubric, target) {
+    if (!rubric?.criteria?.length || sum(rubric.criteria.map((criterion) => criterion.points)) === target) return rubric;
+    const points = apportion(rubric.criteria.map((criterion) => criterion.points), target);
+    return {
+        ...rubric,
+        criteria: rubric.criteria.map((criterion, index) => ({
+            ...criterion,
+            points: points[index],
+            levels: criterion.levels.map((level) => ({ ...level, points: Math.round((level.points * points[index]) / criterion.points) }))
+        }))
+    };
+}
+
+// The rubric sent with an assignment form: { value } to store (null = use the
+// pre-made one), { keep: true } when none was sent, or { error }.
+export function cleanRubric(input, maxPoints) {
+    if (input === undefined) return { keep: true };
+    if (input === null) return { value: null };
+    if (input.source === "none") return { value: { source: "none", criteria: [] } };
+    const raw = Array.isArray(input.criteria) ? input.criteria : [];
+    if (!raw.length || raw.length > 10) return { error: "A rubric needs 1 to 10 criteria." };
+    const criteria = [];
+    for (const item of raw) {
+        const name = String(item?.name ?? "").replace(/\s+/g, " ").trim();
+        if (!name) return { error: "Every rubric criterion needs a name." };
+        if (name.length > 150) return { error: "Rubric criterion name: maximum 150 characters." };
+        const levels = Array.isArray(item.levels) ? item.levels : [];
+        const points = levels.map((level) => Number(level?.points));
+        if (points.length !== 4 || points.some((value) => !Number.isInteger(value) || value < 0) || points[0] < 1) {
+            return { error: `“${name}”: give each of the four levels whole-number points (Excellent at least 1).` };
+        }
+        if (points.some((value, index) => index > 0 && value > points[index - 1])) {
+            return { error: `“${name}”: a level cannot be worth more than the level above it.` };
+        }
+        criteria.push({
+            name,
+            description: String(item.description ?? "").trim().slice(0, 300),
+            points: points[0],
+            levels: levels.map((level, index) => ({ points: points[index], description: String(level.description ?? "").trim().slice(0, 300) }))
+        });
+    }
+    const total = sum(criteria.map((criterion) => criterion.points));
+    if (total !== maxPoints) return { error: `The rubric adds up to ${total} points, but the assignment is worth ${maxPoints}.` };
+    return { value: { source: rubricSources.includes(input.source) ? input.source : "custom", criteria } };
+}
+
+// The grade's breakdown from one level index (0 = Excellent) per criterion,
+// or null when the levels do not fit the rubric.
+export function rubricScores(rubric, levels) {
+    if (!Array.isArray(levels) || levels.length !== rubric.criteria.length) return null;
+    if (levels.some((level) => !Number.isInteger(level) || level < 0 || level >= rubricLevelLabels.length)) return null;
+    return rubric.criteria.map((criterion, index) => ({
+        name: criterion.name,
+        max: criterion.points,
+        level: rubricLevelLabels[levels[index]],
+        points: criterion.levels[levels[index]].points
+    }));
 }

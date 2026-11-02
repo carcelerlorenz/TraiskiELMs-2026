@@ -35,6 +35,7 @@ import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFe
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import MyMastery from "./MyMastery";
 import ModuleCard, { PeriodHeading } from "../../components/ModuleCard";
+import { RubricBreakdown } from "../../components/RubricView";
 import { groupByPeriod, moduleCoverSrc, subjectInitials } from "../../utils/moduleCovers";
 import { countWords } from "../../utils/sharedApi";
 import { plural } from "../../utils/plural";
@@ -587,6 +588,11 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                     <p className="mt-2 text-sm leading-6 text-stone-600">
                       {selectedAssignment.instructions}
                     </p>
+                    {selectedAssignment.rubric && selectedAssignment.score === null && (
+                      <div className="mt-4">
+                        <RubricBreakdown rubric={selectedAssignment.rubric} />
+                      </div>
+                    )}
 
                     {selectedAssignment.closed && selectedAssignment.score === null && (
                       <div className="mt-6 flex items-start gap-3 rounded-xl border border-stone-200 bg-stone-50 p-4 text-sm text-stone-600">
@@ -780,6 +786,9 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                             : "Graded by your teacher"}
                       </p>
                     </div>
+                    {selectedAssignment.score !== null && selectedAssignment.rubricScores?.length > 0 && (
+                      <RubricBreakdown scores={selectedAssignment.rubricScores} />
+                    )}
                     {selectedAssignment.score !== null && (
                       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                         <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Teacher feedback</p>

@@ -155,6 +155,9 @@ export function buildStudentData(overview) {
       gradeStatus: graded ? "graded" : submitted ? "ungraded" : overdue ? "missing" : "notDue",
       submittedAt: submitted || graded ? submission.submitted_at : null,
       feedback: graded ? submission.feedback ?? "" : "",
+      // How the work is graded, and once graded the level given per criterion.
+      rubric: row.rubric ?? null,
+      rubricScores: graded ? submission.rubric_scores ?? null : null,
       submissionType: row.submission_type ?? "text_file",
       type: submissionTypeLabels[row.submission_type ?? "text_file"],
       instructions: row.description || "No instructions.",

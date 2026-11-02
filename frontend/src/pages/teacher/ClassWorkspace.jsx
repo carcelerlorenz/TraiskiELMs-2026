@@ -36,6 +36,9 @@ import { apiErrorMessage, downloadSubmissionFile, formatFileSize, maxUploadBytes
 import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import { lessonIcons } from "../student/lessonIcons";
 import TeacherLessonView from "./TeacherLessonView";
+import RubricEditor from "./RubricEditor";
+import { RubricGrading } from "../../components/RubricView";
+import { rubricLevelLabels, rubricProblem, scaleRubric, templateRubric } from "../../utils/rubric";
 import PrintAttendanceButton from "./AttendanceSheet";
 import {
   AdminModal,
@@ -171,8 +174,8 @@ function ClassWorkspace({
     showView({ tab: "Assignments", assignmentId, studentId, reviewFrom: from, lessonId: null }, "child");
   };
 
-  const saveGrade = ({ score, feedback }) =>
-    actions.saveGrade(selectedAssignmentId, selectedSubmissionId, score, feedback);
+  const saveGrade = ({ score, feedback, rubricLevels }) =>
+    actions.saveGrade(selectedAssignmentId, selectedSubmissionId, score, feedback, rubricLevels);
 
   const openAssignment = (assignmentId) => {
     setSubmissionFilter(null);
@@ -1927,13 +1930,26 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     competency: assignment.competency ?? "",
     submissionType: assignment.submissionType ?? "text_file",
     allowLate: assignment.allowLate ?? true,
+    // A new assignment starts with the essay template; one with no rubric shows None.
+    rubric: assignment.rubric ?? (isNew ? templateRubric("essay", assignment.maxPoints ?? 100) : { source: "none", criteria: [] }),
   });
+  const [premadeRubric] = useState(() => (assignment.rubric?.source === "premade" ? assignment.rubric : null));
   const [baseline] = useState(() => JSON.stringify(form));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   useUnsavedChanges(JSON.stringify(form) !== baseline);
   const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }));
   const selectClass = (event) => setForm((current) => ({ ...current, classId: Number(event.target.value), moduleId: "" }));
+  // The rubric follows the points, each criterion keeping its share.
+  const setMaxPoints = (event) => {
+    const value = event.target.value;
+    const points = Number(value);
+    setForm((current) => ({
+      ...current,
+      maxPoints: value,
+      rubric: Number.isInteger(points) && points >= 10 && points <= 100 ? scaleRubric(current.rubric, points) : current.rubric,
+    }));
+  };
 
   const classModules = modulesFor(isNew ? form.classId : section.id);
   const moduleId = isNew ? Number(form.moduleId) || null : assignment.moduleId ?? null;
@@ -1947,11 +1963,15 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     if (needsDue && !form.dueDate) return setError("Due date is required.");
     if (isNew && needsDue && !isFutureDeadline(form.dueDate)) return setError("Deadline must be in the future.");
     if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be 10 to 100.");
+    const rubricError = rubricProblem(form.rubric, points);
+    if (rubricError) return setError(rubricError);
     setSaving(true);
     setError("");
     try {
       await onSave({
         ...form,
+        // The pre-made rubric is not stored: the server reads it from the activity.
+        rubric: form.rubric.source === "premade" ? null : form.rubric,
         competency: matchingCompetency(form.competency) ?? form.competency.replace(/\s+/g, " ").trim(),
         dueDate: needsDue ? form.dueDate : "",
         gradingPeriod: module ? module.gradingPeriod : form.gradingPeriod,
@@ -1970,6 +1990,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
       eyebrow={`${subject.name} / ${section.name}`}
       title={isNew ? "New assignment" : assignment.given === false ? "Edit pre-made assignment" : "Edit assignment"}
       onClose={onClose}
+      wide
       footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : saveLabel}</button></>}
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -2020,7 +2041,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
         {needsDue && (
           <LateWorkOption checked={form.allowLate} onChange={(allowLate) => setForm((current) => ({ ...current, allowLate }))} />
         )}
-        <label className="text-sm font-semibold text-stone-700">Points<input type="number" min="10" max="100" value={form.maxPoints} onChange={update("maxPoints")} className={adminFieldClass} /></label>
+        <label className="text-sm font-semibold text-stone-700">Points<input type="number" min="10" max="100" value={form.maxPoints} onChange={setMaxPoints} className={adminFieldClass} /></label>
         <label className="text-sm font-semibold text-stone-700">
           Grading period
           {module ? (
@@ -2071,6 +2092,12 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
             <span className="mt-1 block text-xs font-normal text-stone-500">Already in the list as “{matchingCompetency(form.competency)}”; that one will be used.</span>
           )}
         </label>
+        <RubricEditor
+          rubric={form.rubric}
+          premade={premadeRubric}
+          points={Number(form.maxPoints)}
+          onChange={(rubric) => setForm((current) => ({ ...current, rubric }))}
+        />
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red sm:col-span-2">{error}</p>}
       </div>
     </AdminModal>
@@ -2407,7 +2434,21 @@ function SubmissionReview({
 }) {
   // Only handed-in work can be graded (the server refuses anything else).
   const turnedIn = Boolean(submission.submittedAtTime);
-  const [score, setScore] = useState(submission.grade?.toString() ?? "");
+  // With a rubric the teacher picks a level per criterion (index, 0 =
+  // Excellent) and the score is their sum; a saved grade's levels are shown.
+  const rubric = assignment.rubric;
+  const savedLevels = () =>
+    (rubric?.criteria ?? []).map((criterion, index) => {
+      const given = submission.rubricScores?.[index];
+      const level = given?.name === criterion.name ? rubricLevelLabels.indexOf(given.level) : -1;
+      return level === -1 ? null : level;
+    });
+  const [levels, setLevels] = useState(savedLevels);
+  const rubricScore = rubric && levels.every((level) => level !== null)
+    ? rubric.criteria.reduce((total, criterion, index) => total + criterion.levels[levels[index]].points, 0)
+    : null;
+  const [typedScore, setScore] = useState(submission.grade?.toString() ?? "");
+  const score = rubric ? (rubricScore === null ? "" : String(rubricScore)) : typedScore;
   const [feedback, setFeedback] = useState(submission.feedback ?? "");
   const [showError, setShowError] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -2420,7 +2461,7 @@ function SubmissionReview({
   const [messageNotice, setMessageNotice] = useState("");
   const [fullScreenFile, setFullScreenFile] = useState(null);
   const hasUnsavedGrade =
-    score !== (submission.grade?.toString() ?? "") ||
+    (rubric ? JSON.stringify(levels) !== JSON.stringify(savedLevels()) : score !== (submission.grade?.toString() ?? "")) ||
     feedback !== (submission.feedback ?? "");
   useUnsavedChanges(hasUnsavedGrade);
   const numericScore = Number(score);
@@ -2453,7 +2494,7 @@ function SubmissionReview({
   const confirmGradeSave = async () => {
     setSaving(true);
     try {
-      await Promise.resolve(onSave({ score: numericScore, feedback: feedback.trim() }));
+      await Promise.resolve(onSave({ score: numericScore, feedback: feedback.trim(), rubricLevels: rubric ? levels : undefined }));
       setShowError(false);
       setSaveError("");
       setSaved(true);
@@ -2664,6 +2705,21 @@ function SubmissionReview({
             Score and feedback
           </h3>
 
+          {rubric ? (
+            <RubricGrading
+              rubric={rubric}
+              levels={levels}
+              score={rubricScore}
+              maxPoints={assignment.maxPoints}
+              onChoose={(criterionIndex, level) => {
+                setLevels((current) => current.map((value, index) => (index === criterionIndex ? level : value)));
+                setSaved(false);
+                setSaveError("");
+                setShowError(false);
+              }}
+            />
+          ) : (
+          <>
           <label
             className="mt-5 block text-sm font-semibold text-stone-800"
             htmlFor="submission-score"
@@ -2690,9 +2746,11 @@ function SubmissionReview({
               / {assignment.maxPoints}
             </span>
           </div>
+          </>
+          )}
           {showError && (
             <p className="mt-2 text-xs font-bold text-school-red">
-              Enter a score from 0 to {assignment.maxPoints}.
+              {rubric ? "Choose a level for every criterion." : `Enter a score from 0 to ${assignment.maxPoints}.`}
             </p>
           )}
 

@@ -111,12 +111,12 @@ export default function useTeacherStore(sessionKey) {
         run(() => teacherRequests.saveQuizSettings(lessonId, settings), "Failed to save the quiz settings."),
       // Sends the grade time this teacher last saw. If another teacher graded
       // it since, the server refuses; the page reloads to show their grade.
-      saveGrade: async (assignmentId, studentId, score, feedback) => {
+      saveGrade: async (assignmentId, studentId, score, feedback, rubricLevels) => {
         const seen = overviewRef.current.submissions.find(
           (row) => row.assignment_id === assignmentId && row.student_id === studentId,
         );
         try {
-          await teacherRequests.saveGrade(assignmentId, studentId, score, feedback, seen?.checked_at ?? null);
+          await teacherRequests.saveGrade(assignmentId, studentId, score, feedback, seen?.checked_at ?? null, rubricLevels);
         } catch (error) {
           if (error.response?.data?.code === "GRADE_CHANGED") await reload();
           throw new Error(apiErrorMessage(error, "Failed to save grade."), { cause: error });

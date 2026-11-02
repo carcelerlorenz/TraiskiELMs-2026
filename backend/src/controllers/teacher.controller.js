@@ -8,7 +8,7 @@ import { syncLessonRows } from "../utils/lessons.js";
 import { currentGradingPeriod, gradingPeriods } from "../utils/gradingPeriods.js";
 import { handoutExtensions, removeUpload, resolveUpload, saveUpload, UploadError, uploadOnDisk } from "../utils/files.js";
 import { saveCoverImage } from "../utils/images.js";
-import { syncActivityPoints } from "../utils/rubric.js";
+import { attachRubrics, cleanRubric, rescaleRubric, rubricScores, syncActivityPoints } from "../utils/rubric.js";
 import { rejectInappropriate } from "../utils/profanity.js";
 
 // Returns the class if it is active and taught (or co-taught) by this teacher, otherwise null.
@@ -25,7 +25,7 @@ async function findOwnClass(teacherId, classId) {
 
 async function findOwnAssignment(teacherId, assignmentId) {
     const [rows] = await pool.query(
-        `SELECT a.assignment_id, a.title, a.class_id, a.module_id, a.max_points, a.assigned_at,
+        `SELECT a.assignment_id, a.title, a.description, a.class_id, a.module_id, a.max_points, a.rubric, a.assigned_at,
                 c.subject_id, s.subject_code, s.subject_name, c.name AS class_name
          FROM assignments a
          JOIN classes c ON c.class_id = a.class_id
@@ -130,18 +130,19 @@ export async function getOverview(req, res) {
 
         const [assignments] = await pool.query(
             `SELECT assignment_id, class_id, module_id, title, description, due_date, allow_late, max_points,
-                    grading_period, competency, submission_type, status, assigned_at, created_at
+                    grading_period, competency, submission_type, rubric, status, assigned_at, created_at
              FROM assignments
              WHERE class_id IN (?) AND status <> 'archived'
              ORDER BY due_date, assignment_id`,
             [classIds]
         );
+        await attachRubrics(pool, assignments);
 
         const assignmentIds = assignments.map((item) => item.assignment_id);
         const [submissions] = assignmentIds.length
             ? await pool.query(
                 `SELECT submission_id, assignment_id, student_id, file_name, file_path, file_size,
-                        submission_text, status, attempts, score, feedback, submitted_at, late, checked_at, teacher_viewed_at
+                        submission_text, status, attempts, score, rubric_scores, feedback, submitted_at, late, checked_at, teacher_viewed_at
                  FROM submissions
                  WHERE assignment_id IN (?) AND status <> 'draft'`,
                 [assignmentIds]
@@ -349,6 +350,8 @@ export async function createAssignment(req, res) {
         const problem = validateAssignment(req.body, { needsDue: give })
             || (give && new Date(req.body.due_date).getTime() <= Date.now() ? "The deadline must be later than now." : "");
         if (problem) return badRequest(res, problem);
+        const rubric = cleanRubric(req.body.rubric, Number(req.body.max_points ?? 100));
+        if (rubric.error) return badRequest(res, rubric.error);
         const title = req.body.title.trim();
         const competency = await subjectCompetency(classRecord.subject_id, req.body.competency);
 
@@ -373,8 +376,8 @@ export async function createAssignment(req, res) {
 
             const [result] = await connection.query(
                 `INSERT INTO assignments
-                    (subject_id, class_id, module_id, created_by, title, description, due_date, allow_late, max_points, grading_period, competency, submission_type, assigned_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    (subject_id, class_id, module_id, created_by, title, description, due_date, allow_late, max_points, grading_period, competency, submission_type, rubric, assigned_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     classRecord.subject_id,
                     classRecord.class_id,
@@ -388,6 +391,7 @@ export async function createAssignment(req, res) {
                     moduleRecord?.grading_period ?? (req.body.grading_period || currentGradingPeriod()),
                     competency,
                     req.body.submission_type || "text_file",
+                    rubric.value ? JSON.stringify(rubric.value) : null,
                     give ? new Date() : null
                 ]
             );
@@ -446,6 +450,10 @@ export async function updateAssignment(req, res) {
         if (highest.score !== null && Number(highest.score) > maxPoints) {
             return badRequest(res, `A student already has ${Number(highest.score)} points. Points cannot be lower than that.`);
         }
+        // A rubric left out of the request keeps the stored one, scaled to the new points.
+        const rubric = cleanRubric(req.body.rubric, maxPoints);
+        if (rubric.error) return badRequest(res, rubric.error);
+        const storedRubric = rubric.keep ? rescaleRubric(assignment.rubric, maxPoints) : rubric.value;
 
         let gradingPeriod = req.body.grading_period || currentGradingPeriod();
         if (assignment.module_id) {
@@ -457,7 +465,7 @@ export async function updateAssignment(req, res) {
             await connection.query(
                 `UPDATE assignments
                  SET title = ?, description = ?, due_date = ?, allow_late = ?, max_points = ?, grading_period = ?, competency = ?,
-                     submission_type = COALESCE(?, submission_type)
+                     submission_type = COALESCE(?, submission_type), rubric = ?
                  WHERE assignment_id = ?`,
                 [
                     title,
@@ -468,6 +476,7 @@ export async function updateAssignment(req, res) {
                     gradingPeriod,
                     await subjectCompetency(assignment.subject_id, req.body.competency),
                     req.body.submission_type || null,
+                    storedRubric ? JSON.stringify(storedRubric) : null,
                     assignment.assignment_id
                 ]
             );
@@ -530,8 +539,14 @@ export async function giveAssignment(req, res) {
         }
 
         const [result] = await pool.query(
-            "UPDATE assignments SET due_date = ?, max_points = ?, allow_late = ?, assigned_at = NOW() WHERE assignment_id = ? AND assigned_at IS NULL",
-            [dueDate, maxPoints, req.body.allow_late === false ? 0 : 1, assignment.assignment_id]
+            "UPDATE assignments SET due_date = ?, max_points = ?, allow_late = ?, rubric = ?, assigned_at = NOW() WHERE assignment_id = ? AND assigned_at IS NULL",
+            [
+                dueDate,
+                maxPoints,
+                req.body.allow_late === false ? 0 : 1,
+                assignment.rubric ? JSON.stringify(rescaleRubric(assignment.rubric, maxPoints)) : null,
+                assignment.assignment_id
+            ]
         );
         if (result.affectedRows === 0) return badRequest(res, "This assignment was already given.");
         await syncActivityPoints(pool, assignment.assignment_id);
@@ -636,8 +651,16 @@ export async function saveGrade(req, res) {
             return badRequest(res, "This student has not submitted this assignment yet. It can be graded once they submit.");
         }
 
-        const score = Number(req.body.score);
-        if (req.body.score === "" || req.body.score === null || !Number.isFinite(score) || score < 0 || score > assignment.max_points) {
+        // With a rubric the score is the sum of the levels chosen
+        // (`rubric_levels`: one index per criterion, 0 = Excellent).
+        const [{ rubric }] = await attachRubrics(pool, [{ ...assignment }]);
+        let breakdown = null;
+        let score = Number(req.body.score);
+        if (rubric) {
+            breakdown = rubricScores(rubric, req.body.rubric_levels);
+            if (!breakdown) return badRequest(res, "Choose a level for every rubric criterion.");
+            score = breakdown.reduce((total, item) => total + item.points, 0);
+        } else if (req.body.score === "" || req.body.score === null || !Number.isFinite(score) || score < 0 || score > assignment.max_points) {
             return badRequest(res, `Score must be from 0 to ${assignment.max_points}.`);
         }
 
@@ -670,12 +693,14 @@ export async function saveGrade(req, res) {
             `UPDATE submissions
              SET status = 'checked',
                  score = ?,
+                 rubric_scores = ?,
                  feedback = IF(?, ?, feedback),
                  checked_at = NOW(),
                  checked_by = ?
              WHERE assignment_id = ? AND student_id = ?`,
             [
                 score,
+                breakdown ? JSON.stringify(breakdown) : null,
                 feedbackGiven,
                 req.body.feedback?.trim() || null,
                 req.user.user_id,
