@@ -16,7 +16,7 @@ import {
   FeedbackBanner,
 } from "../../components/UIFeedback";
 import { getStudentAverage, gradingPeriods, knownGradingPeriod } from "../../utils/teacherApi";
-import { gradingRuleText } from "../../utils/grading";
+import { gradingRuleText, limitScore } from "../../utils/grading";
 import { useTeacherData } from "../../contexts/teacherData";
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import ClassRecordExport from "./ClassRecordExport";
@@ -387,13 +387,11 @@ function TeacherGradebook({ onOpenSubmission }) {
                             <div className="flex items-center justify-center gap-1.5">
                               <input
                                 autoFocus
-                                type="number"
-                                min="0"
-                                max={assessment.maxScore}
-                                step="0.5"
+                                inputMode="decimal"
+                                maxLength={5}
                                 value={draftScore}
                                 onChange={(event) => {
-                                  setDraftScore(event.target.value);
+                                  setDraftScore(limitScore(event.target.value, assessment.maxScore, draftScore));
                                   setEditError("");
                                 }}
                                 onKeyDown={(event) => {

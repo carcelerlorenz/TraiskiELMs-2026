@@ -31,7 +31,7 @@ import {
 import { useTeacherData } from "../../contexts/teacherData";
 import { currentGradingPeriod, gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { formatDateTime } from "../../utils/dateTime";
-import { gradeTotals, gradingRuleText, workStatus } from "../../utils/grading";
+import { gradeTotals, gradingRuleText, limitScore, workStatus } from "../../utils/grading";
 import { apiErrorMessage, downloadSubmissionFile, formatFileSize, maxUploadBytes, openModuleHandout, openModuleMaterial, submissionAttemptLimit, submissionParts, submissionTypeLabels } from "../../utils/sharedApi";
 import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import { lessonIcons } from "../student/lessonIcons";
@@ -3004,7 +3004,7 @@ function SubmissionReview({
               breakdown={breakdown}
               maxPoints={assignment.maxPoints}
               invalid={score !== "" && !breakdown}
-              onScoreChange={setRubricScore}
+              onScoreChange={(value) => setRubricScore(limitScore(value, assignment.maxPoints, score))}
             />
           ) : (
           <>
@@ -3017,13 +3017,11 @@ function SubmissionReview({
           <div className="mt-2 flex items-center gap-3">
             <input
               id="submission-score"
-              type="number"
-              min="0"
-              max={assignment.maxPoints}
-              step="1"
+              inputMode="decimal"
+              maxLength={5}
               value={score}
               onChange={(event) => {
-                setScore(event.target.value);
+                setScore(limitScore(event.target.value, assignment.maxPoints, score));
                 setSaved(false);
                 setSaveError("");
               }}

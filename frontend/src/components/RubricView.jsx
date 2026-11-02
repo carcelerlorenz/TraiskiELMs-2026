@@ -73,10 +73,8 @@ export function RubricScoreSheet({ rubric, score, breakdown, maxPoints, invalid,
         <label className="flex items-center gap-3 bg-stone-50 px-3 py-2.5">
           <span className="min-w-0 flex-1 text-sm font-semibold text-stone-800">Total score</span>
           <input
-            type="number"
-            min="0"
-            max={maxPoints}
-            step="0.5"
+            inputMode="decimal"
+            maxLength={5}
             value={score}
             onChange={(event) => onScoreChange(event.target.value)}
             placeholder="0"
