@@ -425,7 +425,8 @@ export function buildTeacherData(overview) {
       // One cell per assignment: its state (see workStatus) and the score.
       const cells = assignments.map((assignment) => {
         const record = assignment.submissions.find((submission) => submission.id === student.user_id);
-        return { status: workStatus(record), score: record?.grade ?? null };
+        // Only handed-in work can be graded (the pencil shows for it alone).
+        return { status: workStatus(record), score: record?.grade ?? null, turnedIn: Boolean(record?.submittedAtTime) };
       });
       return {
         id: student.user_id,

@@ -613,8 +613,8 @@ export async function archiveAssignment(req, res) {
 }
 
 
-// SAVE GRADE for one student on one assignment (creates the record if the
-// student has not submitted, e.g. a grade entered from the gradebook)
+// SAVE GRADE for one student on one assignment. Only work the student has
+// handed in can be graded: nothing submitted (or only a draft) is refused.
 export async function saveGrade(req, res) {
     try {
         const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
@@ -627,6 +627,14 @@ export async function saveGrade(req, res) {
             [assignment.class_id, studentId]
         );
         if (enrolled.length === 0) return notFound(res, "This student is not enrolled in the class.");
+
+        const [[work]] = await pool.query(
+            "SELECT status, file_name, submission_text FROM submissions WHERE assignment_id = ? AND student_id = ?",
+            [assignment.assignment_id, studentId]
+        );
+        if (!work || work.status === "draft" || !(work.file_name || work.submission_text)) {
+            return badRequest(res, "This student has not submitted this assignment yet. It can be graded once they submit.");
+        }
 
         const score = Number(req.body.score);
         if (req.body.score === "" || req.body.score === null || !Number.isFinite(score) || score < 0 || score > assignment.max_points) {
@@ -659,22 +667,20 @@ export async function saveGrade(req, res) {
         const feedbackGiven = req.body.feedback !== undefined;
 
         await pool.query(
-            `INSERT INTO submissions
-                (assignment_id, student_id, status, score, feedback, checked_at, checked_by)
-             VALUES (?, ?, 'checked', ?, ?, NOW(), ?)
-             ON DUPLICATE KEY UPDATE
-                status = 'checked',
-                score = VALUES(score),
-                feedback = IF(?, VALUES(feedback), feedback),
-                checked_at = NOW(),
-                checked_by = VALUES(checked_by)`,
+            `UPDATE submissions
+             SET status = 'checked',
+                 score = ?,
+                 feedback = IF(?, ?, feedback),
+                 checked_at = NOW(),
+                 checked_by = ?
+             WHERE assignment_id = ? AND student_id = ?`,
             [
-                assignment.assignment_id,
-                studentId,
                 score,
+                feedbackGiven,
                 req.body.feedback?.trim() || null,
                 req.user.user_id,
-                feedbackGiven
+                assignment.assignment_id,
+                studentId
             ]
         );
 

@@ -2405,7 +2405,8 @@ function SubmissionReview({
   onPrev,
   onNext,
 }) {
-  const turnedIn = !["Missing", "Not submitted"].includes(submission.status);
+  // Only handed-in work can be graded (the server refuses anything else).
+  const turnedIn = Boolean(submission.submittedAtTime);
   const [score, setScore] = useState(submission.grade?.toString() ?? "");
   const [feedback, setFeedback] = useState(submission.feedback ?? "");
   const [showError, setShowError] = useState(false);
@@ -2577,7 +2578,7 @@ function SubmissionReview({
             {!turnedIn ? (
               <div className="rounded-xl border border-dashed border-stone-300 bg-stone-50 p-4">
                 <b className="block text-sm text-stone-900">Nothing handed in yet</b>
-                <span className="text-xs text-stone-500">You can still record a score, for example for work handed in on paper.</span>
+                <span className="text-xs text-stone-500">It can be graded once the student submits.</span>
               </div>
             ) : (
               <>
@@ -2639,6 +2640,19 @@ function SubmissionReview({
           )}
         </article>
 
+        {!turnedIn ? (
+          <div className="rounded-xl border border-stone-200 bg-stone-50 p-5 lg:sticky lg:top-4 lg:self-start">
+            <p className="text-xs font-semibold uppercase tracking-wider text-school-red">
+              Grade submission
+            </p>
+            <h3 className="mt-1 text-lg font-semibold text-stone-900">
+              Nothing to grade yet
+            </h3>
+            <p className="mt-2 text-sm text-stone-600">
+              A score can be given only after {submission.name} submits this assignment.
+            </p>
+          </div>
+        ) : (
         <form
           onSubmit={handleSubmit}
           className="rounded-xl border border-stone-200 bg-stone-50 p-5 lg:sticky lg:top-4 lg:self-start"
@@ -2725,6 +2739,7 @@ function SubmissionReview({
             </FeedbackBanner>
           )}
         </form>
+        )}
       </div>
       <ConfirmDialog
         open={confirmingGrade}

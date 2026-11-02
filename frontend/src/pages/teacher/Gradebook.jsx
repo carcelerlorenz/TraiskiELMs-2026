@@ -455,15 +455,17 @@ function TeacherGradebook({ onOpenSubmission }) {
                                 cellLabels[cell.status]
                               )}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => startEditing(student, assessment, cell.score)}
-                              aria-label={`Change the ${assessment.name} score for ${student.name} here`}
-                              title="Change the score here"
-                              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-stone-400 hover:bg-stone-100 hover:text-school-red"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
+                            {cell.turnedIn && (
+                              <button
+                                type="button"
+                                onClick={() => startEditing(student, assessment, cell.score)}
+                                aria-label={`Change the ${assessment.name} score for ${student.name} here`}
+                                title="Change the score here"
+                                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-stone-400 hover:bg-stone-100 hover:text-school-red"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
                         )}
                       </td>
