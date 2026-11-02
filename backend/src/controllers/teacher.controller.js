@@ -68,7 +68,7 @@ const submissionTypes = ["text", "file", "text_file"];
 function validateAssignment(body, { needsDue = true, quizTotal = null } = {}) {
     const maxPoints = Number(body.max_points ?? 100);
     if (!body.title?.trim()) return "Assignment title is required.";
-    if (body.title.trim().length > 200) return "Title: maximum 200 characters.";
+    if (body.title.trim().length > 100) return "Title: maximum 100 characters.";
     if (needsDue && (!body.due_date || Number.isNaN(new Date(body.due_date).getTime()))) return "Invalid due date.";
     if (quizTotal !== null) {
         if (quizTotal > 100) return `The questions add up to ${quizTotal} points. A quiz can be worth at most 100.`;

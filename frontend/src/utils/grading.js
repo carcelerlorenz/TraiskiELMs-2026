@@ -15,6 +15,16 @@ export function limitScore(value, max, previous = "") {
   return Number(text) > max ? String(max) : text;
 }
 
+// Whole points as they are being typed (assignment points, rubric points):
+// digits only, and anything above `max` becomes `max`. Returns the value to
+// show (unchanged `previous` when the keystroke is not a digit).
+export function limitWhole(value, max, previous = "") {
+  const text = String(value).trim();
+  if (text === "") return "";
+  if (!/^\d{1,3}$/.test(text)) return previous;
+  return String(Math.min(Number(text), max));
+}
+
 // A one-line feedback the teacher can use for a score out of `max`, or ""
 // while the score is not valid. Only offered, never filled in by itself.
 export function suggestedFeedback(score, max) {

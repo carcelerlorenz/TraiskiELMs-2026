@@ -31,7 +31,10 @@ import {
 import { useTeacherData } from "../../contexts/teacherData";
 import { currentGradingPeriod, gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { formatDateTime } from "../../utils/dateTime";
-import { gradeTotals, gradingRuleText, limitScore, suggestedFeedback, workStatus } from "../../utils/grading";
+import { gradeTotals, gradingRuleText, limitScore, limitWhole, suggestedFeedback, workStatus } from "../../utils/grading";
+
+// An assignment title's length limit (the server's validateAssignment too).
+const assignmentTitleMax = 100;
 import { apiErrorMessage, downloadSubmissionFile, formatFileSize, maxUploadBytes, openModuleHandout, openModuleMaterial, submissionAttemptLimit, submissionParts, submissionTypeLabels } from "../../utils/sharedApi";
 import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import { lessonIcons } from "../student/lessonIcons";
@@ -1978,7 +1981,8 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
   const selectClass = (event) => setForm((current) => ({ ...current, classId: Number(event.target.value), moduleId: "" }));
   // The rubric follows the points, each criterion keeping its share.
   const setMaxPoints = (event) => {
-    const value = event.target.value;
+    // Whole points, never above 100 (at least 10 is checked when saving).
+    const value = limitWhole(event.target.value, 100, form.maxPoints);
     const points = Number(value);
     setForm((current) => ({
       ...current,
@@ -2093,7 +2097,15 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
         {!isNew && module && (
           <p className="rounded-xl bg-stone-50 px-3 py-2.5 text-sm text-stone-600 sm:col-span-2">In Module {module.number}: {module.title}</p>
         )}
-        <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Title<input value={form.title} onChange={update("title")} maxLength={200} className={adminFieldClass} placeholder="e.g. Speech Outline" /></label>
+        <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
+          <span className="flex justify-between gap-2">
+            Title
+            <span className={`text-xs font-normal ${form.title.length >= assignmentTitleMax ? "text-school-red" : "text-stone-500"}`}>
+              {form.title.length}/{assignmentTitleMax}
+            </span>
+          </span>
+          <input value={form.title} onChange={update("title")} maxLength={assignmentTitleMax} className={adminFieldClass} placeholder="e.g. Speech Outline" />
+        </label>
         <label className="text-sm font-semibold text-stone-700 sm:col-span-2">Instructions<textarea maxLength={3000} rows="4" value={form.description} onChange={update("description")} className={`${adminFieldClass} resize-none`} placeholder="What students need to do and submit" /></label>
         {isNew && (
           <label className="flex items-start gap-3 rounded-xl border border-stone-200 px-3 py-2.5 text-sm text-stone-700 sm:col-span-2">
@@ -2122,7 +2134,11 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
             <span className="mt-1 block text-xs font-normal text-stone-500">The questions&apos; points added up.</span>
           </label>
         ) : (
-          <label className="text-sm font-semibold text-stone-700">Points<input type="number" min="10" max="100" value={form.maxPoints} onChange={setMaxPoints} className={adminFieldClass} /></label>
+          <label className="text-sm font-semibold text-stone-700">
+            Points
+            <input inputMode="numeric" maxLength={3} value={form.maxPoints} onChange={setMaxPoints} className={adminFieldClass} />
+            <span className="mt-1 block text-xs font-normal text-stone-500">10 to 100.</span>
+          </label>
         )}
         <label className="text-sm font-semibold text-stone-700">
           Grading period
@@ -2261,7 +2277,7 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
             {assignment.kind === "quiz" ? (
               <input value={maxPoints} readOnly title="A quiz is worth its questions' points." className={`${adminFieldClass} bg-stone-50`} />
             ) : (
-              <input type="number" min="10" max="100" value={maxPoints} onChange={(event) => setMaxPoints(event.target.value)} className={adminFieldClass} />
+              <input inputMode="numeric" maxLength={3} value={maxPoints} onChange={(event) => setMaxPoints(limitWhole(event.target.value, 100, maxPoints))} className={adminFieldClass} />
             )}
           </label>
           <LateWorkOption checked={allowLate} onChange={setAllowLate} />

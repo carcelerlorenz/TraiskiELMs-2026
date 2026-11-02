@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from "lucide-react";
 import { adminFieldClass } from "../../components/admin/AdminUI";
+import { limitWhole } from "../../utils/grading";
 import {
   defaultLevels,
   levelDescription,
@@ -41,9 +42,13 @@ export default function RubricEditor({ rubric, premade, points, onChange }) {
       source: "custom",
       criteria: criteria.map((criterion, position) => (position === index ? { ...criterion, ...changes } : criterion)),
     });
+  // Typed points: whole numbers, a criterion at most the assignment's points
+  // and a level at most its criterion's (limitWhole).
+  const maxPoints = validPoints ? points : 100;
+  const typed = (value, max, current) => Number(limitWhole(value, max, String(current)) || 0);
   // A criterion's points set its four levels (75%, 50% and 25% below).
   const setPoints = (index, value) => {
-    const next = Math.max(0, Math.round(Number(value) || 0));
+    const next = typed(value, maxPoints, criteria[index].points);
     edit(index, { points: next, levels: defaultLevels(next, criteria[index].levels.map((level) => level.description)) });
   };
   const setLevel = (index, levelIndex, changes) =>
@@ -73,7 +78,7 @@ export default function RubricEditor({ rubric, premade, points, onChange }) {
         <span className="mt-1 block text-xs font-normal text-stone-500">
           {source === "none"
             ? "You type the score yourself when grading."
-            : "When grading, you pick a level for each criterion and the score is added up for you. Students see the rubric and their breakdown."}
+            : "When grading, you type the total score and it is split over the criteria by their points. Students see the rubric and their breakdown."}
         </span>
       </label>
 
@@ -93,8 +98,8 @@ export default function RubricEditor({ rubric, premade, points, onChange }) {
                   />
                   <label className="flex shrink-0 items-center gap-1 text-xs text-stone-500">
                     <input
-                      type="number"
-                      min="1"
+                      inputMode="numeric"
+                      maxLength={3}
                       value={criterion.points}
                       onChange={(event) => setPoints(index, event.target.value)}
                       aria-label={`${criterion.name || `Criterion ${index + 1}`} points`}
@@ -124,10 +129,15 @@ export default function RubricEditor({ rubric, premade, points, onChange }) {
                           <span className="text-xs font-bold text-stone-700">{rubricLevelLabels[levelIndex]}</span>
                           <label className="flex items-center gap-1 text-xs text-stone-500">
                             <input
-                              type="number"
-                              min="0"
+                              inputMode="numeric"
+                              maxLength={3}
                               value={level.points}
-                              onChange={(event) => setLevel(index, levelIndex, { points: Math.max(0, Math.round(Number(event.target.value) || 0)) })}
+                              onChange={(event) =>
+                                setLevel(index, levelIndex, {
+                                  // Excellent is the criterion's points (up to the assignment's); a lower level up to Excellent.
+                                  points: typed(event.target.value, levelIndex === 0 ? maxPoints : criterion.levels[0].points, level.points),
+                                })
+                              }
                               aria-label={`${criterion.name || `Criterion ${index + 1}`}: ${rubricLevelLabels[levelIndex]} points`}
                               className={`${smallField} w-14 text-center`}
                             />
