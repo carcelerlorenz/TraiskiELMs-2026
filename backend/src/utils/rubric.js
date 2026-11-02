@@ -231,14 +231,35 @@ export function levelForPoints(points, max) {
     return rubricLevelLabels[share >= 0.9 ? 0 : share >= 0.7 ? 1 : share >= 0.45 ? 2 : 3];
 }
 
-// The grade's breakdown from the points the teacher typed for each criterion
-// (0 to its points, in half points), or null when they do not fit the rubric.
-export function rubricScores(rubric, points) {
-    if (!Array.isArray(points) || points.length !== rubric.criteria.length) return null;
-    const values = points.map((value) => (value === "" || value === null ? NaN : Number(value)));
-    if (values.some((value, index) => !Number.isFinite(value) || value < 0 || value > rubric.criteria[index].points || !Number.isInteger(value * 2))) {
-        return null;
+// A total score split over the criteria by their points, in half points that
+// add up exactly (largest remainder), none above its criterion's points.
+export function splitScore(maxes, score) {
+    const total = sum(maxes);
+    const units = Math.round(score * 2);
+    const exact = maxes.map((max) => (total ? (max * units) / total : 0));
+    const result = exact.map((value) => Math.floor(value));
+    let left = units - sum(result);
+    const order = exact
+        .map((value, index) => ({ index, remainder: value - Math.floor(value) }))
+        .sort((a, b) => b.remainder - a.remainder);
+    for (const { index } of order) {
+        if (left <= 0) break;
+        if (result[index] < maxes[index] * 2) {
+            result[index] += 1;
+            left -= 1;
+        }
     }
+    return result.map((value) => value / 2);
+}
+
+// The grade's breakdown from the total score the teacher typed (0 to the
+// rubric's total, in half points), split over the criteria by their points;
+// null when the score does not fit.
+export function rubricScores(rubric, score) {
+    const maxes = rubric.criteria.map((criterion) => criterion.points);
+    const value = score === "" || score === null ? NaN : Number(score);
+    if (!Number.isFinite(value) || value < 0 || value > sum(maxes) || !Number.isInteger(value * 2)) return null;
+    const values = splitScore(maxes, value);
     return rubric.criteria.map((criterion, index) => ({
         name: criterion.name,
         max: criterion.points,

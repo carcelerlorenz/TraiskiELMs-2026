@@ -54,41 +54,39 @@ export function RubricTable({ rubric, title = "Grading rubric" }) {
   );
 }
 
-// The teacher's score sheet with a rubric: the points for each criterion,
-// typed like the Points column of a printed rubric, added up into the score.
-export function RubricScoreSheet({ rubric, points, score, maxPoints, onChange }) {
+// The teacher's score sheet with a rubric: the teacher types the total score
+// (using the grading rubric as a guide) and each criterion shows its share,
+// split by the criteria's points (`breakdown`, null while the score is not valid).
+export function RubricScoreSheet({ rubric, score, breakdown, maxPoints, invalid, onScoreChange }) {
   return (
     <div className="mt-5">
-      <p className="text-xs text-stone-500">Type the points for each criterion. Use the grading rubric beside the work as your guide.</p>
+      <p className="text-xs text-stone-500">Type the total score. It is split over the criteria by their points. Use the grading rubric beside the work as your guide.</p>
       <div className="mt-2 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
-        {rubric.criteria.map((criterion, index) => {
-          const value = points[index];
-          const invalid = value !== "" && (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > criterion.points);
-          return (
-            <label key={index} className="flex items-center gap-3 px-3 py-2">
-              <span className="min-w-0 flex-1 text-sm font-semibold text-stone-800">{criterion.name}</span>
-              <input
-                type="number"
-                min="0"
-                max={criterion.points}
-                step="0.5"
-                value={value}
-                onChange={(event) => onChange(index, event.target.value)}
-                aria-label={`${criterion.name} points, out of ${criterion.points}`}
-                className={`w-16 rounded-lg border bg-white px-2 py-1.5 text-center text-sm font-bold text-stone-900 outline-none ${
-                  invalid ? "border-school-red ring-2 ring-school-red/20" : "border-stone-300 focus:border-school-red"
-                }`}
-              />
-              <span className="w-10 shrink-0 text-sm font-semibold text-stone-500">/ {criterion.points}</span>
-            </label>
-          );
-        })}
-        <p className="flex items-center justify-between bg-stone-50 px-3 py-2.5 text-sm font-semibold text-stone-700">
-          Total score
-          <span className="font-black text-stone-900">
-            {score === null ? "—" : score} <span className="font-semibold text-stone-500">/ {maxPoints}</span>
-          </span>
-        </p>
+        {rubric.criteria.map((criterion, index) => (
+          <div key={index} className="flex items-center gap-3 px-3 py-2">
+            <span className="min-w-0 flex-1 text-sm text-stone-700">{criterion.name}</span>
+            <span className="w-20 shrink-0 text-right text-sm font-semibold text-stone-600">
+              <b className="text-stone-900">{breakdown ? breakdown[index] : "—"}</b> / {criterion.points}
+            </span>
+          </div>
+        ))}
+        <label className="flex items-center gap-3 bg-stone-50 px-3 py-2.5">
+          <span className="min-w-0 flex-1 text-sm font-semibold text-stone-800">Total score</span>
+          <input
+            type="number"
+            min="0"
+            max={maxPoints}
+            step="0.5"
+            value={score}
+            onChange={(event) => onScoreChange(event.target.value)}
+            placeholder="0"
+            aria-label={`Total score, out of ${maxPoints}`}
+            className={`w-20 rounded-lg border bg-white px-2 py-1.5 text-center text-sm font-black text-stone-900 outline-none ${
+              invalid ? "border-school-red ring-2 ring-school-red/20" : "border-stone-300 focus:border-school-red"
+            }`}
+          />
+          <span className="w-10 shrink-0 text-sm font-semibold text-stone-500">/ {maxPoints}</span>
+        </label>
       </div>
     </div>
   );

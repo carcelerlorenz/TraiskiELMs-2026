@@ -41,7 +41,7 @@ import QuizBuilder from "./QuizBuilder";
 import { answerKeyOf, newQuestion, quizProblem, quizTotal } from "../../utils/quiz";
 import { QuizReview } from "../../components/QuizView";
 import { RubricScoreSheet, RubricTable } from "../../components/RubricView";
-import { levelIndexForPoints, rubricFeedback, rubricProblem, scaleRubric, templateRubric } from "../../utils/rubric";
+import { levelIndexForPoints, rubricFeedback, rubricProblem, scaleRubric, splitScore, templateRubric } from "../../utils/rubric";
 import PrintAttendanceButton from "./AttendanceSheet";
 import {
   AdminModal,
@@ -177,8 +177,8 @@ function ClassWorkspace({
     showView({ tab: "Assignments", assignmentId, studentId, reviewFrom: from, lessonId: null }, "child");
   };
 
-  const saveGrade = ({ score, feedback, rubricPoints }) =>
-    actions.saveGrade(selectedAssignmentId, selectedSubmissionId, score, feedback, rubricPoints);
+  const saveGrade = ({ score, feedback }) =>
+    actions.saveGrade(selectedAssignmentId, selectedSubmissionId, score, feedback);
 
   const openAssignment = (assignmentId) => {
     setSubmissionFilter(null);
@@ -2697,30 +2697,28 @@ function SubmissionReview({
 }) {
   // Only handed-in work can be graded (the server refuses anything else).
   const turnedIn = Boolean(submission.submittedAtTime);
-  // With a rubric the teacher types the points for each criterion (as on a
-  // printed rubric) and the score is their sum; a saved grade's points are shown.
+  // With a rubric the teacher types the total score and it is split over the
+  // criteria by their points (shown, not typed; the server splits it the same way).
   const rubric = assignment.rubric;
-  const savedPoints = () =>
-    (rubric?.criteria ?? []).map((criterion, index) => {
-      const given = submission.rubricScores?.[index];
-      return given?.name === criterion.name ? String(given.points) : "";
-    });
-  const [points, setPoints] = useState(savedPoints);
-  const pointsValid = (values) =>
-    Boolean(rubric) && values.every((value, index) => value !== "" && Number(value) >= 0 && Number(value) <= rubric.criteria[index].points);
-  const rubricScore = pointsValid(points) ? points.reduce((total, value) => total + Number(value), 0) : null;
-  // The level each criterion's points reach, for the feedback.
-  const levelsOf = (values) =>
-    (rubric?.criteria ?? []).map((criterion, index) => (pointsValid(values) ? levelIndexForPoints(values[index], criterion.points) : null));
-  const [typedScore, setScore] = useState(submission.grade?.toString() ?? "");
-  const score = rubric ? (rubricScore === null ? "" : String(rubricScore)) : typedScore;
+  const maxes = (rubric?.criteria ?? []).map((criterion) => criterion.points);
+  const breakdownOf = (value) => {
+    const number = Number(value);
+    const fits = value !== "" && Number.isFinite(number) && number >= 0 && number <= assignment.maxPoints && Number.isInteger(number * 2);
+    return rubric && fits ? splitScore(maxes, number) : null;
+  };
+  // The level each criterion's share reaches, for the feedback.
+  const levelsOf = (value) => {
+    const shares = breakdownOf(value);
+    return maxes.map((max, index) => (shares ? levelIndexForPoints(shares[index], max) : null));
+  };
+  const [score, setScore] = useState(submission.grade?.toString() ?? "");
+  const breakdown = breakdownOf(score);
   const [feedback, setFeedback] = useState(submission.feedback ?? "");
-  // Feedback follows the points (rubricFeedback) until the teacher types their own.
-  const [autoFeedback, setAutoFeedback] = useState(() => rubricFeedback(rubric, levelsOf(savedPoints())));
-  const setCriterionPoints = (criterionIndex, value) => {
-    const next = points.map((item, index) => (index === criterionIndex ? value : item));
-    const written = rubricFeedback(rubric, levelsOf(next));
-    setPoints(next);
+  // Feedback follows the score (rubricFeedback) until the teacher types their own.
+  const [autoFeedback, setAutoFeedback] = useState(() => rubricFeedback(rubric, levelsOf(submission.grade?.toString() ?? "")));
+  const setRubricScore = (value) => {
+    const written = rubricFeedback(rubric, levelsOf(value));
+    setScore(value);
     if (written && (!feedback.trim() || feedback === autoFeedback)) setFeedback(written);
     setAutoFeedback(written);
     setSaved(false);
@@ -2738,7 +2736,7 @@ function SubmissionReview({
   const [messageNotice, setMessageNotice] = useState("");
   const [fullScreenFile, setFullScreenFile] = useState(null);
   const hasUnsavedGrade =
-    (rubric ? JSON.stringify(points) !== JSON.stringify(savedPoints()) : score !== (submission.grade?.toString() ?? "")) ||
+    score !== (submission.grade?.toString() ?? "") ||
     feedback !== (submission.feedback ?? "");
   useUnsavedChanges(hasUnsavedGrade);
   const numericScore = Number(score);
@@ -2777,7 +2775,7 @@ function SubmissionReview({
   const confirmGradeSave = async (goNext = thenNext) => {
     setSaving(true);
     try {
-      await Promise.resolve(onSave({ score: numericScore, feedback: feedback.trim(), rubricPoints: rubric ? points.map(Number) : undefined }));
+      await Promise.resolve(onSave({ score: numericScore, feedback: feedback.trim() }));
       setConfirmingGrade(false);
       if (goNext && onNextUngraded) {
         onNextUngraded();
@@ -3002,10 +3000,11 @@ function SubmissionReview({
           {rubric ? (
             <RubricScoreSheet
               rubric={rubric}
-              points={points}
-              score={rubricScore}
+              score={score}
+              breakdown={breakdown}
               maxPoints={assignment.maxPoints}
-              onChange={setCriterionPoints}
+              invalid={score !== "" && !breakdown}
+              onScoreChange={setRubricScore}
             />
           ) : (
           <>
@@ -3039,7 +3038,7 @@ function SubmissionReview({
           )}
           {showError && (
             <p className="mt-2 text-xs font-bold text-school-red">
-              {rubric ? "Give points for every criterion, from 0 up to its points." : `Enter a score from 0 to ${assignment.maxPoints}.`}
+              {rubric ? `Enter a score from 0 to ${assignment.maxPoints}, in whole or half points.` : `Enter a score from 0 to ${assignment.maxPoints}.`}
             </p>
           )}
 

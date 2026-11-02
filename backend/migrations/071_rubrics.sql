@@ -1,6 +1,6 @@
 -- 071_rubrics.sql
--- Grading with a rubric (the panel's revision): the teacher gives points for
--- each criterion, guided by the rubric table, and the score is their sum.
+-- Grading with a rubric (the panel's revision): guided by the rubric table,
+-- the teacher types the score, and it is split over the criteria by their points.
 --   assignments.rubric       the rubric the teacher chose or wrote:
 --                            { source, criteria: [{ name, description, points,
 --                              levels: [{ points, description }] x4 }] }

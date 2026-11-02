@@ -638,15 +638,9 @@ export const teacherRequests = {
     API.post(`/teacher/assignments/${assignmentId}/message`, { student_ids: studentIds, body }).then((response) => response.data.data),
   // basedOn: the grade time this teacher saw (null if ungraded), so the server
   // can refuse when another teacher graded it in the meantime.
-  // rubricPoints: the points given for each rubric criterion, in order; the
-  // server adds them up in place of `score`.
-  saveGrade: (assignmentId, studentId, score, feedback, basedOn, rubricPoints) =>
-    API.put(`/teacher/assignments/${assignmentId}/grades/${studentId}`, {
-      score,
-      feedback,
-      based_on: basedOn ?? null,
-      ...(rubricPoints && { rubric_points: rubricPoints }),
-    }),
+  // With a rubric the server splits the score over its criteria.
+  saveGrade: (assignmentId, studentId, score, feedback, basedOn) =>
+    API.put(`/teacher/assignments/${assignmentId}/grades/${studentId}`, { score, feedback, based_on: basedOn ?? null }),
 
   createModule: (classId, form) => API.post(`/teacher/classes/${classId}/modules`, modulePayload(form)),
   updateModule: (moduleId, changes) => API.put(`/teacher/modules/${moduleId}`, changes),

@@ -220,6 +220,27 @@ export function rubricProblem(rubric, points) {
   return total === points ? "" : `The rubric adds up to ${total} points, but the assignment is worth ${points}. Use “Fit to ${points} points”.`;
 }
 
+// A total score split over the criteria by their points, in half points that
+// add up exactly, none above its criterion's points. Same as the server's.
+export function splitScore(maxes, score) {
+  const total = maxes.reduce((sum, max) => sum + max, 0);
+  const units = Math.round(score * 2);
+  const exact = maxes.map((max) => (total ? (max * units) / total : 0));
+  const result = exact.map((value) => Math.floor(value));
+  let left = units - result.reduce((sum, value) => sum + value, 0);
+  const order = exact
+    .map((value, index) => ({ index, remainder: value - Math.floor(value) }))
+    .sort((a, b) => b.remainder - a.remainder);
+  for (const { index } of order) {
+    if (left <= 0) break;
+    if (result[index] < maxes[index] * 2) {
+      result[index] += 1;
+      left -= 1;
+    }
+  }
+  return result.map((value) => value / 2);
+}
+
 // The level (index, 0 = Excellent) that points reach for a criterion worth
 // `max`, the same bands as the server's levelForPoints; null when not given.
 export function levelIndexForPoints(points, max) {
