@@ -10,8 +10,9 @@ const iconButton =
   "grid h-8 w-8 shrink-0 place-items-center rounded-lg text-stone-400 hover:bg-white hover:text-school-red disabled:opacity-30";
 
 // The questions of a quiz assignment. `module` (optional) offers its
-// knowledge-check questions as ready-made ones to add.
-export default function QuizBuilder({ questions, onChange, module }) {
+// ready-made questions to add; `source` says the quiz was filled from it
+// ({ module, count }); `needsModule`: a new quiz with no module chosen yet.
+export default function QuizBuilder({ questions, onChange, module, source, needsModule }) {
   const [bank, setBank] = useState(null);
   const total = quizTotal(questions);
 
@@ -32,6 +33,19 @@ export default function QuizBuilder({ questions, onChange, module }) {
         <span className="text-sm font-semibold text-stone-700">Total: {total} {total === 1 ? "point" : "points"}</span>
       </div>
 
+      {needsModule && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-stone-700">
+          Choose the <b>Module</b> above and its ready-made questions are added here for you to check and edit.
+        </p>
+      )}
+      {source?.count > 0 && (
+        <p className="rounded-lg bg-emerald-50 px-3 py-2.5 text-sm text-stone-700">
+          <b>{source.count} ready-made questions</b> from Module {source.module.number}: {source.module.title} were added. Check them, then edit, remove or add your own.
+        </p>
+      )}
+      {source?.count === 0 && (
+        <p className="rounded-lg bg-stone-50 px-3 py-2.5 text-sm text-stone-600">Module {source.module.number} has no ready-made questions yet. Write your own below.</p>
+      )}
       {module && (
         <button
           type="button"
@@ -39,7 +53,7 @@ export default function QuizBuilder({ questions, onChange, module }) {
           className="inline-flex items-center gap-2 rounded-lg border border-dashed border-school-red/50 px-3 py-2 text-sm font-semibold text-school-red hover:bg-red-50"
         >
           <Library className="h-4 w-4" />
-          Add ready-made questions from Module {module.number}
+          {source?.count ? `Add more from Module ${module.number}` : `Add ready-made questions from Module ${module.number}`}
         </button>
       )}
       {bank && (
@@ -61,7 +75,7 @@ export default function QuizBuilder({ questions, onChange, module }) {
               value={question.type}
               onChange={(event) => update(index, { ...newQuestion(event.target.value), text: question.text, points: question.points })}
               aria-label={`Question ${index + 1} type`}
-              className={`${smallField} w-auto`}
+              className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-sm font-semibold text-stone-900 outline-none focus:border-school-red"
             >
               {Object.entries(quizTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>

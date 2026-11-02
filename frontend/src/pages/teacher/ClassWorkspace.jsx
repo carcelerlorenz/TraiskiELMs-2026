@@ -1945,6 +1945,30 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     quiz: assignment.quiz ?? [newQuestion("choice")],
   });
   const isQuiz = form.kind === "quiz";
+  // A new quiz is filled with its module's ready-made questions (server:
+  // moduleQuestionBank) when a module is chosen, as long as the teacher has
+  // not changed the questions yet; then they only check and edit them.
+  const [quizSource, setQuizSource] = useState(null);
+  const fillFromModule = (moduleId) => {
+    const target = modulesFor(form.classId).find((item) => item.id === Number(moduleId));
+    if (!isNew || !target) return;
+    const untouched = (questions) =>
+      JSON.stringify(questions) === JSON.stringify([newQuestion("choice")]) || JSON.stringify(questions) === quizSource?.json;
+    if (!untouched(form.quiz)) return;
+    teacherRequests.quizBank(target.id).then(
+      (bank) => {
+        // `from` (the lesson page it came from) is not part of a question.
+        const questions = bank.map((question) => {
+          const copy = { ...question };
+          delete copy.from;
+          return copy;
+        });
+        setQuizSource({ module: target, count: questions.length, json: JSON.stringify(questions) });
+        if (questions.length) setForm((current) => (untouched(current.quiz) ? { ...current, quiz: questions } : current));
+      },
+      () => {},
+    );
+  };
   const [premadeRubric] = useState(() => (assignment.rubric?.source === "premade" ? assignment.rubric : null));
   const [baseline] = useState(() => JSON.stringify(form));
   const [saving, setSaving] = useState(false);
@@ -2025,7 +2049,10 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
                 type="button"
                 role="radio"
                 aria-checked={form.kind === value}
-                onClick={() => setForm((current) => ({ ...current, kind: value }))}
+                onClick={() => {
+                  setForm((current) => ({ ...current, kind: value }));
+                  if (value === "quiz" && form.moduleId) fillFromModule(form.moduleId);
+                }}
                 className={`rounded-xl border p-3 text-left ${form.kind === value ? "border-school-red bg-red-50 ring-1 ring-school-red" : "border-stone-200 hover:border-school-red/50"}`}
               >
                 <b className="block text-sm text-stone-900">{label}</b>
@@ -2045,7 +2072,14 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
         {isNew && (
           <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
             Module
-            <select value={form.moduleId} onChange={update("moduleId")} className={adminFieldClass}>
+            <select
+              value={form.moduleId}
+              onChange={(event) => {
+                update("moduleId")(event);
+                if (isQuiz) fillFromModule(event.target.value);
+              }}
+              className={adminFieldClass}
+            >
               <option value="">Not in a module</option>
               {classModules.map((item) => (
                 <option key={item.id} value={item.id}>Module {item.number}: {item.title} ({item.gradingPeriod})</option>
@@ -2146,6 +2180,8 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
           <QuizBuilder
             questions={form.quiz}
             module={module}
+            source={quizSource?.module.id === module?.id ? quizSource : null}
+            needsModule={isNew && !module}
             onChange={(quiz) => setForm((current) => ({ ...current, quiz }))}
           />
         ) : (

@@ -125,15 +125,81 @@ export function scoreQuiz(questions, answers) {
     return { score: round2(results.reduce((sum, result) => sum + result.earned, 0)), results };
 }
 
-// A module's knowledge-check questions (multiple choice), to start a quiz from.
+// A term's meaning, short: "guides behavior, e.g. a teacher ..." → "Guides behavior".
+function shortMeaning(text) {
+    const meaning = String(text).split(/[,;]\s*(?:e\.g\.|halimbawa|for example)/i)[0].trim().replace(/[.:;]+$/, "");
+    return meaning.charAt(0).toUpperCase() + meaning.slice(1);
+}
+
+// Spellings accepted for a term: "Regulation / control" → the whole and each
+// part; "Interpersonal (dyad)" → the whole, "Interpersonal" and "dyad".
+function termSpellings(term) {
+    const parts = [term, term.replace(/\s*\(.*?\)\s*/g, " "), ...term.split(/\s*[/(),]\s*/)]
+        .map((part) => part.trim())
+        .filter((part) => part.length > 1);
+    return [...new Set(parts)].slice(0, 5);
+}
+
+// A ready-made quiz for a module, so the teacher only checks and edits it:
+// the knowledge-check questions (multiple choice), and from the lesson
+// guides' terms a drag-and-drop matching, fill-in-the-blank and true-or-false
+// questions. Each question says which lesson page it came from.
 export async function moduleQuestionBank(db, moduleId) {
     const [rows] = await db.query(
-        "SELECT title, quiz FROM module_lessons WHERE module_id = ? AND kind = 'quiz' AND quiz IS NOT NULL ORDER BY position",
+        `SELECT title, kind, quiz, body FROM module_lessons
+         WHERE module_id = ? AND kind IN ('quiz', 'reading') ORDER BY position`,
         [moduleId]
     );
-    return rows.flatMap((row) =>
-        (Array.isArray(row.quiz) ? row.quiz : [])
-            .filter((item) => Array.isArray(item.choices) && Number.isInteger(item.answer))
-            .map((item) => ({ type: "choice", text: item.question, choices: item.choices, answer: item.answer, points: 1, from: row.title }))
-    );
+    const choice = rows
+        .filter((row) => row.kind === "quiz")
+        .flatMap((row) =>
+            (Array.isArray(row.quiz) ? row.quiz : [])
+                .filter((item) => Array.isArray(item.choices) && Number.isInteger(item.answer))
+                .map((item) => ({ type: "choice", text: item.question, choices: item.choices, answer: item.answer, points: 1, from: row.title }))
+        );
+
+    // Terms and meanings from the reading pages (not rubric lines like "Clarity (2 pts)").
+    const seen = new Set();
+    const terms = rows
+        .filter((row) => row.kind === "reading" && Array.isArray(row.body))
+        .flatMap((row) =>
+            row.body
+                .filter((block) => block[0] === "term" && block[2] && !/\(\d+ pts?\)$/.test(block[1]))
+                .map((block) => ({ term: clean(block[1], 150), meaning: shortMeaning(clean(block[2], 300)), from: row.title }))
+        )
+        .filter((item) => item.term && item.meaning.length > 3 && !seen.has(normalize(item.term)) && seen.add(normalize(item.term)));
+
+    // Each term is used by one question only, so no question gives away
+    // another's answer: 3 to 5 in the matching, then up to 2 fill in the
+    // blank, then up to 2 true or false.
+    const made = [];
+    if (terms.length >= 3) {
+        const matchCount = Math.min(5, Math.max(3, terms.length - 4));
+        const matching = terms.slice(0, matchCount);
+        const blanks = terms.slice(matchCount, matchCount + 2);
+        const statements = terms.slice(matchCount + 2, matchCount + 4);
+        made.push({
+            type: "match",
+            text: "Drag each meaning into the box beside its term.",
+            pairs: matching.map((item) => ({ item: item.term, answer: item.meaning.slice(0, 200) })),
+            points: matching.length,
+            from: matching[0].from
+        });
+        blanks.forEach((item) => {
+            made.push({ type: "blank", text: `${item.meaning}. This is called ___.`, answers: termSpellings(item.term), points: 1, from: item.from });
+        });
+        statements.forEach((item, index) => {
+            // The second statement gives the term the meaning of the first: False.
+            const isTrue = index === 0;
+            const meaning = isTrue ? item.meaning : statements[0].meaning;
+            made.push({
+                type: "truefalse",
+                text: `“${item.term}” means: ${meaning.replace(/\.$/, "")}.`,
+                answer: isTrue,
+                points: 1,
+                from: item.from
+            });
+        });
+    }
+    return [...choice, ...made];
 }
