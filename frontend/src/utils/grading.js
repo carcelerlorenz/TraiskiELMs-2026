@@ -25,16 +25,30 @@ export function limitWhole(value, max, previous = "") {
   return String(Math.min(Number(text), max));
 }
 
-// A one-line feedback the teacher can use for a score out of `max`, or ""
-// while the score is not valid. Only offered, never filled in by itself.
+// The feedback written for a score out of `max` (it fills the feedback box
+// until the teacher writes their own), or "" while the score is not valid.
+const feedbackBands = [
+  [0.9, "Excellent work! You met every part of the task. Keep it up."],
+  [0.75, "Good work. A few parts need more detail or care; check the rubric to see what to improve."],
+  [0.5, "You covered some of the task, but several parts are missing or unclear. Review the lesson and the rubric before your next activity."],
+  [0, "This work needs much more. Review the lesson and the rubric, and ask me if you need help."],
+];
 export function suggestedFeedback(score, max) {
   const value = Number(score);
   if (score === "" || !Number.isFinite(value) || value < 0 || value > max || !max) return "";
-  const share = value / max;
-  if (share >= 0.9) return "Excellent work! You met every part of the task. Keep it up.";
-  if (share >= 0.75) return "Good work. A few parts need more detail or care; check the rubric to see what to improve.";
-  if (share >= 0.5) return "You covered some of the task, but several parts are missing or unclear. Review the lesson and the rubric before your next activity.";
-  return "This work needs much more. Review the lesson and the rubric, and ask me if you need help.";
+  return feedbackBands.find(([share]) => value / max >= share)[1];
+}
+
+// Whether feedback was written by the app, not the teacher (so a new score
+// may replace it): empty, one of the lines above, or the earlier per-criterion
+// feedback ("Great work on “...”", "“...” needs the most work", and the like).
+const earlierAutoFeedback = (value) =>
+  value === "Excellent work on every part of this activity. Keep it up!"
+  || /^(Great work on “|Work more on “)/.test(value)
+  || (value.startsWith("“") && /(: good, with a few small gaps to fix\.| needs? the most work\.)/.test(value));
+export function isWrittenFeedback(text) {
+  const value = String(text ?? "").trim();
+  return !value || feedbackBands.some(([, line]) => line === value) || earlierAutoFeedback(value);
 }
 
 // A student's state on one assignment, from their submission record (see

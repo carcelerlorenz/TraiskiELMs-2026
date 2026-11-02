@@ -31,7 +31,7 @@ import {
 import { useTeacherData } from "../../contexts/teacherData";
 import { currentGradingPeriod, gradingPeriods, teacherRequests, toDateTimeInput } from "../../utils/teacherApi";
 import { formatDateTime } from "../../utils/dateTime";
-import { gradeTotals, gradingRuleText, limitScore, limitWhole, suggestedFeedback, workStatus } from "../../utils/grading";
+import { gradeTotals, gradingRuleText, isWrittenFeedback, limitScore, limitWhole, suggestedFeedback, workStatus } from "../../utils/grading";
 
 // An assignment title's length limit (the server's validateAssignment too).
 const assignmentTitleMax = 100;
@@ -2724,9 +2724,21 @@ function SubmissionReview({
   };
   const [score, setScore] = useState(submission.grade?.toString() ?? "");
   const breakdown = breakdownOf(score);
-  const [feedback, setFeedback] = useState(submission.feedback ?? "");
-  const setRubricScore = (value) => {
+  // The feedback box is filled from the score (suggestedFeedback) and follows
+  // it while the feedback is still the app's own (isWrittenFeedback); once the
+  // teacher writes their own, it is left alone. A saved grade with the app's
+  // feedback opens with the line for its score.
+  const [initialFeedback] = useState(() => {
+    const saved = submission.feedback ?? "";
+    return isWrittenFeedback(saved) && submission.grade !== null ? suggestedFeedback(submission.grade, assignment.maxPoints) : saved;
+  });
+  const [feedback, setFeedback] = useState(initialFeedback);
+  const changeScore = (value) => {
     setScore(value);
+    if (isWrittenFeedback(feedback)) setFeedback(suggestedFeedback(value, assignment.maxPoints));
+  };
+  const setRubricScore = (value) => {
+    changeScore(value);
     setSaved(false);
     setSaveError("");
     setShowError(false);
@@ -2743,10 +2755,8 @@ function SubmissionReview({
   const [fullScreenFile, setFullScreenFile] = useState(null);
   const hasUnsavedGrade =
     score !== (submission.grade?.toString() ?? "") ||
-    feedback !== (submission.feedback ?? "");
+    feedback !== initialFeedback;
   useUnsavedChanges(hasUnsavedGrade);
-  // Offered under Feedback for the teacher to use with one click.
-  const suggestion = suggestedFeedback(score, assignment.maxPoints);
   const numericScore = Number(score);
   const scoreIsValid =
     score !== "" &&
@@ -3029,7 +3039,7 @@ function SubmissionReview({
               maxLength={5}
               value={score}
               onChange={(event) => {
-                setScore(limitScore(event.target.value, assignment.maxPoints, score));
+                changeScore(limitScore(event.target.value, assignment.maxPoints, score));
                 setSaved(false);
                 setSaveError("");
               }}
@@ -3067,19 +3077,9 @@ function SubmissionReview({
             className="mt-2 w-full resize-none rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-900 outline-none focus:border-school-red"
             placeholder="Add feedback for the student..."
           />
-          {suggestion && feedback.trim() !== suggestion && (
-            <button
-              type="button"
-              onClick={() => {
-                setFeedback(suggestion);
-                setSaved(false);
-                setSaveError("");
-              }}
-              className="mt-1.5 w-full rounded-lg border border-dashed border-stone-300 px-3 py-2 text-left text-xs text-stone-600 hover:border-school-red hover:text-stone-900"
-            >
-              <b className="text-school-red">Use suggested feedback:</b> {suggestion}
-            </button>
-          )}
+          <p className="mt-1 text-xs text-stone-500">
+            {isWrittenFeedback(feedback) ? "Written from the score. Edit it to write your own." : "Your own feedback. It stays as you wrote it."}
+          </p>
 
           {onNextUngraded && (
             <button
