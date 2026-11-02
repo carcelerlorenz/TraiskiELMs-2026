@@ -781,14 +781,14 @@ export async function saveGrade(req, res) {
             return badRequest(res, "This student has not submitted this assignment yet. It can be graded once they submit.");
         }
 
-        // With a rubric the score is the sum of the levels chosen
-        // (`rubric_levels`: one index per criterion, 0 = Excellent).
+        // With a rubric the score is the sum of the points given for each
+        // criterion (`rubric_points`: one per criterion, in rubric order).
         const [{ rubric }] = await attachRubrics(pool, [{ ...assignment }]);
         let breakdown = null;
         let score = Number(req.body.score);
         if (rubric) {
-            breakdown = rubricScores(rubric, req.body.rubric_levels);
-            if (!breakdown) return badRequest(res, "Choose a level for every rubric criterion.");
+            breakdown = rubricScores(rubric, req.body.rubric_points);
+            if (!breakdown) return badRequest(res, "Give points for every rubric criterion, from 0 up to its points.");
             score = breakdown.reduce((total, item) => total + item.points, 0);
         } else if (req.body.score === "" || req.body.score === null || !Number.isFinite(score) || score < 0 || score > assignment.max_points) {
             return badRequest(res, `Score must be from 0 to ${assignment.max_points}.`);

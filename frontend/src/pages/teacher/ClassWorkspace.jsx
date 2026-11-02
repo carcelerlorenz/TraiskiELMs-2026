@@ -40,8 +40,8 @@ import RubricEditor from "./RubricEditor";
 import QuizBuilder from "./QuizBuilder";
 import { answerKeyOf, newQuestion, quizProblem, quizTotal } from "../../utils/quiz";
 import { QuizReview } from "../../components/QuizView";
-import { RubricGrading } from "../../components/RubricView";
-import { rubricFeedback, rubricLevelLabels, rubricProblem, scaleRubric, templateRubric } from "../../utils/rubric";
+import { RubricScoreSheet, RubricTable } from "../../components/RubricView";
+import { levelIndexForPoints, rubricFeedback, rubricProblem, scaleRubric, templateRubric } from "../../utils/rubric";
 import PrintAttendanceButton from "./AttendanceSheet";
 import {
   AdminModal,
@@ -177,8 +177,8 @@ function ClassWorkspace({
     showView({ tab: "Assignments", assignmentId, studentId, reviewFrom: from, lessonId: null }, "child");
   };
 
-  const saveGrade = ({ score, feedback, rubricLevels }) =>
-    actions.saveGrade(selectedAssignmentId, selectedSubmissionId, score, feedback, rubricLevels);
+  const saveGrade = ({ score, feedback, rubricPoints }) =>
+    actions.saveGrade(selectedAssignmentId, selectedSubmissionId, score, feedback, rubricPoints);
 
   const openAssignment = (assignmentId) => {
     setSubmissionFilter(null);
@@ -2697,28 +2697,31 @@ function SubmissionReview({
 }) {
   // Only handed-in work can be graded (the server refuses anything else).
   const turnedIn = Boolean(submission.submittedAtTime);
-  // With a rubric the teacher picks a level per criterion (index, 0 =
-  // Excellent) and the score is their sum; a saved grade's levels are shown.
+  // With a rubric the teacher types the points for each criterion (as on a
+  // printed rubric) and the score is their sum; a saved grade's points are shown.
   const rubric = assignment.rubric;
-  const savedLevels = () =>
+  const savedPoints = () =>
     (rubric?.criteria ?? []).map((criterion, index) => {
       const given = submission.rubricScores?.[index];
-      const level = given?.name === criterion.name ? rubricLevelLabels.indexOf(given.level) : -1;
-      return level === -1 ? null : level;
+      return given?.name === criterion.name ? String(given.points) : "";
     });
-  const [levels, setLevels] = useState(savedLevels);
-  const rubricScore = rubric && levels.every((level) => level !== null)
-    ? rubric.criteria.reduce((total, criterion, index) => total + criterion.levels[levels[index]].points, 0)
-    : null;
+  const [points, setPoints] = useState(savedPoints);
+  const pointsValid = (values) =>
+    Boolean(rubric) && values.every((value, index) => value !== "" && Number(value) >= 0 && Number(value) <= rubric.criteria[index].points);
+  const rubricScore = pointsValid(points) ? points.reduce((total, value) => total + Number(value), 0) : null;
+  // The level each criterion's points reach, for the feedback.
+  const levelsOf = (values) =>
+    (rubric?.criteria ?? []).map((criterion, index) => (pointsValid(values) ? levelIndexForPoints(values[index], criterion.points) : null));
   const [typedScore, setScore] = useState(submission.grade?.toString() ?? "");
   const score = rubric ? (rubricScore === null ? "" : String(rubricScore)) : typedScore;
   const [feedback, setFeedback] = useState(submission.feedback ?? "");
-  // Feedback follows the levels (rubricFeedback) until the teacher types their own.
-  const [autoFeedback, setAutoFeedback] = useState(() => rubricFeedback(rubric, savedLevels()));
-  const chooseLevels = (next) => {
-    const written = rubricFeedback(rubric, next);
-    setLevels(next);
-    if (!feedback.trim() || feedback === autoFeedback) setFeedback(written);
+  // Feedback follows the points (rubricFeedback) until the teacher types their own.
+  const [autoFeedback, setAutoFeedback] = useState(() => rubricFeedback(rubric, levelsOf(savedPoints())));
+  const setCriterionPoints = (criterionIndex, value) => {
+    const next = points.map((item, index) => (index === criterionIndex ? value : item));
+    const written = rubricFeedback(rubric, levelsOf(next));
+    setPoints(next);
+    if (written && (!feedback.trim() || feedback === autoFeedback)) setFeedback(written);
     setAutoFeedback(written);
     setSaved(false);
     setSaveError("");
@@ -2735,7 +2738,7 @@ function SubmissionReview({
   const [messageNotice, setMessageNotice] = useState("");
   const [fullScreenFile, setFullScreenFile] = useState(null);
   const hasUnsavedGrade =
-    (rubric ? JSON.stringify(levels) !== JSON.stringify(savedLevels()) : score !== (submission.grade?.toString() ?? "")) ||
+    (rubric ? JSON.stringify(points) !== JSON.stringify(savedPoints()) : score !== (submission.grade?.toString() ?? "")) ||
     feedback !== (submission.feedback ?? "");
   useUnsavedChanges(hasUnsavedGrade);
   const numericScore = Number(score);
@@ -2774,7 +2777,7 @@ function SubmissionReview({
   const confirmGradeSave = async (goNext = thenNext) => {
     setSaving(true);
     try {
-      await Promise.resolve(onSave({ score: numericScore, feedback: feedback.trim(), rubricLevels: rubric ? levels : undefined }));
+      await Promise.resolve(onSave({ score: numericScore, feedback: feedback.trim(), rubricPoints: rubric ? points.map(Number) : undefined }));
       setConfirmingGrade(false);
       if (goNext && onNextUngraded) {
         onNextUngraded();
@@ -2957,6 +2960,8 @@ function SubmissionReview({
                 </div>
               </details>
             )}
+            {/* The rubric to grade by, like the last page of a printed task. */}
+            {rubric && <RubricTable rubric={rubric} />}
           </div>
           {fullScreenFile && (
             <SubmissionFileViewer
@@ -2995,15 +3000,12 @@ function SubmissionReview({
           </h3>
 
           {rubric ? (
-            <RubricGrading
+            <RubricScoreSheet
               rubric={rubric}
-              levels={levels}
+              points={points}
               score={rubricScore}
               maxPoints={assignment.maxPoints}
-              onChoose={(criterionIndex, level) =>
-                chooseLevels(levels.map((value, index) => (index === criterionIndex ? level : value)))
-              }
-              onChooseAll={(level) => chooseLevels(levels.map(() => level))}
+              onChange={setCriterionPoints}
             />
           ) : (
           <>
@@ -3037,7 +3039,7 @@ function SubmissionReview({
           )}
           {showError && (
             <p className="mt-2 text-xs font-bold text-school-red">
-              {rubric ? "Choose a level for every criterion." : `Enter a score from 0 to ${assignment.maxPoints}.`}
+              {rubric ? "Give points for every criterion, from 0 up to its points." : `Enter a score from 0 to ${assignment.maxPoints}.`}
             </p>
           )}
 

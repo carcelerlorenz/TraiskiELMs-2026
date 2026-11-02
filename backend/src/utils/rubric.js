@@ -224,15 +224,25 @@ export function cleanRubric(input, maxPoints) {
     return { value: { source: rubricSources.includes(input.source) ? input.source : "custom", criteria } };
 }
 
-// The grade's breakdown from one level index (0 = Excellent) per criterion,
-// or null when the levels do not fit the rubric.
-export function rubricScores(rubric, levels) {
-    if (!Array.isArray(levels) || levels.length !== rubric.criteria.length) return null;
-    if (levels.some((level) => !Number.isInteger(level) || level < 0 || level >= rubricLevelLabels.length)) return null;
+// The level a criterion's points reach (by share of its points), for the
+// breakdown's label: Excellent 90%+, Proficient 70%+, Developing 45%+, else Beginning.
+export function levelForPoints(points, max) {
+    const share = max ? points / max : 0;
+    return rubricLevelLabels[share >= 0.9 ? 0 : share >= 0.7 ? 1 : share >= 0.45 ? 2 : 3];
+}
+
+// The grade's breakdown from the points the teacher typed for each criterion
+// (0 to its points, in half points), or null when they do not fit the rubric.
+export function rubricScores(rubric, points) {
+    if (!Array.isArray(points) || points.length !== rubric.criteria.length) return null;
+    const values = points.map((value) => (value === "" || value === null ? NaN : Number(value)));
+    if (values.some((value, index) => !Number.isFinite(value) || value < 0 || value > rubric.criteria[index].points || !Number.isInteger(value * 2))) {
+        return null;
+    }
     return rubric.criteria.map((criterion, index) => ({
         name: criterion.name,
         max: criterion.points,
-        level: rubricLevelLabels[levels[index]],
-        points: criterion.levels[levels[index]].points
+        level: levelForPoints(values[index], criterion.points),
+        points: values[index]
     }));
 }

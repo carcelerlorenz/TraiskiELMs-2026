@@ -220,6 +220,14 @@ export function rubricProblem(rubric, points) {
   return total === points ? "" : `The rubric adds up to ${total} points, but the assignment is worth ${points}. Use “Fit to ${points} points”.`;
 }
 
+// The level (index, 0 = Excellent) that points reach for a criterion worth
+// `max`, the same bands as the server's levelForPoints; null when not given.
+export function levelIndexForPoints(points, max) {
+  if (points === "" || points === null || points === undefined || !Number.isFinite(Number(points))) return null;
+  const share = max ? Number(points) / max : 0;
+  return share >= 0.9 ? 0 : share >= 0.7 ? 1 : share >= 0.45 ? 2 : 3;
+}
+
 // Feedback written from the levels given (the teacher can still edit it):
 // what was done well, and what to work on.
 export function rubricFeedback(rubric, levels) {

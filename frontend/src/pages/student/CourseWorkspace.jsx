@@ -35,7 +35,7 @@ import { ConfirmDialog, EmptyState, FeedbackBanner } from "../../components/UIFe
 import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import MyMastery from "./MyMastery";
 import ModuleCard, { PeriodHeading } from "../../components/ModuleCard";
-import { RubricBreakdown } from "../../components/RubricView";
+import { RubricBreakdown, RubricTable } from "../../components/RubricView";
 import { QuizReview, QuizTaker } from "../../components/QuizView";
 import { groupByPeriod, moduleCoverSrc, subjectInitials } from "../../utils/moduleCovers";
 import { countWords } from "../../utils/sharedApi";
@@ -591,9 +591,9 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                     <p className="mt-2 text-sm leading-6 text-stone-600">
                       {selectedAssignment.instructions}
                     </p>
-                    {selectedAssignment.rubric && selectedAssignment.score === null && (
+                    {selectedAssignment.rubric && (
                       <div className="mt-4">
-                        <RubricBreakdown rubric={selectedAssignment.rubric} />
+                        <RubricTable rubric={selectedAssignment.rubric} title="How your work is graded" />
                       </div>
                     )}
 

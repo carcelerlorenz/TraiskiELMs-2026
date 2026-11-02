@@ -1,92 +1,113 @@
 import { levelDescription, rubricLevelLabels } from "../utils/rubric";
 
-// The teacher's grading form with a rubric: one level per criterion (four
-// buttons each), the chosen level's description, and the total added up.
-// "Set all" picks one level for every criterion, to adjust from there.
-export function RubricGrading({ rubric, levels, score, maxPoints, onChoose, onChooseAll }) {
+// The points a level covers: Excellent its own points, each lower level from
+// its points up to just under the level above, Beginning from 0.
+function levelRange(criterion, index) {
+  const levels = criterion.levels;
+  if (index === 0) return String(levels[0].points);
+  const low = index === levels.length - 1 ? 0 : levels[index].points;
+  const high = Math.max(low, levels[index - 1].points - 1);
+  return low === high ? String(low) : `${low}–${high}`;
+}
+
+// The rubric as a table, like a printed grading rubric: one row per
+// criterion, a column per level (what it looks like and its points), and the
+// criterion's points. Teachers grade by it; students see what is expected.
+export function RubricTable({ rubric, title = "Grading rubric" }) {
+  if (!rubric?.criteria?.length) return null;
+  const total = rubric.criteria.reduce((sum, criterion) => sum + criterion.points, 0);
   return (
-    <div className="mt-5 space-y-4">
-      <div>
-        <p className="text-xs font-semibold text-stone-500">Set all criteria to</p>
-        <div className="mt-1.5 grid grid-cols-4 gap-1">
-          {rubricLevelLabels.map((label, level) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => onChooseAll(level)}
-              className="rounded-lg border border-dashed border-stone-300 px-1 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-stone-600 hover:border-school-red hover:text-school-red"
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-      {rubric.criteria.map((criterion, index) => {
-        const chosen = levels[index];
-        return (
-          <fieldset key={index}>
-            <legend className="flex w-full items-baseline justify-between gap-2 text-sm font-semibold text-stone-800">
-              <span>{criterion.name}</span>
-              <span className="shrink-0 text-xs font-normal text-stone-500">
-                {chosen === null ? `— / ${criterion.points}` : `${criterion.levels[chosen].points} / ${criterion.points}`}
-              </span>
-            </legend>
-            <div className="mt-1.5 grid grid-cols-4 gap-1">
-              {criterion.levels.map((level, levelIndex) => (
-                <button
-                  key={levelIndex}
-                  type="button"
-                  onClick={() => onChoose(index, levelIndex)}
-                  aria-pressed={chosen === levelIndex}
-                  title={levelDescription(criterion, levelIndex)}
-                  className={`rounded-lg border px-1 py-1.5 text-center transition ${
-                    chosen === levelIndex
-                      ? "border-school-red bg-school-red text-white"
-                      : "border-stone-200 bg-white text-stone-700 hover:border-school-red/50"
-                  }`}
-                >
-                  <span className="block text-sm font-bold">{level.points}</span>
-                  <span className="block truncate text-[10px] font-semibold uppercase tracking-wide">{rubricLevelLabels[levelIndex]}</span>
-                </button>
+    <div className="rounded-xl border border-stone-200 bg-white">
+      <p className="border-b border-stone-100 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-school-red">{title}</p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+          <thead className="bg-stone-50 text-stone-700">
+            <tr>
+              <th className="border-b border-stone-200 px-3 py-2 font-semibold">Criteria</th>
+              {rubricLevelLabels.map((label) => (
+                <th key={label} className="border-b border-l border-stone-200 px-3 py-2 font-semibold">{label}</th>
               ))}
-            </div>
-            {chosen !== null && <p className="mt-1 text-xs text-stone-500">{levelDescription(criterion, chosen)}</p>}
-          </fieldset>
-        );
-      })}
-      <p className="flex items-center justify-between rounded-lg bg-white px-3 py-2.5 text-sm font-semibold text-stone-700">
-        Score (added up)
-        <span className="font-black text-stone-900">
-          {score === null ? "—" : score} <span className="font-semibold text-stone-500">/ {maxPoints}</span>
-        </span>
-      </p>
+              <th className="border-b border-l border-stone-200 px-3 py-2 text-right font-semibold">Points</th>
+            </tr>
+          </thead>
+          <tbody className="align-top text-stone-700">
+            {rubric.criteria.map((criterion, index) => (
+              <tr key={index}>
+                <th scope="row" className="border-b border-stone-100 px-3 py-2 font-semibold text-stone-900">{criterion.name}</th>
+                {criterion.levels.map((level, levelIndex) => (
+                  <td key={levelIndex} className="border-b border-l border-stone-100 px-3 py-2">
+                    <span className="block">{levelDescription(criterion, levelIndex)}</span>
+                    <span className="mt-1 block font-semibold text-stone-500">{levelRange(criterion, levelIndex)} pts</span>
+                  </td>
+                ))}
+                <td className="border-b border-l border-stone-100 px-3 py-2 text-right font-semibold text-stone-900">{criterion.points}</td>
+              </tr>
+            ))}
+            <tr>
+              <td colSpan={rubricLevelLabels.length + 1} className="px-3 py-2 text-right font-semibold text-stone-900">Total</td>
+              <td className="border-l border-stone-100 px-3 py-2 text-right font-bold text-stone-900">{total}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
 
-// What a student (or teacher) sees: the rubric's criteria, and after grading
-// the level and points given for each. `scores` is the saved breakdown.
-export function RubricBreakdown({ rubric, scores }) {
-  const rows = scores?.length
-    ? scores.map((item) => ({ name: item.name, max: item.max, level: item.level, points: item.points }))
-    : (rubric?.criteria ?? []).map((criterion) => ({ name: criterion.name, max: criterion.points, description: criterion.description }));
-  if (!rows.length) return null;
+// The teacher's score sheet with a rubric: the points for each criterion,
+// typed like the Points column of a printed rubric, added up into the score.
+export function RubricScoreSheet({ rubric, points, score, maxPoints, onChange }) {
+  return (
+    <div className="mt-5">
+      <p className="text-xs text-stone-500">Type the points for each criterion. Use the grading rubric beside the work as your guide.</p>
+      <div className="mt-2 divide-y divide-stone-200 rounded-lg border border-stone-200 bg-white">
+        {rubric.criteria.map((criterion, index) => {
+          const value = points[index];
+          const invalid = value !== "" && (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > criterion.points);
+          return (
+            <label key={index} className="flex items-center gap-3 px-3 py-2">
+              <span className="min-w-0 flex-1 text-sm font-semibold text-stone-800">{criterion.name}</span>
+              <input
+                type="number"
+                min="0"
+                max={criterion.points}
+                step="0.5"
+                value={value}
+                onChange={(event) => onChange(index, event.target.value)}
+                aria-label={`${criterion.name} points, out of ${criterion.points}`}
+                className={`w-16 rounded-lg border bg-white px-2 py-1.5 text-center text-sm font-bold text-stone-900 outline-none ${
+                  invalid ? "border-school-red ring-2 ring-school-red/20" : "border-stone-300 focus:border-school-red"
+                }`}
+              />
+              <span className="w-10 shrink-0 text-sm font-semibold text-stone-500">/ {criterion.points}</span>
+            </label>
+          );
+        })}
+        <p className="flex items-center justify-between bg-stone-50 px-3 py-2.5 text-sm font-semibold text-stone-700">
+          Total score
+          <span className="font-black text-stone-900">
+            {score === null ? "—" : score} <span className="font-semibold text-stone-500">/ {maxPoints}</span>
+          </span>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// A graded rubric: the points given for each criterion and the level they reach.
+export function RubricBreakdown({ scores }) {
+  if (!scores?.length) return null;
   return (
     <div className="rounded-xl border border-stone-200 bg-white">
-      <p className="border-b border-stone-100 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-school-red">
-        {scores?.length ? "Rubric breakdown" : "How your work is graded"}
-      </p>
+      <p className="border-b border-stone-100 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-school-red">Rubric breakdown</p>
       <ul className="divide-y divide-stone-100">
-        {rows.map((row, index) => (
+        {scores.map((row, index) => (
           <li key={index} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
             <span className="min-w-0">
               <span className="block font-semibold text-stone-800">{row.name}</span>
-              {row.level && <span className="block text-xs text-stone-500">{row.level}</span>}
-              {!row.level && row.description && <span className="block text-xs text-stone-500">{row.description}</span>}
+              <span className="block text-xs text-stone-500">{row.level}</span>
             </span>
-            <span className="shrink-0 font-semibold text-stone-700">
-              {row.level ? `${row.points} / ${row.max}` : `${row.max} pts`}
-            </span>
+            <span className="shrink-0 font-semibold text-stone-700">{row.points} / {row.max}</span>
           </li>
         ))}
       </ul>
