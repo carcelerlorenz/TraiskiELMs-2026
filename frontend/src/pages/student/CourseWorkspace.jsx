@@ -597,6 +597,17 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       </div>
                     )}
 
+                    {selectedAssignment.notOpenYet && selectedAssignment.score === null && (
+                      <div className="mt-6 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-stone-700">
+                        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                        <span>
+                          <b className="block text-stone-900">Opens on {selectedAssignment.opens}.</b>
+                          {selectedAssignment.kind === "quiz"
+                            ? "The questions appear when it opens."
+                            : "You can read the instructions now and submit once it opens."}
+                        </span>
+                      </div>
+                    )}
                     {selectedAssignment.closed && selectedAssignment.score === null && (
                       <div className="mt-6 flex items-start gap-3 rounded-xl border border-stone-200 bg-stone-50 p-4 text-sm text-stone-600">
                         <Lock className="mt-0.5 h-4 w-4 shrink-0 text-stone-500" />
@@ -681,7 +692,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       </YourSubmission>
                     )}
 
-                    {selectedAssignment.kind !== "quiz" && selectedAssignment.score === null && !preparingAnswer && !selectedAssignment.closed && !selectedSubmissionRecord && (
+                    {selectedAssignment.kind !== "quiz" && !selectedAssignment.notOpenYet && selectedAssignment.score === null && !preparingAnswer && !selectedAssignment.closed && !selectedSubmissionRecord && (
                       <button
                         type="button"
                         onClick={() => setPreparingAnswer(true)}

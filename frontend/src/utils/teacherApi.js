@@ -216,6 +216,9 @@ export function buildTeacherData(overview) {
         description: row.description ?? "",
         due: formatDue(row.due_date),
         dueDate: row.due_date,
+        // When students can start submitting (null = as soon as given).
+        opensAt: row.opens_at ?? null,
+        opens: row.opens_at ? formatDateTime(row.opens_at) : "",
         maxPoints: row.max_points,
         gradingPeriod: row.grading_period,
         competency: row.competency ?? "",
@@ -610,9 +613,10 @@ export const teacherRequests = {
   archiveAssignment: (assignmentId) => API.patch(`/teacher/assignments/${assignmentId}/archive`),
   setTermHidden: (classId, period, hidden) =>
     API.put(`/teacher/classes/${classId}/hidden-terms/${encodeURIComponent(period)}`, { hidden }),
-  giveAssignment: (assignmentId, { dueDate, maxPoints, allowLate }) =>
+  giveAssignment: (assignmentId, { dueDate, opensAt, maxPoints, allowLate }) =>
     API.patch(`/teacher/assignments/${assignmentId}/give`, {
       due_date: fromDateTimeInput(dueDate),
+      opens_at: opensAt ? fromDateTimeInput(opensAt) : null,
       max_points: Number(maxPoints),
       allow_late: allowLate !== false,
     }),
@@ -692,6 +696,7 @@ function assignmentPayload(form) {
     title: form.title.trim(),
     description: form.description.trim(),
     due_date: form.dueDate ? fromDateTimeInput(form.dueDate) : null,
+    opens_at: form.dueDate && form.opensAt ? fromDateTimeInput(form.opensAt) : null,
     max_points: Number(form.maxPoints),
     grading_period: form.gradingPeriod,
     competency: form.competency.trim(),

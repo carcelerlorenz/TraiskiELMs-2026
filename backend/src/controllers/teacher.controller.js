@@ -70,6 +70,11 @@ function validateAssignment(body, { needsDue = true, quizTotal = null } = {}) {
     if (!body.title?.trim()) return "Assignment title is required.";
     if (body.title.trim().length > 100) return "Title: maximum 100 characters.";
     if (needsDue && (!body.due_date || Number.isNaN(new Date(body.due_date).getTime()))) return "Invalid due date.";
+    if (needsDue && body.opens_at) {
+        const opens = new Date(body.opens_at).getTime();
+        if (Number.isNaN(opens)) return "Invalid start date.";
+        if (opens >= new Date(body.due_date).getTime()) return "The start must be before the deadline.";
+    }
     if (quizTotal !== null) {
         if (quizTotal > 100) return `The questions add up to ${quizTotal} points. A quiz can be worth at most 100.`;
     } else if (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100) return "Points must be 10 to 100.";
@@ -135,7 +140,7 @@ export async function getOverview(req, res) {
 
         const [assignments] = await pool.query(
             `SELECT assignment_id, class_id, module_id, title, description, due_date, allow_late, max_points,
-                    grading_period, competency, submission_type, kind, quiz, rubric, status, assigned_at, created_at
+                    grading_period, competency, submission_type, kind, quiz, rubric, status, opens_at, assigned_at, created_at
              FROM assignments
              WHERE class_id IN (?) AND status <> 'archived'
              ORDER BY due_date, assignment_id`,
@@ -399,8 +404,8 @@ export async function createAssignment(req, res) {
 
             const [result] = await connection.query(
                 `INSERT INTO assignments
-                    (subject_id, class_id, module_id, created_by, title, description, due_date, allow_late, max_points, grading_period, competency, submission_type, kind, quiz, rubric, assigned_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    (subject_id, class_id, module_id, created_by, title, description, due_date, opens_at, allow_late, max_points, grading_period, competency, submission_type, kind, quiz, rubric, assigned_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     classRecord.subject_id,
                     classRecord.class_id,
@@ -409,6 +414,7 @@ export async function createAssignment(req, res) {
                     title,
                     req.body.description || null,
                     give ? new Date(req.body.due_date) : null,
+                    give && req.body.opens_at ? new Date(req.body.opens_at) : null,
                     req.body.allow_late === false ? 0 : 1,
                     maxPoints,
                     moduleRecord?.grading_period ?? (req.body.grading_period || currentGradingPeriod()),
@@ -500,13 +506,14 @@ export async function updateAssignment(req, res) {
         await inTransaction(async (connection) => {
             await connection.query(
                 `UPDATE assignments
-                 SET title = ?, description = ?, due_date = ?, allow_late = ?, max_points = ?, grading_period = ?, competency = ?,
+                 SET title = ?, description = ?, due_date = ?, opens_at = ?, allow_late = ?, max_points = ?, grading_period = ?, competency = ?,
                      submission_type = COALESCE(?, submission_type), rubric = ?, quiz = COALESCE(?, quiz)
                  WHERE assignment_id = ?`,
                 [
                     title,
                     req.body.description || null,
                     given ? new Date(req.body.due_date) : null,
+                    given && req.body.opens_at ? new Date(req.body.opens_at) : null,
                     req.body.allow_late === false ? 0 : 1,
                     maxPoints,
                     gradingPeriod,
@@ -559,8 +566,8 @@ export async function updateAssignment(req, res) {
 }
 
 
-// GIVE a pre-made assignment to the class: body { due_date, max_points?, allow_late? }.
-// Students see it (and its activity page) from now on.
+// GIVE a pre-made assignment to the class: body { due_date, opens_at?, max_points?, allow_late? }.
+// Students see it (and its activity page) from now on; they can submit from opens_at.
 export async function giveAssignment(req, res) {
     try {
         const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
@@ -570,6 +577,9 @@ export async function giveAssignment(req, res) {
         const dueDate = new Date(req.body.due_date);
         if (!req.body.due_date || Number.isNaN(dueDate.getTime())) return badRequest(res, "Choose the deadline date and time.");
         if (dueDate.getTime() <= Date.now()) return badRequest(res, "The deadline must be later than now.");
+        const opensAt = req.body.opens_at ? new Date(req.body.opens_at) : null;
+        if (opensAt && Number.isNaN(opensAt.getTime())) return badRequest(res, "Invalid start date.");
+        if (opensAt && opensAt.getTime() >= dueDate.getTime()) return badRequest(res, "The start must be before the deadline.");
         // A quiz is worth its questions' points.
         const maxPoints = assignment.kind === "quiz" ? assignment.max_points : Number(req.body.max_points ?? assignment.max_points);
         if (assignment.kind !== "quiz" && (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100)) {
@@ -577,9 +587,10 @@ export async function giveAssignment(req, res) {
         }
 
         const [result] = await pool.query(
-            "UPDATE assignments SET due_date = ?, max_points = ?, allow_late = ?, rubric = ?, assigned_at = NOW() WHERE assignment_id = ? AND assigned_at IS NULL",
+            "UPDATE assignments SET due_date = ?, opens_at = ?, max_points = ?, allow_late = ?, rubric = ?, assigned_at = NOW() WHERE assignment_id = ? AND assigned_at IS NULL",
             [
                 dueDate,
+                opensAt,
                 maxPoints,
                 req.body.allow_late === false ? 0 : 1,
                 assignment.rubric ? JSON.stringify(rescaleRubric(assignment.rubric, maxPoints)) : null,
@@ -615,7 +626,7 @@ export async function takeBackAssignment(req, res) {
         }
 
         await pool.query(
-            "UPDATE assignments SET assigned_at = NULL, due_date = NULL WHERE assignment_id = ?",
+            "UPDATE assignments SET assigned_at = NULL, due_date = NULL, opens_at = NULL WHERE assignment_id = ?",
             [assignment.assignment_id]
         );
         await logActivity(req, "Assignment taken back", `${assignment.title} • ${assignment.class_name}`, "Content");

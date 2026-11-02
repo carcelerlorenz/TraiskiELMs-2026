@@ -1936,6 +1936,8 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     title: assignment.title ?? "",
     description: assignment.description ?? "",
     dueDate: assignment.dueDate ? toDateTimeInput(assignment.dueDate) : defaultDueDate(),
+    // When students can start (empty = as soon as it is given).
+    opensAt: assignment.opensAt ? toDateTimeInput(assignment.opensAt) : "",
     maxPoints: String(assignment.maxPoints ?? 100),
     gradingPeriod: assignment.gradingPeriod ?? currentGradingPeriod(),
     competency: assignment.competency ?? "",
@@ -2002,6 +2004,7 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     if (!form.title.trim()) return setError("Title is required.");
     if (needsDue && !form.dueDate) return setError("Due date is required.");
     if (isNew && needsDue && !isFutureDeadline(form.dueDate)) return setError("Deadline must be in the future.");
+    if (needsDue && form.opensAt && form.opensAt >= form.dueDate) return setError("The start must be before the deadline.");
     if (isQuiz) {
       const quizError = quizProblem(form.quiz);
       if (quizError) return setError(quizError);
@@ -2122,6 +2125,9 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
           <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-stone-600 sm:col-span-2">Not given yet. Use Give to set the deadline when the class is ready.</p>
         )}
         {needsDue && (
+          <OpensAtField value={form.opensAt} onChange={(opensAt) => setForm((current) => ({ ...current, opensAt }))} />
+        )}
+        {needsDue && (
           <label className="text-sm font-semibold text-stone-700">Due date and time<input type="datetime-local" value={form.dueDate} onChange={update("dueDate")} className={adminFieldClass} /></label>
         )}
         {needsDue && (
@@ -2214,6 +2220,27 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
   );
 }
 
+// When students can start submitting: right away (empty) or from a date and
+// time. Before then they see the assignment and when it opens.
+function OpensAtField({ value, onChange }) {
+  return (
+    <label className="text-sm font-semibold text-stone-700">
+      <span className="flex items-center justify-between gap-2">
+        Opens <span className="font-normal text-stone-500">(start date and time)</span>
+        {value && (
+          <button type="button" onClick={() => onChange("")} className="text-xs font-semibold text-school-red hover:underline">
+            Open right away
+          </button>
+        )}
+      </span>
+      <input type="datetime-local" value={value} onChange={(event) => onChange(event.target.value)} className={adminFieldClass} />
+      <span className="mt-1 block text-xs font-normal text-stone-500">
+        {value ? "Students see it now but can submit only from this time." : "Empty: students can start as soon as it is given."}
+      </span>
+    </label>
+  );
+}
+
 // Whether students may still submit after the deadline (their work is marked
 // late), or the assignment closes at the deadline.
 function LateWorkOption({ checked, onChange }) {
@@ -2234,6 +2261,7 @@ function LateWorkOption({ checked, onChange }) {
 // (date and time) and can change the points.
 function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive }) {
   const [dueDate, setDueDate] = useState(defaultDueDate);
+  const [opensAt, setOpensAt] = useState("");
   const [maxPoints, setMaxPoints] = useState(String(assignment.maxPoints ?? 100));
   const [allowLate, setAllowLate] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -2243,11 +2271,12 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
     const points = Number(maxPoints);
     if (!dueDate) return setError("Deadline is required.");
     if (!isFutureDeadline(dueDate)) return setError("Deadline must be in the future.");
+    if (opensAt && opensAt >= dueDate) return setError("The start must be before the deadline.");
     if (assignment.kind !== "quiz" && (!Number.isInteger(points) || points < 10 || points > 100)) return setError("Points must be 10 to 100.");
     setSaving(true);
     setError("");
     try {
-      await onGive({ dueDate, maxPoints: points, allowLate });
+      await onGive({ dueDate, opensAt, maxPoints: points, allowLate });
     } catch (giveError) {
       setError(giveError.message);
       setSaving(false);
@@ -2268,6 +2297,7 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
           {assignment.description && <p className="mt-1 text-sm text-stone-600">{assignment.description}</p>}
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <OpensAtField value={opensAt} onChange={setOpensAt} />
           <label className="text-sm font-semibold text-stone-700">
             Deadline (date and time)
             <input type="datetime-local" value={dueDate} min={toDateTimeInput(new Date())} onChange={(event) => setDueDate(event.target.value)} className={adminFieldClass} />
@@ -2335,7 +2365,7 @@ function SubmissionList({
               {assignment.title}
             </h2>
             <p className="mt-1 text-sm text-stone-500">
-              {subject.name} / {section.name} • {assignment.gradingPeriod} • Due {assignment.due}{assignment.allowLate ? "" : " • No late work"}
+              {subject.name} / {section.name} • {assignment.gradingPeriod}{assignment.opens ? ` • Opens ${assignment.opens}` : ""} • Due {assignment.due}{assignment.allowLate ? "" : " • No late work"}
             </p>
           </div>
           <button

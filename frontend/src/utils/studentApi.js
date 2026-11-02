@@ -1,5 +1,5 @@
 import API from "./api";
-import { formatDate, getSchoolDateParts, parsePortalDate } from "./dateTime";
+import { formatDate, formatDateTime, getSchoolDateParts, parsePortalDate } from "./dateTime";
 import { eventKindLabels } from "./calendarEvents";
 import { enrolledSubjects as sampleSubjects } from "../data/courseData";
 import { sectionGrade, sectionLabel, schedule } from "./schedule";
@@ -70,6 +70,7 @@ export function studentStatusLabel(status) {
 // "Submitted late") at once; a draft that has not been handed in says so.
 export function assignmentStatusLabel(assignment, savedSubmission) {
   if (isDoneAssignment(assignment)) return studentStatusLabel(assignment.status);
+  if (assignment.notOpenYet) return `Opens ${assignment.opens}`;
   if (savedSubmission?.status === "Draft saved") return "Draft saved";
   return studentStatusLabel(assignment.status);
 }
@@ -162,6 +163,10 @@ export function buildStudentData(overview) {
           : overdue ? "Missing" : "To submit",
       allowLate,
       extension,
+      // Given but not open yet (assignments.opens_at): seen, not submittable.
+      opensAt: row.opens_at ?? null,
+      opens: row.opens_at ? formatDateTime(row.opens_at) : "",
+      notOpenYet: Boolean(row.opens_at) && new Date(row.opens_at).getTime() > now,
       // Past the deadline with late work not accepted (and not opened again
       // for them), or closed by the teacher for them: nothing more can be sent.
       closed: (extension?.status === "closed" || (overdue && !allowLate)) && !graded,

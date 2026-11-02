@@ -73,7 +73,7 @@ export async function getOverview(req, res) {
         }
 
         const [assignments] = await pool.query(
-            `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.allow_late, a.max_points, a.created_at, a.competency,
+            `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.opens_at, a.allow_late, a.max_points, a.created_at, a.competency,
                     a.submission_type, a.grading_period, a.rubric, a.kind, a.quiz
              FROM assignments a
              JOIN class_enrollments e ON e.class_id = a.class_id AND e.student_id = ?
@@ -96,11 +96,13 @@ export async function getOverview(req, res) {
             )
             : [[]];
 
-        // A quiz is sent without its answers. Once the student has taken it and
-        // the class deadline has passed, the correct answers come along too.
+        // A quiz is sent without its answers, and not at all before it opens.
+        // Once the student has taken it and the class deadline has passed,
+        // the correct answers come along too.
         const taken = new Set(submissions.filter((row) => row.quiz_answers).map((row) => row.assignment_id));
         for (const row of assignments) {
-            if (row.kind !== "quiz") {
+            const notOpenYet = Boolean(row.opens_at) && new Date(row.opens_at).getTime() > Date.now();
+            if (row.kind !== "quiz" || notOpenYet) {
                 row.quiz = null;
                 continue;
             }
@@ -244,7 +246,7 @@ export async function saveSubmission(req, res) {
         }
 
         const [[assignment]] = await pool.query(
-            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.allow_late, a.submission_type, a.kind, c.teacher_id, c.name AS class_name, s.subject_code
+            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.opens_at, a.allow_late, a.submission_type, a.kind, c.teacher_id, c.name AS class_name, s.subject_code
              FROM assignments a
              JOIN classes c ON c.class_id = a.class_id
              JOIN subjects s ON s.subject_id = c.subject_id
@@ -419,7 +421,7 @@ export async function submitQuizAssignment(req, res) {
     try {
         const studentId = req.user.user_id;
         const [[assignment]] = await pool.query(
-            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.allow_late, a.kind, a.quiz, a.max_points
+            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.opens_at, a.allow_late, a.kind, a.quiz, a.max_points
              FROM assignments a
              JOIN classes c ON c.class_id = a.class_id
              JOIN class_enrollments e ON e.class_id = c.class_id AND e.student_id = ?
