@@ -23,7 +23,7 @@ const totp = () => {
   return String((hash.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, "0");
 };
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
-const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", "User-Agent": UA, ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.get("set-cookie")?.split(";")[0], json: await r.json().catch(() => null), r }));
+const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", "User-Agent": UA, ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => /^traiski_(token|pending)=./.test(c)).pop(), json: await r.json().catch(() => null), r }));
 const make = async (username, role, { owner = false, app = false } = {}) => {
   const [r] = await db.query("INSERT INTO users (first_name, last_name, email, username, password, role, status) VALUES (?, 'Activity', ?, ?, ?, ?, 'active')", [username.split(".").pop(), `${username}@srtvhs.edu.ph`, username, await bcrypt.hash(pw, 10), role]);
   await db.query("INSERT INTO user_profiles (user_id, is_owner, must_change_password, totp_secret, totp_enabled_at) VALUES (?, ?, 0, ?, ?)", [r.insertId, owner ? 1 : 0, app ? secret : null, app ? new Date() : null]);
@@ -101,8 +101,8 @@ try {
 
   const octx = await b.newContext({ viewport: { width: 1366, height: 900 } }); const op = await octx.newPage(); op.on("pageerror", (e) => errors.push(e.message));
   await op.goto("http://localhost:5173/"); await op.waitForTimeout(1200);
-  const spots = op.locator("section span[aria-hidden=true].z-10");
-  for (const i of [0, 1, 2, 0, 1, 2]) { await spots.nth(i).click(); await op.waitForTimeout(150); }
+  const spot = op.locator("span[aria-hidden=true].fixed.bottom-0.right-0");
+  for (let i = 0; i < 6; i += 1) { await spot.click(); await op.waitForTimeout(150); }
   const dialog = op.getByRole("dialog", { name: "System owner login" });
   await dialog.locator("input").first().fill("zz.audit.laowner"); await dialog.locator("input[type=password]").fill(pw);
   await dialog.getByRole("button", { name: /Log in/ }).click(); await op.waitForTimeout(3500);

@@ -15,7 +15,7 @@ let pass = 0, total = 0;
 const check = (n, ok, x = "") => { total++; if (ok) pass++; console.log(ok ? "PASS" : "FAIL", n, x); };
 const startedAt = new Date(Date.now() - 2000);
 const pw = "Delete!Accounts2026";
-const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null), cookie: r.headers.get("set-cookie")?.split(";")[0] }));
+const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null), cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => /^traiski_(token|pending)=./.test(c)).pop() }));
 const make = async (username, first, last, role, { owner = false, status = "active", lrn = null } = {}) => {
   const [r] = await db.query("INSERT INTO users (first_name, last_name, email, username, password, role, status) VALUES (?, ?, ?, ?, ?, ?, ?)", [first, last, `${username}@srtvhs.edu.ph`, username, await bcrypt.hash(pw, 10), role, status]);
   await db.query("INSERT INTO user_profiles (user_id, is_owner, must_change_password, lrn, contact_number, guardian_name, archived_at) VALUES (?, ?, 0, ?, ?, ?, ?)", [r.insertId, owner ? 1 : 0, lrn, lrn ? `0917${String(r.insertId).padStart(7, "0")}` : null, lrn ? "Guardian Name" : null, status === "inactive" ? new Date() : null]);
@@ -60,8 +60,8 @@ try {
   await db.query("DELETE FROM login_failures WHERE bucket LIKE '%zz.audit.ud%'");
   const ctx = await b.newContext({ viewport: { width: 1366, height: 900 } }); const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(e.message));
   await p.goto("http://localhost:5173/"); await p.waitForTimeout(1200);
-  const spots = p.locator("section span[aria-hidden=true].z-10");
-  for (const i of [0, 1, 2, 0, 1, 2]) { await spots.nth(i).click(); await p.waitForTimeout(120); }
+  const spot = p.locator("span[aria-hidden=true].fixed.bottom-0.right-0");
+  for (let i = 0; i < 6; i += 1) { await spot.click(); await p.waitForTimeout(120); }
   const login = p.getByRole("dialog", { name: "System owner login" });
   await login.locator("input").first().fill("zz.audit.udowner"); await login.locator("#owner-password").fill(pw);
   await login.getByRole("button", { name: /Log in/ }).click(); await p.waitForTimeout(3500);

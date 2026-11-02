@@ -11,7 +11,7 @@ let pass = 0, total = 0;
 const check = (n, ok, x = "") => { total++; if (ok) pass++; console.log(ok ? "PASS" : "FAIL", n, x); };
 const startedAt = new Date(Date.now() - 2000);
 const pw = "Consent!Check2026";
-const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.get("set-cookie")?.split(";")[0], json: await r.json().catch(() => null) }));
+const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => /^traiski_(token|pending)=./.test(c)).pop(), json: await r.json().catch(() => null) }));
 const make = async (username, role) => {
   const [r] = await db.query("INSERT INTO users (first_name, last_name, email, username, password, role, status) VALUES ('Consent', ?, ?, ?, ?, ?, 'active')", [role, `${username}@srtvhs.edu.ph`, username, await bcrypt.hash(pw, 10), role]);
   await db.query("INSERT INTO user_profiles (user_id, must_change_password) VALUES (?, 0)", [r.insertId]);

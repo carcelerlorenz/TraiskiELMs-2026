@@ -53,8 +53,8 @@ try {
   check("login page: one eye button", await p.locator("button[aria-label='Hide password']").count() === 1);
   // D1: owner pop-up
   await p.reload(); await p.waitForTimeout(1200);
-  const spots = p.locator("section span[aria-hidden=true].z-10");
-  for (const i of [0, 1, 2, 0, 1, 2]) { await spots.nth(i).click(); await p.waitForTimeout(120); }
+  const spot = p.locator("span[aria-hidden=true].fixed.bottom-0.right-0");
+  for (let i = 0; i < 6; i += 1) { await spot.click(); await p.waitForTimeout(120); }
   const dialog = p.getByRole("dialog", { name: "System owner login" });
   await dialog.locator("#owner-password").fill("Something1!");
   await eyeCheck(p, "owner pop-up", dialog.locator("#owner-password"), dialog.locator("button[aria-label$=' password']"));

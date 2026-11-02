@@ -12,7 +12,7 @@ let pass = 0, total = 0;
 const check = (n, ok, x = "") => { total++; if (ok) pass++; console.log(ok ? "PASS" : "FAIL", n, x); };
 const startedAt = new Date(Date.now() - 2000);
 const pw = "Pref!Pass2026xy";
-const post = (path, body, cookie) => fetch("http://localhost:4000/api" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body ?? {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.get("set-cookie")?.split(";")[0], json: await r.json() }));
+const post = (path, body, cookie) => fetch("http://localhost:4000/api" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body ?? {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => /^traiski_(token|pending)=./.test(c)).pop(), json: await r.json() }));
 const get = (path, cookie) => fetch("http://localhost:4000/api" + path, { headers: { Cookie: cookie } }).then(async (r) => ({ status: r.status, json: await r.json() }));
 const [r] = await db.query("INSERT INTO users (first_name, last_name, email, username, password, role, status) VALUES ('Audit', 'Pref', 'zz.audit.pref@srtvhs.edu.ph', 'zz.audit.pref', ?, 'student', 'active')", [await bcrypt.hash(pw, 10)]);
 const uid = r.insertId;

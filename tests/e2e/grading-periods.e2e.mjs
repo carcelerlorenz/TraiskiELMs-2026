@@ -15,7 +15,18 @@ const check = (n, ok, x = "") => { total++; if (ok) pass++; console.log(ok ? "PA
 const startedAt = new Date(Date.now() - 2000);
 const pw = "Periods!Check2026";
 const terms = ["1st Term", "2nd Term", "3rd Term"];
-const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null), cookie: r.headers.get("set-cookie")?.split(";")[0] }));
+// A term's end date through the page's own date picker (term: 0, 1 or 2).
+const pickEnd = async (main, page, term, iso) => {
+  const [year, month, day] = iso.split("-").map(Number);
+  await main.locator('button[id$="-end"]').nth(term).click();
+  const picker = page.locator('[role="dialog"][aria-label="Choose a date"]');
+  await picker.locator('select[aria-label="Year"]').selectOption(String(year));
+  await picker.locator('select[aria-label="Month"]').selectOption(String(month - 1));
+  const label = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric" }).format(new Date(year, month - 1, day));
+  await picker.locator(`button[aria-label="${label}"]`).click();
+  await page.waitForTimeout(200);
+};
+const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null), cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => /^traiski_(token|pending)=./.test(c)).pop() }));
 const make = async (username, first, last, role) => {
   const [r] = await db.query("INSERT INTO users (first_name, last_name, email, username, password, role, status) VALUES (?, ?, ?, ?, ?, ?, 'active')", [first, last, `${username}@srtvhs.edu.ph`, username, await bcrypt.hash(pw, 10), role]);
   await db.query("INSERT INTO user_profiles (user_id, is_owner, must_change_password) VALUES (?, 0, 0)", [r.insertId]);
@@ -32,7 +43,8 @@ const privacy = await fetch("http://localhost:4000/api/auth/privacy").then((resp
 await db.query("UPDATE user_profiles SET privacy_version = ?, privacy_accepted_at = NOW() WHERE user_id = ?", [privacy.data.version, t.user_id]);
 await db.query("INSERT INTO app_settings (setting_key, setting_value) VALUES ('otp_channel', 'off') ON DUPLICATE KEY UPDATE setting_value = 'off'");
 const day = (offset) => new Date(Date.now() + offset * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
-const shown = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" });
+// The date field shows "October 1, 2026" (components/DateField.jsx).
+const shown = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "Asia/Manila" });
 const b = await chromium.launch(); const errors = [];
 try {
   const [old] = await db.query(`SELECT 'modules' t, COUNT(*) n FROM modules WHERE grading_period NOT IN (?)
@@ -97,11 +109,11 @@ try {
   check("statuses: Ended, Current, Upcoming", /1st Term\s*Ended/.test(text) && /2nd Term\s*Current/.test(text) && /3rd Term\s*Upcoming/.test(text));
   check(`dates shown like "${shown(dates[1][0])}"`, text.includes(shown(dates[1][0])) && text.includes(shown(dates[2][1])));
   // Overlap from the page: the message under the 1st Term.
-  await main.getByLabel("1st Term end date").fill(dates[1][0]);
+  await pickEnd(main, p2, 0, dates[1][0]);
   await main.getByRole("button", { name: "Save dates" }).click(); await p2.waitForTimeout(400);
   check("overlap shows under its term", (await main.getByRole("alert").innerText()) === "Dates overlap with 2nd Term.");
   await p2.screenshot({ path: "screenshots/grading-periods-overlap.png" });
-  await main.getByLabel("1st Term end date").fill(dates[0][1]);
+  await pickEnd(main, p2, 0, dates[0][1]);
   await main.getByRole("button", { name: "Save dates" }).click(); await p2.waitForTimeout(1200);
   check("'Dates saved.'", /Dates saved\./.test(await main.innerText()));
   await p2.screenshot({ path: "screenshots/grading-periods-admin.png" });

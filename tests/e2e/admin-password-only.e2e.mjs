@@ -13,7 +13,7 @@ const startedAt = new Date(Date.now() - 2000);
 const strong = "Exempt!Pass2026xy"; const short = "Ex!mpt2026"; // 10 characters
 const UA1 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const UA2 = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
-const post = (path, body, { cookie, ua = UA1 } = {}) => fetch("http://localhost:4000/api" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", "User-Agent": ua, ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body ?? {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.get("set-cookie")?.split(";")[0], json: await r.json() }));
+const post = (path, body, { cookie, ua = UA1 } = {}) => fetch("http://localhost:4000/api" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", "User-Agent": ua, ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body ?? {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => /^traiski_(token|pending)=./.test(c)).pop(), json: await r.json() }));
 const make = async (username, role, password) => {
   const [r] = await db.query("INSERT INTO users (first_name, last_name, email, username, password, role, status) VALUES ('Audit', 'Exempt', ?, ?, ?, ?, 'active')", [`${username}@srtvhs.edu.ph`, username, await bcrypt.hash(password, 10), role]);
   await db.query("INSERT INTO user_profiles (user_id, contact_number, must_change_password) VALUES (?, '09170000372', 0)", [r.insertId]);

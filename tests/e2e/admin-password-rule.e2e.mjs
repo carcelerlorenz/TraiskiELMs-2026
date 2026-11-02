@@ -10,7 +10,7 @@ const db = await mysql.createConnection({ host: process.env.DB_HOST, user: proce
 let pass = 0, total = 0;
 const check = (n, ok, x = "") => { total++; if (ok) pass++; console.log(ok ? "PASS" : "FAIL", n, x); };
 const startedAt = new Date(Date.now() - 2000);
-const post = (path, body, cookie) => fetch("http://localhost:4000/api" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body ?? {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.get("set-cookie")?.split(";")[0], json: await r.json() }));
+const post = (path, body, cookie) => fetch("http://localhost:4000/api" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body ?? {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => /^traiski_(token|pending)=./.test(c)).pop(), json: await r.json() }));
 const short = "Ex!mpt2026"; // 10 characters, passes the 8-character rule
 const [r] = await db.query("INSERT INTO users (first_name, last_name, email, username, password, role, status) VALUES ('Audit', 'Pw', 'zz.audit.expw@srtvhs.edu.ph', 'zz.audit.expw', ?, 'admin', 'active')", [await bcrypt.hash(short, 10)]);
 const uid = r.insertId;

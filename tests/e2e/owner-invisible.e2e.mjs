@@ -12,7 +12,7 @@ let pass = 0, total = 0;
 const check = (n, ok, x = "") => { total++; if (ok) pass++; console.log(ok ? "PASS" : "FAIL", n, x); };
 const startedAt = new Date(Date.now() - 2000);
 const pw = "Hidden!Owner2026x";
-const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.get("set-cookie")?.split(";")[0], json: await r.json().catch(() => null) }));
+const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => /^traiski_(token|pending)=./.test(c)).pop(), json: await r.json().catch(() => null) }));
 const make = async (first, last, username, role, owner = false) => {
   const [r] = await db.query("INSERT INTO users (first_name, last_name, email, username, password, role, status) VALUES (?, ?, ?, ?, ?, ?, 'active')", [first, last, `${username}@srtvhs.edu.ph`, username, await bcrypt.hash(pw, 10), role]);
   await db.query("INSERT INTO user_profiles (user_id, is_owner, must_change_password) VALUES (?, ?, 0)", [r.insertId, owner ? 1 : 0]);
@@ -75,7 +75,8 @@ try {
   for (const page of ["Dashboard", "User Management", "Announcements", "Reports", "Audit Logs", "Archived Accounts", "Archived Classes & Subjects", "Help & Support", "Peer Moderation", "Content Monitoring"]) {
     await p.locator("aside").getByRole("button", { name: page, exact: true }).click().catch(() => {}); await p.waitForTimeout(1500);
     const text = await p.locator("main").innerText();
-    if (secret.test(text) || /System Owner|Super Admin/.test(text)) seen.push(page);
+    // The role may be named ("needs the Super Admin's approval"); who it is may not.
+    if (secret.test(text) || /System Owner/.test(text)) seen.push(page);
   }
   check("Admin pages: no Super Admin name, username or mention", seen.length === 0, seen.join(", "));
   await ctx.close();

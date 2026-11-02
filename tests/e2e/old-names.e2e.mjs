@@ -51,7 +51,7 @@ try {
 
   const cookieOf = async (username) => {
     const r = await fetch("http://localhost:4000/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki" }, body: JSON.stringify({ username, password: pw }) });
-    return r.headers.get("set-cookie")?.split(";")[0];
+    return r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => /^traiski_(token|pending)=./.test(c)).pop();
   };
   const sc = await cookieOf("zz.audit.onstudent");
   const board = (await call("GET", "/discussions", null, sc)).json.data;

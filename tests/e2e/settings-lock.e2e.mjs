@@ -24,7 +24,7 @@ const totp = () => {
 };
 const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })
   .then(async (r) => ({ status: r.status, json: await r.json().catch(() => null), cookies: r.headers.getSetCookie?.() ?? [] }));
-const cookieOf = (response, name) => (response.cookies.find((c) => c.startsWith(`${name}=`)) ?? "").split(";")[0];
+const cookieOf = (response, name) => (response.cookies.filter((c) => c.startsWith(`${name}=`) && !c.startsWith(`${name}=;`)).pop() ?? "").split(";")[0];
 const make = async (username, last, owner, app) => {
   const [r] = await db.query("INSERT INTO users (first_name, last_name, email, username, password, role, status) VALUES ('Audit', ?, ?, ?, ?, 'admin', 'active')", [last, `${username}@srtvhs.edu.ph`, username, await bcrypt.hash(pw, 10)]);
   await db.query("INSERT INTO user_profiles (user_id, is_owner, must_change_password, totp_secret, totp_enabled_at) VALUES (?, ?, 0, ?, ?)", [r.insertId, owner ? 1 : 0, app ? secret : null, app ? new Date() : null]);
@@ -82,8 +82,8 @@ try {
   await db.query("UPDATE user_profiles SET totp_last_step = NULL WHERE user_id = ?", [owner]);
   const ctx = await b.newContext({ viewport: { width: 1366, height: 900 } }); const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(e.message));
   await p.goto("http://localhost:5173/"); await p.waitForTimeout(1200);
-  const spots = p.locator("section span[aria-hidden=true].z-10");
-  for (const i of [0, 1, 2, 0, 1, 2]) { await spots.nth(i).click(); await p.waitForTimeout(120); }
+  const spot = p.locator("span[aria-hidden=true].fixed.bottom-0.right-0");
+  for (let i = 0; i < 6; i += 1) { await spot.click(); await p.waitForTimeout(120); }
   const dialog = p.getByRole("dialog", { name: "System owner login" });
   await dialog.locator("input").first().fill("zz.audit.lockowner"); await dialog.locator("#owner-password").fill(pw);
   await dialog.getByRole("button", { name: /Log in/ }).click(); await p.waitForTimeout(3500);

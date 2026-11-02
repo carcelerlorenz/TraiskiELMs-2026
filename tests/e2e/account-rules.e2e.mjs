@@ -12,7 +12,7 @@ let pass = 0, total = 0;
 const check = (n, ok, x = "") => { total++; if (ok) pass++; console.log(ok ? "PASS" : "FAIL", n, x); };
 const startedAt = new Date(Date.now() - 2000);
 const pw = "Accounts!Rules2026";
-const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.get("set-cookie")?.split(";")[0], json: await r.json().catch(() => null) }));
+const call = (method, path, body, cookie) => fetch("http://localhost:4000/api" + path, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(async (r) => ({ status: r.status, cookie: r.headers.getSetCookie().map((c) => c.split(";")[0]).filter((c) => /^traiski_(token|pending)=./.test(c)).pop(), json: await r.json().catch(() => null) }));
 const [r] = await db.query("INSERT INTO users (first_name, last_name, email, username, password, role, status) VALUES ('Audit', 'Rules', 'zz.audit.rulesadmin@srtvhs.edu.ph', 'zz.audit.rulesadmin', ?, 'admin', 'active')", [await bcrypt.hash(pw, 10)]);
 const admin = r.insertId;
 await db.query("INSERT INTO user_profiles (user_id, must_change_password) VALUES (?, 0)", [admin]);
@@ -38,11 +38,11 @@ try {
   check("student created; spaces tidied", created.status === 201 && created.json.data.first_name === "Juan Carlo" && created.json.data.last_name === "dela Cruz", JSON.stringify(created.json?.data?.first_name));
   if (created.json?.data?.user_id) made.push(created.json.data.user_id);
   check("temporary password = last name + LRN", created.json.temporary_password === `Delacruz${lrn}`, created.json.temporary_password);
-  const noEmp = await call("POST", "/users", { first_name: "Rosa", last_name: "Lim", email: "zz.audit.rulesteacher@srtvhs.edu.ph", username: "zz.audit.rulesteacher", role: "teacher", status: "active", birthdate: "1990-04-11", sex: "female", recovery_email: "zz.audit.rulesteacher@gmail.com", contact_number: "09175550103" }, a.cookie);
-  check("teacher without Employee ID: 'Employee ID is required.'", noEmp.status === 400 && noEmp.json.message === "Employee ID is required.");
-  const teacher = await call("POST", "/users", { first_name: "Rosa", last_name: "Lim", email: "zz.audit.rulesteacher@srtvhs.edu.ph", username: "zz.audit.rulesteacher", role: "teacher", status: "active", birthdate: "1990-04-11", sex: "female", recovery_email: "zz.audit.rulesteacher@gmail.com", contact_number: "09175550103", employee_id: "zz9001" }, a.cookie);
+  const noPw = await call("POST", "/users", { first_name: "Rosa", last_name: "Lim", email: "zz.audit.rulesteacher@srtvhs.edu.ph", username: "zz.audit.rulesteacher", role: "teacher", status: "active", birthdate: "1990-04-11", sex: "female", recovery_email: "zz.audit.rulesteacher@gmail.com", contact_number: "09175550103" }, a.cookie);
+  check("teacher without a temporary password: refused", noPw.status === 400, noPw.json?.message);
+  const teacher = await call("POST", "/users", { first_name: "Rosa", last_name: "Lim", email: "zz.audit.rulesteacher@srtvhs.edu.ph", username: "zz.audit.rulesteacher", role: "teacher", status: "active", birthdate: "1990-04-11", sex: "female", recovery_email: "zz.audit.rulesteacher@gmail.com", contact_number: "09175550103", password: "Rosa!Lim2026xy" }, a.cookie);
   if (teacher.json?.data?.user_id) made.push(teacher.json.data.user_id);
-  check("teacher: temporary password = last name + Employee ID", teacher.status === 201 && teacher.json.temporary_password === "LimZZ9001", teacher.json?.temporary_password);
+  check("teacher: no Employee ID; the temporary password is the random one", teacher.status === 201 && teacher.json.temporary_password === "Rosa!Lim2026xy", teacher.json?.temporary_password);
   const sLogin = await call("POST", "/auth/login", { username: "zz.audit.rulesstudent", password: `Delacruz${lrn}` });
   check("the temporary password works and must be changed", sLogin.status === 200 && sLogin.json.data.user.mustChangePassword === true);
   await db.query("UPDATE user_profiles SET password_updated_at = NOW() - INTERVAL 8 DAY WHERE user_id = ?", [created.json.data.user_id]);
@@ -69,7 +69,7 @@ try {
   const rows = imp.json.data;
   check("import: name with a period rejected and listed", rows[1].status === "problem" && rows[1].message === "First name: Letters only.", rows[1].message);
   check("import: student without LRN rejected", rows[2].status === "problem" && rows[2].message === "LRN is required.");
-  check("import: teacher without Employee ID rejected", rows[3].status === "problem" && rows[3].message === "Employee ID is required.");
+  check("import: a teacher needs no Employee ID", rows[3].status === "ready", rows[3].message);
   check("import: a good row is ready", rows[0].status === "ready");
 
   // the page: typing, confirmation, created pop-up, role label
@@ -83,6 +83,14 @@ try {
   await p.locator("#account-firstName").pressSequentially("Pe.dro2  Jose-");
   check("typing: symbols, numbers and double spaces don't appear", await p.locator("#account-firstName").inputValue() === "Pedro Jose", await p.locator("#account-firstName").inputValue());
   await p.locator("#account-lastName").fill("Bautista");
+  await p.getByLabel("No middle name (N/A)").check();
+  await p.locator("#account-suffix").selectOption("");
+  await p.locator("#account-birthdate").click();
+  const picker = p.locator('[role="dialog"][aria-label="Choose a date"]');
+  await picker.locator('select[aria-label="Year"]').selectOption("2009");
+  await picker.locator('select[aria-label="Month"]').selectOption("2");
+  await picker.locator('button[aria-label="March 14, 2009"]').click();
+  await p.getByRole("radiogroup", { name: "Sex" }).getByRole("radio", { name: "Male", exact: true }).click();
   await p.locator("#account-username").fill("zz.audit.rulesui"); await p.locator("#account-emailName").fill("zz.audit.rulesui");
   const uiLrn = "99992222" + String(Date.now()).slice(-4);
   await p.locator("#account-lrn").fill(uiLrn);
@@ -100,7 +108,7 @@ try {
   await p.getByLabel(/Search name/).fill("rulesui"); await p.waitForTimeout(600);
   await p.getByRole("button", { name: "Edit Pedro Jose Bautista" }).click(); await p.waitForTimeout(800);
   const editText = await p.locator("[role=dialog]").last().innerText();
-  check("edit: 'Role: Student' and no role choice", /Role:\s*Student/.test(editText) && await p.getByRole("radiogroup", { name: "Role" }).count() === 0);
+  check("edit: 'Account type: Student' and no role choice", /Account type:\s*Student/.test(editText) && await p.getByRole("radiogroup", { name: "Role" }).count() === 0);
   await p.screenshot({ path: "account-edit.png" });
   await ctx.close();
 } finally {

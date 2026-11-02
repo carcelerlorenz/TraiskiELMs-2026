@@ -34,7 +34,7 @@ const totp = () => {
 };
 const call = (method, p, body, cookie) => fetch("http://localhost:4000/api" + p, { method, headers: { "Content-Type": "application/json", "X-Requested-With": "TraiSki", ...(cookie ? { Cookie: cookie } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })
   .then(async (r) => ({ status: r.status, json: await r.json().catch(() => null), cookies: r.headers.getSetCookie?.() ?? [] }));
-const cookieOf = (response, name) => (response.cookies.find((c) => c.startsWith(`${name}=`)) ?? "").split(";")[0];
+const cookieOf = (response, name) => (response.cookies.filter((c) => c.startsWith(`${name}=`) && !c.startsWith(`${name}=;`)).pop() ?? "").split(";")[0];
 
 const backupDir = path.resolve(process.env.BACKUP_DIR || path.join(backend, "backups"));
 const isBackup = (name) => /^traiski-\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.sql$/.test(name);

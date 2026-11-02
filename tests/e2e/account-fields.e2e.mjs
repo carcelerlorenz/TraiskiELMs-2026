@@ -69,7 +69,7 @@ try {
   // ------------------------------------------------- sections numbered 1-5
   const headings = await page.locator("p.uppercase").allInnerTexts();
   const numbered = headings.map((t) => t.trim()).filter((t) => /^\d\./.test(t));
-  const want = ["1. Who is this?", "2. Name", "3. Personal details", "4. Login details", "5. Contact details"];
+  const want = ["1. Account type", "2. Full name", "3. Personal information", "4. Login details", "5. Contact information"];
   check("sections numbered 1-5 in order", JSON.stringify(numbered.map((t) => t.toLowerCase())) === JSON.stringify(want.map((t) => t.toLowerCase())), JSON.stringify(numbered));
 
   // The birthdate is TraiSki's own date picker (components/DateField.jsx):
@@ -113,7 +113,7 @@ try {
   await fill({ "#account-firstName": "Jesler", "#account-middleName": "Manuel", "#account-lastName": "Guzman" });
   await page.locator("#account-suffix").selectOption("Jr.");
   await sexButton("Male").click();
-  await fill({ "#account-lrn": "136512090777", "#account-gmail": "zz.audit.student@gmail.com", "#account-contactNumber": "9171234567", "#account-guardianName": "Maria Guzman", "#account-guardianContact": "9171234568", "#account-address": "123 Rizal St." });
+  await fill({ "#account-lrn": "136512090777", "#account-gmail": "zz.audit.student@gmail.com", "#account-contactNumber": "9990000101", "#account-guardianName": "Maria Guzman", "#account-guardianContact": "9990000102", "#account-address": "123 Rizal St." });
   await page.locator("#account-username").fill("zz.audit.student");
   await page.locator("#account-emailName").fill("zz.audit.student");
   await page.waitForTimeout(1200);
@@ -148,7 +148,7 @@ try {
   await page.locator("#account-suffix").selectOption("");
   await pickDate("#account-birthdate", "1990-07-02");
   await sexButton("Female").click();
-  await fill({ "#account-employeeId": "4512999", "#account-gmail": "zz.audit.teacher@gmail.com", "#account-contactNumber": "9171234569" });
+  await fill({ "#account-gmail": "zz.audit.teacher@gmail.com", "#account-contactNumber": "9990000103" });
   await page.locator("#account-username").fill("zz.audit.teacher");
   await page.locator("#account-emailName").fill("zz.audit.teacher");
   await page.waitForTimeout(1200);

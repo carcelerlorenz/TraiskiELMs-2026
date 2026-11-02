@@ -35,9 +35,9 @@ try {
   await p.screenshot({ path: "exempt-filter.png" });
   // header menu: optional authenticator
   await p.locator("header button[aria-expanded]").last().click(); await p.waitForTimeout(400);
-  await p.getByRole("button", { name: "Authenticator app" }).click(); await p.waitForTimeout(800);
+  await p.getByRole("button", { name: "Login security" }).click(); await p.waitForTimeout(800);
   const dialog = await p.locator("body").innerText();
-  check("menu 'Authenticator app': card with 'Optional. Not required at login.'", /Optional\. Not required at login\./.test(dialog) && /Not linked\./.test(dialog));
+  check("menu 'Login security': card with 'Optional. Not required at login.'", /Optional\. Not required at login\./.test(dialog) && /Not linked\./.test(dialog));
   await p.getByRole("button", { name: "Set up" }).click(); await p.waitForTimeout(1200);
   check("'Set up' opens the linking steps above it", await p.getByRole("button", { name: /Can't scan/ }).isVisible().catch(() => false));
   await p.emulateMedia({ colorScheme: "dark" }); await p.waitForTimeout(300);
