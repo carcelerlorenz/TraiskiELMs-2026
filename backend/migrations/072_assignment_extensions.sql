@@ -1,23 +1,20 @@
 -- 072_assignment_extensions.sql
--- Late work for one student (the panel's revision): a student whose
--- assignment closed at the deadline asks for more time with a reason, and the
--- teacher approves (with the student's own deadline) or rejects it. The
--- teacher can also open an assignment for one student without a request, or
--- close it for one student. One row per student and assignment.
---   status      requested, approved (open until open_until), rejected, closed
---   reason      the student's reason (NULL when the teacher acted first)
---   open_until  approved: the student's own deadline
---   teacher_note what the teacher wrote back (optional)
+-- Late work for chosen students (the panel's revision): when a student has a
+-- reason the teacher accepts, the teacher opens a closed assignment again for
+-- that student (or for several, or the whole class) until a new deadline. The
+-- teacher can also close an assignment for one student. One row per student
+-- and assignment; no row = the class's deadline and late-work setting.
+--   status       open (until open_until) or closed
+--   open_until   open: the student's own deadline
+--   teacher_note the note sent to the student (optional)
 
 CREATE TABLE IF NOT EXISTS assignment_extensions (
   extension_id INT AUTO_INCREMENT PRIMARY KEY,
   assignment_id INT NOT NULL,
   student_id INT NOT NULL,
-  status ENUM('requested', 'approved', 'rejected', 'closed') NOT NULL,
-  reason TEXT NULL,
+  status ENUM('open', 'closed') NOT NULL,
   open_until DATETIME NULL,
   teacher_note VARCHAR(500) NULL,
-  requested_at DATETIME NULL,
   decided_at DATETIME NULL,
   decided_by INT NULL,
   UNIQUE KEY uq_extension (assignment_id, student_id),

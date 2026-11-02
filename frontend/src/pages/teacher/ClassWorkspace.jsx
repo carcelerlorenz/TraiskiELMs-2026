@@ -2220,30 +2220,27 @@ function SubmissionList({
           <ArrowLeft className="h-4 w-4" />
           Back to Assignments
         </button>
-        <h2 className="mt-4 text-2xl font-semibold text-stone-900">
-          {assignment.title}
-        </h2>
-        <p className="mt-1 text-sm text-stone-500">
-          {subject.name} / {section.name} • {assignment.gradingPeriod} • Due {assignment.due}{assignment.allowLate ? "" : " • No late work"}
-        </p>
+        <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-2xl font-semibold text-stone-900">
+              {assignment.title}
+            </h2>
+            <p className="mt-1 text-sm text-stone-500">
+              {subject.name} / {section.name} • {assignment.gradingPeriod} • Due {assignment.due}{assignment.allowLate ? "" : " • No late work"}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLateWork([])}
+            className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-stone-200 px-3 py-2 text-sm font-semibold text-stone-700 hover:border-school-red hover:text-school-red"
+          >
+            <Clock3 className="h-4 w-4" />
+            Open or close for students
+          </button>
+        </div>
       </div>
       {notice && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner onDismiss={() => setNotice("")}>{notice}</FeedbackBanner></div>}
       {fileError && <div className="px-4 pt-4 sm:px-5"><FeedbackBanner type="error" onDismiss={() => setFileError("")}>{fileError}</FeedbackBanner></div>}
-      {assignment.requests > 0 && (
-        <div className="px-4 pt-4 sm:px-5">
-          <button
-            type="button"
-            onClick={() => onFilterChange(filterBy === "Requests" ? null : "Requests")}
-            className={`flex w-full items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-left text-sm text-stone-800 hover:bg-amber-100 ${filterBy === "Requests" ? "ring-2 ring-school-red ring-offset-2" : ""}`}
-          >
-            <Clock3 className="h-5 w-5 shrink-0 text-amber-700" />
-            <span>
-              <b>{plural(assignment.requests, "student")} asked for more time.</b>{" "}
-              {filterBy === "Requests" ? "Showing only them. Click to show everyone." : "Click to see only them, then use the clock button to answer."}
-            </span>
-          </button>
-        </div>
-      )}
 
       <div className="grid grid-cols-2 gap-3 border-b border-stone-100 p-4 sm:grid-cols-5 sm:p-5">
         {summary.map(([label, value, style]) => (
@@ -2298,7 +2295,7 @@ function SubmissionList({
                   {submission.status}
                 </span>
                 {submission.extension && (
-                  <span className={`mt-1 block text-xs font-semibold ${submission.extension.status === "requested" ? "text-amber-700" : "text-stone-500"}`}>
+                  <span className={`mt-1 block text-xs font-semibold ${submission.extension.open ? "text-emerald-700" : "text-stone-500"}`}>
                     {extensionLabel(submission.extension)}
                   </span>
                 )}
@@ -2348,13 +2345,12 @@ function SubmissionList({
             </span>
             <button
               type="button"
-              onClick={() => setLateWork(submission)}
-              aria-label={`Late work for ${submission.name}`}
-              title={submission.extension?.status === "requested" ? `Answer ${submission.name}'s request for more time` : `Open or close this assignment for ${submission.name}`}
-              className={`relative grid w-12 shrink-0 place-items-center hover:bg-amber-50 hover:text-school-red ${submission.extension?.status === "requested" ? "text-amber-600" : "text-stone-400"}`}
+              onClick={() => setLateWork([submission.id])}
+              aria-label={`Open or close for ${submission.name}`}
+              title={`Open or close this assignment for ${submission.name}`}
+              className={`grid w-12 shrink-0 place-items-center hover:bg-amber-50 hover:text-school-red ${submission.extension?.open ? "text-emerald-600" : "text-stone-400"}`}
             >
               <Clock3 className="h-5 w-5" />
-              {submission.extension?.status === "requested" && <span className="absolute right-2.5 top-1/2 -mt-3 h-2 w-2 rounded-full bg-school-red" />}
             </button>
             <button
               type="button"
@@ -2392,11 +2388,11 @@ function SubmissionList({
         />
       )}
       {lateWork && (
-        <LateWorkDialog
+        <OpenForStudentsDialog
           assignment={assignment}
-          submission={lateWork}
           subject={subject}
           section={section}
+          initialIds={lateWork}
           onClose={() => setLateWork(null)}
           onDone={(message) => {
             setNotice(message);
@@ -2408,46 +2404,65 @@ function SubmissionList({
   );
 }
 
-// One line about a student's late work: their request, or what the teacher set.
+// One line about what the teacher set for this student.
 function extensionLabel(extension) {
-  if (extension.status === "requested") return "Asked for more time";
-  if (extension.status === "approved") return extension.open ? `Open for them until ${extension.openUntilText}` : `Extra time ended ${extension.openUntilText}`;
-  if (extension.status === "rejected") return "Request for more time declined";
+  if (extension.status === "open") return extension.open ? `Open for them until ${extension.openUntilText}` : `Extra time ended ${extension.openUntilText}`;
   return "Closed for this student";
 }
 
-// Late work for one student: answer their request for more time (approve
-// with their own deadline, or decline), or open or close the assignment for
-// them without a request, or set them back to the class deadline.
-function LateWorkDialog({ assignment, submission, subject, section, onClose, onDone }) {
+// Late work, decided by the teacher: when a student gives a valid reason, the
+// teacher opens the assignment again for that student (or several, or the
+// whole class) until a new deadline. They can also close it for chosen
+// students, or set them back to the class deadline. `initialIds`: the
+// students ticked at first (one, from a row's clock button, or none).
+function OpenForStudentsDialog({ assignment, subject, section, initialIds, onClose, onDone }) {
   const { actions } = useTeacherData();
-  const extension = submission.extension;
-  const requested = extension?.status === "requested";
+  const students = assignment.submissions;
+  const turnedIn = (student) => Boolean(student.submittedAtTime);
+  const [chosen, setChosen] = useState(() => new Set(initialIds));
   const [openUntil, setOpenUntil] = useState(() => toDateTimeInput(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000)));
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState("");
   const [error, setError] = useState("");
-  const turnedIn = Boolean(submission.submittedAtTime);
+  const notSubmitted = students.filter((student) => !turnedIn(student));
+  const picked = students.filter((student) => chosen.has(student.id));
+  const toOpen = picked.filter((student) => !turnedIn(student));
+  const allPicked = notSubmitted.length > 0 && notSubmitted.every((student) => chosen.has(student.id));
 
-  const save = async (action, message) => {
-    if (["approve", "open"].includes(action) && !isFutureDeadline(openUntil)) return setError("The new deadline must be later than now.");
+  const toggle = (id) =>
+    setChosen((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const save = async (action) => {
+    const ids = (action === "open" ? toOpen : picked).map((student) => student.id);
+    if (!ids.length) return setError(action === "open" ? "Tick the students who have not submitted yet." : "Tick at least one student.");
+    if (action === "open" && !isFutureDeadline(openUntil)) return setError("The new deadline must be later than now.");
     setSaving(action);
     setError("");
     try {
-      await actions.setExtension(assignment.id, submission.id, action, { openUntil, note: note.trim() });
-      onDone(message);
+      const { count } = await actions.setExtensions(assignment.id, ids, action, { openUntil, note: note.trim() });
+      const who = plural(count, "student");
+      onDone({
+        open: `${assignment.title} is open again for ${who}. They were notified.`,
+        close: `${assignment.title} is closed for ${who}.`,
+        clear: `${who} follow the class deadline again.`,
+      }[action]);
     } catch (saveError) {
       setError(saveError.message);
       setSaving("");
     }
   };
 
-  const button = (action, label, message, primary = false) => (
+  const button = (action, label, primary = false, disabled = false) => (
     <button
       type="button"
-      disabled={Boolean(saving)}
-      onClick={() => save(action, message)}
-      className={primary ? adminPrimaryButton : adminSecondaryButton}
+      disabled={Boolean(saving) || disabled}
+      onClick={() => save(action)}
+      className={`${primary ? adminPrimaryButton : adminSecondaryButton} disabled:opacity-50`}
     >
       {saving === action ? "Saving..." : label}
     </button>
@@ -2456,57 +2471,62 @@ function LateWorkDialog({ assignment, submission, subject, section, onClose, onD
   return (
     <AdminModal
       eyebrow={`${subject.name} / ${section.name}`}
-      title={requested ? `${submission.name} asked for more time` : `Late work for ${submission.name}`}
+      title="Open or close for students"
       onClose={onClose}
+      wide
       footer={
         <>
           <button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button>
-          {requested ? (
-            <>
-              {button("reject", "Decline", `${submission.name}'s request was declined.`)}
-              {button("approve", "Approve", `${submission.name} can submit until the new deadline.`, true)}
-            </>
-          ) : (
-            <>
-              {extension && button("clear", "Back to class deadline", `${submission.name} follows the class deadline again.`)}
-              {extension?.status !== "closed" && button("close", "Close for this student", `${assignment.title} is closed for ${submission.name}.`)}
-              {!turnedIn && button("open", "Open for this student", `${assignment.title} is open for ${submission.name} until the new deadline.`, true)}
-            </>
-          )}
+          {button("clear", "Back to class deadline", false, !picked.some((student) => student.extension))}
+          {button("close", picked.length ? `Close for ${plural(picked.length, "student")}` : "Close", false, !picked.length)}
+          {button("open", toOpen.length ? `Open for ${plural(toOpen.length, "student")}` : "Open", true, !toOpen.length)}
         </>
       }
     >
       <div className="space-y-4">
         <p className="text-sm text-stone-600">
-          Class deadline: <b>{assignment.due}</b> · {assignment.allowLate ? "late work accepted (marked late)" : "closes at the deadline"}
+          Class deadline: <b>{assignment.due}</b> · {assignment.allowLate ? "late work accepted (marked late)" : "closes at the deadline"}.
+          {" "}When a student gives you a valid reason, tick them and open the assignment again just for them.
         </p>
-        {extension && !requested && (
-          <p className="rounded-xl bg-stone-50 px-3 py-2.5 text-sm text-stone-700">Now: {extensionLabel(extension)}</p>
-        )}
-        {extension?.reason && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-amber-800">Reason given</p>
-            <p className="mt-1 whitespace-pre-wrap text-sm text-stone-800">{extension.reason}</p>
-          </div>
-        )}
-        {(requested || !turnedIn) && (
-          <label className="block text-sm font-semibold text-stone-700">
-            {requested ? "If approved, they can submit until" : "Open for them until"}
-            <input type="datetime-local" value={openUntil} min={toDateTimeInput(new Date())} onChange={(event) => setOpenUntil(event.target.value)} className={adminFieldClass} />
-            <span className="mt-1 block text-xs font-normal text-stone-500">Only {submission.name} gets this deadline. Their work is still marked late.</span>
+        <div className="rounded-xl border border-stone-200">
+          <label className="flex items-center gap-3 border-b border-stone-100 bg-stone-50 px-4 py-2.5 text-sm font-semibold text-stone-800">
+            <input
+              type="checkbox"
+              checked={allPicked}
+              disabled={!notSubmitted.length}
+              onChange={() => setChosen(allPicked ? new Set() : new Set(notSubmitted.map((student) => student.id)))}
+              className="h-4 w-4 accent-school-red"
+            />
+            Everyone who has not submitted ({notSubmitted.length})
           </label>
-        )}
+          <ul className="max-h-72 divide-y divide-stone-100 overflow-y-auto">
+            {students.map((student) => (
+              <li key={student.id}>
+                <label className="flex cursor-pointer items-center gap-3 px-4 py-2.5 text-sm hover:bg-amber-50">
+                  <input type="checkbox" checked={chosen.has(student.id)} onChange={() => toggle(student.id)} className="h-4 w-4 accent-school-red" />
+                  <span className="min-w-0 flex-1 truncate font-semibold text-stone-800">{student.name}</span>
+                  <span className="shrink-0 text-xs text-stone-500">
+                    {turnedIn(student) ? "Submitted" : student.extension ? extensionLabel(student.extension) : student.status}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
         <label className="block text-sm font-semibold text-stone-700">
-          Note to the student <span className="font-normal text-stone-500">(optional, sent with the notification)</span>
-          <textarea rows="2" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} className={`${adminFieldClass} resize-none`} placeholder={requested ? "e.g. Please attach your medical certificate." : ""} />
+          Open for them until
+          <input type="datetime-local" value={openUntil} min={toDateTimeInput(new Date())} onChange={(event) => setOpenUntil(event.target.value)} className={adminFieldClass} />
+          <span className="mt-1 block text-xs font-normal text-stone-500">Only the ticked students get this deadline; their work is still marked late. Students who already submitted are skipped.</span>
         </label>
-        {turnedIn && !requested && <p className="text-xs text-stone-500">{submission.name} has already submitted, so there is nothing to open.</p>}
+        <label className="block text-sm font-semibold text-stone-700">
+          Note to the students <span className="font-normal text-stone-500">(optional, sent with the notification)</span>
+          <textarea rows="2" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} className={`${adminFieldClass} resize-none`} placeholder="e.g. Your excuse letter was accepted." />
+        </label>
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
       </div>
     </AdminModal>
   );
 }
-
 // Sends the same message to each student as a direct message (the teacher's
 // existing chat with them, or a new one), in one request to the server. Used
 // to remind students who have not submitted, or to talk to one student about
@@ -2565,7 +2585,6 @@ function submissionMatchesFilter(submission, filterBy) {
   if (filterBy === "Missing") return submission.status === "Missing";
   if (filterBy === "Late") return submission.isLate;
   if (filterBy === "Graded") return submission.status === "Graded";
-  if (filterBy === "Requests") return submission.extension?.status === "requested";
   return turnedIn && submission.status !== "Graded";
 }
 

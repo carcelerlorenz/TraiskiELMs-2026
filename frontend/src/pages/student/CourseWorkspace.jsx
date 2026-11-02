@@ -605,12 +605,11 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                         </span>
                       </div>
                     )}
-                    {selectedAssignment.score === null && !alreadySubmitted && (
-                      <LateWorkRequest
-                        key={selectedAssignment.id}
-                        assignment={selectedAssignment}
-                        onRequest={(reason) => actions.requestExtension(selectedAssignment.id, reason)}
-                      />
+                    {selectedAssignment.score === null && !alreadySubmitted && selectedAssignment.extension?.open && (
+                      <OpenedForYou extension={selectedAssignment.extension} />
+                    )}
+                    {selectedAssignment.closed && selectedAssignment.score === null && !alreadySubmitted && selectedAssignment.extension?.status !== "closed" && (
+                      <p className="mt-2 text-xs text-stone-500">If you have a valid reason, talk to your teacher. They can open it again for you.</p>
                     )}
                     {!selectedAssignment.closed && selectedAssignment.status === "Missing" && selectedAssignment.allowLate && (
                       <p className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-stone-600">Past due. Late submissions accepted.</p>
@@ -1072,87 +1071,17 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
 }
 
 // A module's handout or teacher material: View (in TraiSki) and Download.
-// Late work: ask for more time (with a reason) when the assignment closed at
-// the deadline, then see the teacher's answer.
-function LateWorkRequest({ assignment, onRequest }) {
-  const [asking, setAsking] = useState(false);
-  const [reason, setReason] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
-  const extension = assignment.extension;
-  const until = extension?.openUntil
-    ? formatSchoolDate(new Date(extension.openUntil), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
-    : "";
-
-  if (extension?.status === "requested") {
-    return (
-      <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-stone-700">
-        <b className="block text-stone-900">Request sent. Waiting for your teacher.</b>
-        <span className="mt-1 block">Your reason: “{extension.reason}”</span>
-      </div>
-    );
-  }
-  if (extension?.status === "approved" && extension.open) {
-    return (
-      <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-stone-700">
-        <b className="block text-emerald-800">You have more time: submit by {until}.</b>
-        {extension.note && <span className="mt-1 block">Your teacher: “{extension.note}”</span>}
-        <span className="mt-1 block text-xs text-stone-500">Your work will still be marked late.</span>
-      </div>
-    );
-  }
-  if (extension?.status === "rejected") {
-    return (
-      <div className="mt-4 rounded-xl border border-stone-200 bg-stone-50 p-4 text-sm text-stone-700">
-        <b className="block text-stone-900">Your request for more time was not approved.</b>
-        {extension.note && <span className="mt-1 block">Your teacher: “{extension.note}”</span>}
-      </div>
-    );
-  }
-  // Only a closed assignment (not one the teacher closed for this student) can be asked about.
-  if (!assignment.closed || extension?.status === "closed") return null;
-
-  const send = async () => {
-    if (reason.trim().length < 10) return setError("Write your reason (at least 10 characters).");
-    setSending(true);
-    setError("");
-    try {
-      await onRequest(reason.trim());
-    } catch (sendError) {
-      setError(sendError.message);
-      setSending(false);
-    }
-  };
-
-  return asking ? (
-    <div className="mt-4 rounded-xl border border-stone-200 p-4">
-      <label className="block text-sm font-semibold text-stone-800">
-        Why do you need more time?
-        <textarea
-          rows="3"
-          maxLength={500}
-          value={reason}
-          onChange={(event) => setReason(event.target.value)}
-          placeholder="e.g. I was sick from Oct 20 to 23 and have a medical certificate."
-          className="mt-2 w-full resize-none rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-sm font-normal text-stone-900 outline-none focus:border-school-red"
-        />
-      </label>
-      <p className="mt-1 text-xs text-stone-500">Your teacher reads this and decides. Give a real reason; you can ask only once.</p>
-      {error && <p className="mt-2 text-sm font-semibold text-school-red">{error}</p>}
-      <div className="mt-3 flex justify-end gap-2">
-        <button type="button" onClick={() => setAsking(false)} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-stone-600 hover:bg-stone-100">Cancel</button>
-        <button type="button" onClick={send} disabled={sending} className="rounded-xl bg-school-red px-4 py-2.5 text-sm font-bold text-white hover:bg-school-red-dark disabled:opacity-70">
-          {sending ? "Sending..." : "Send request"}
-        </button>
-      </div>
+// The teacher opened this assignment again for this student, until their own deadline.
+function OpenedForYou({ extension }) {
+  const until = formatSchoolDate(new Date(extension.openUntil), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return (
+    <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-stone-700">
+      <b className="block text-emerald-800">Your teacher opened this for you: submit by {until}.</b>
+      {extension.note && <span className="mt-1 block">Your teacher: “{extension.note}”</span>}
+      <span className="mt-1 block text-xs text-stone-500">Your work will still be marked late.</span>
     </div>
-  ) : (
-    <button type="button" onClick={() => setAsking(true)} className="mt-3 rounded-xl border border-school-red px-4 py-2.5 text-sm font-bold text-school-red hover:bg-red-50">
-      Ask for more time
-    </button>
   );
 }
-
 function ModuleFileRow({ icon: Icon, title, detail, busy, onView, onDownload }) {
   const action = "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold text-school-red hover:bg-red-50 disabled:opacity-60";
   return (

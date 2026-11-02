@@ -135,19 +135,18 @@ export function buildStudentData(overview) {
     const graded = submission?.status === "checked";
     const submitted = submission?.status === "pending";
     const allowLate = row.allow_late === undefined ? true : Boolean(row.allow_late);
-    // The teacher's answer to a request for more time, or their opening or
-    // closing of this assignment for this student (assignment_extensions).
+    // The teacher opened this assignment again for this student (until their
+    // own deadline) or closed it for them (assignment_extensions).
     const extensionRow = extensionByAssignment[row.assignment_id];
     const extension = extensionRow
       ? {
           status: extensionRow.status,
-          reason: extensionRow.reason ?? "",
           note: extensionRow.teacher_note ?? "",
           openUntil: extensionRow.open_until ?? null,
-          open: extensionRow.status === "approved" && new Date(extensionRow.open_until).getTime() > now,
+          open: extensionRow.status === "open" && new Date(extensionRow.open_until).getTime() > now,
         }
       : null;
-    // With approved extra time the student's own deadline counts.
+    // While opened for them, the student's own deadline counts.
     const overdue = new Date(extension?.open ? extension.openUntil : row.due_date).getTime() < now;
     return {
       id: row.assignment_id,
@@ -163,8 +162,8 @@ export function buildStudentData(overview) {
           : overdue ? "Missing" : "To submit",
       allowLate,
       extension,
-      // Past the deadline with late work not accepted (and no extra time), or
-      // closed by the teacher for this student: nothing more can be sent.
+      // Past the deadline with late work not accepted (and not opened again
+      // for them), or closed by the teacher for them: nothing more can be sent.
       closed: (extension?.status === "closed" || (overdue && !allowLate)) && !graded,
       score: graded && submission.score !== null ? Number(submission.score) : null,
       maxScore: row.max_points,
@@ -468,8 +467,6 @@ export const studentRequests = {
   overview: () => API.get("/student/overview").then((response) => response.data.data),
 
   // action: "draft" | "submit"; file: a File from an <input type="file"> or null to keep the saved one.
-  requestExtension: (assignmentId, reason) =>
-    API.post(`/student/assignments/${assignmentId}/extension-request`, { reason }),
   saveSubmission: async (assignmentId, { action, file, text }) => {
     const payload = { action };
     if (text !== undefined) payload.text = text;

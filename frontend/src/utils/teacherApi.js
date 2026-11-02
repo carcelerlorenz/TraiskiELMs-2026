@@ -58,18 +58,17 @@ function hasStudentWork(submission) {
 const joinedAfterDeadline = (student, assignment) =>
   Boolean(student.enrolledAt && assignment.due_date) && new Date(student.enrolledAt) > new Date(assignment.due_date);
 
-// A student's late-work row (assignment_extensions): asked for more time,
-// approved (open until their own deadline), rejected, or closed for them.
+// A student's row in assignment_extensions: the teacher opened the
+// assignment again for them (until their own deadline) or closed it for them.
 function toExtension(row) {
   if (!row) return null;
   return {
     status: row.status,
-    reason: row.reason ?? "",
     note: row.teacher_note ?? "",
     openUntil: row.open_until ?? null,
     openUntilText: row.open_until ? formatDateTime(row.open_until) : "",
-    // Approved and not over yet: the work is not missing, just not due.
-    open: row.status === "approved" && Boolean(row.open_until) && new Date(row.open_until) > new Date(),
+    // Opened and not over yet: the work is not missing, just not due.
+    open: row.status === "open" && Boolean(row.open_until) && new Date(row.open_until) > new Date(),
   };
 }
 
@@ -131,8 +130,6 @@ function summarizeAssignment(assignment, submissions) {
     submitted,
     missing: submissions.filter((item) => item.status === "Missing").length,
     late: submissions.filter((item) => item.isLate).length,
-    // Students waiting for an answer to their request for more time.
-    requests: submissions.filter((item) => item.extension?.status === "requested").length,
     graded,
     ungraded: submitted - graded,
   };
@@ -620,13 +617,15 @@ export const teacherRequests = {
       max_attempts: attempts ?? null,
     }),
   takeBackAssignment: (assignmentId) => API.patch(`/teacher/assignments/${assignmentId}/take-back`),
-  // action: approve | reject | open | close | clear; openUntil: a datetime-local value.
-  setExtension: (assignmentId, studentId, action, { openUntil, note } = {}) =>
-    API.put(`/teacher/assignments/${assignmentId}/extensions/${studentId}`, {
+  // action: open | close | clear for the chosen students; openUntil: a
+  // datetime-local value. Resolves to { count, skipped } (skipped: already submitted).
+  setExtensions: (assignmentId, studentIds, action, { openUntil, note } = {}) =>
+    API.put(`/teacher/assignments/${assignmentId}/extensions`, {
       action,
-      ...(openUntil && { open_until: fromDateTimeInput(openUntil) }),
+      student_ids: studentIds,
+      ...(action === "open" && { open_until: fromDateTimeInput(openUntil) }),
       ...(note && { note }),
-    }),
+    }).then((response) => response.data.data),
   // One request for all the students: { sent, skipped } (skipped = blocked chats).
   messageStudents: (assignmentId, studentIds, body) =>
     API.post(`/teacher/assignments/${assignmentId}/message`, { student_ids: studentIds, body }).then((response) => response.data.data),

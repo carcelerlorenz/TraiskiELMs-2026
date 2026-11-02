@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { CalendarClock, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck, Clock3 } from "lucide-react";
+import { CalendarClock, ChevronDown, CircleAlert, CircleCheck, ClipboardCheck } from "lucide-react";
 import { useTeacherData } from "../../contexts/teacherData";
 import { formatDateTime } from "../../utils/dateTime";
 
@@ -61,15 +61,8 @@ export default function TeacherTodo({ now, onOpenClass, openGroup, onOpenGroupCh
       .sort((a, b) => b.dueTime - a.dueTime)
       .map((item) => ({ ...item, count: item.assignment.missing, detail: `was due ${formatDue(item.dueTime)} · missing` }));
 
-    // Students who asked for more time and are waiting for an answer.
-    const requests = items
-      .filter((item) => item.assignment.requests > 0)
-      .map((item) => ({ ...item, count: item.assignment.requests, detail: "asked for more time · answer with the clock button" }));
-    const requestCount = requests.reduce((sum, item) => sum + item.count, 0);
-
     const submissionsToGrade = toGrade.reduce((sum, item) => sum + item.count, 0);
     return [
-      { key: "requests", icon: Clock3, label: `${plural(requestCount, "late work request")} to answer`, items: requests },
       { key: "grade", icon: ClipboardCheck, label: `${plural(submissionsToGrade, "submission")} to grade`, items: toGrade },
       { key: "due", icon: CalendarClock, label: `${plural(dueSoon.length, "assignment")} due in ${dueSoonDays} days`, items: dueSoon },
       { key: "missing", icon: CircleAlert, label: `${plural(missing.length, "assignment")} not handed in by some students`, items: missing },

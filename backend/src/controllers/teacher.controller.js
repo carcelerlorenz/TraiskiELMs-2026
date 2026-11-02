@@ -634,14 +634,14 @@ export async function archiveAssignment(req, res) {
 }
 
 
-// LATE WORK FOR ONE STUDENT. body { action, open_until?, note? }:
-//   approve  the student's request: open until open_until
-//   reject   the student's request (note: why, optional)
-//   open     open it for this student until open_until, without a request
-//   close    close it for this student (they cannot submit)
-//   clear    back to the class's deadline and late-work setting
-const extensionActions = ["approve", "reject", "open", "close", "clear"];
-export async function setExtension(req, res) {
+// OPEN OR CLOSE AN ASSIGNMENT FOR CHOSEN STUDENTS (late work when a student
+// gives the teacher a valid reason). body { student_ids, action, open_until?, note? }:
+//   open   they can submit until open_until (work is still marked late)
+//   close  they cannot submit
+//   clear  back to the class's deadline and late-work setting
+// Students who already submitted are skipped by "open".
+const extensionActions = ["open", "close", "clear"];
+export async function setExtensions(req, res) {
     try {
         const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
         if (!assignment) return notFound(res, "Assignment not found.");
@@ -649,63 +649,64 @@ export async function setExtension(req, res) {
         const { action } = req.body;
         if (!extensionActions.includes(action)) return badRequest(res, "Invalid action.");
 
-        const studentId = Number(req.params.studentId);
-        const [[student]] = await pool.query(
-            `SELECT u.first_name, u.last_name FROM class_enrollments e JOIN users u ON u.user_id = e.student_id
-             WHERE e.class_id = ? AND e.student_id = ?`,
-            [assignment.class_id, studentId]
+        const ids = [...new Set([].concat(req.body.student_ids ?? []).map(Number).filter(Number.isInteger))];
+        if (!ids.length) return badRequest(res, "Choose at least one student.");
+        const [enrolled] = await pool.query(
+            "SELECT student_id FROM class_enrollments WHERE class_id = ? AND student_id IN (?)",
+            [assignment.class_id, ids]
         );
-        if (!student) return notFound(res, "This student is not enrolled in the class.");
+        if (enrolled.length !== ids.length) return badRequest(res, "Choose students from this class.");
 
-        const [[current]] = await pool.query(
-            "SELECT status FROM assignment_extensions WHERE assignment_id = ? AND student_id = ?",
-            [assignment.assignment_id, studentId]
-        );
-        if (["approve", "reject"].includes(action) && current?.status !== "requested") {
-            return badRequest(res, "This student has no request waiting.");
+        const until = new Date(req.body.open_until);
+        if (action === "open") {
+            if (!req.body.open_until || Number.isNaN(until.getTime())) return badRequest(res, "Choose until when they can submit.");
+            if (until.getTime() <= Date.now()) return badRequest(res, "The new deadline must be later than now.");
         }
         const note = String(req.body.note ?? "").replace(/\s+/g, " ").trim().slice(0, 500) || null;
-        const until = new Date(req.body.open_until);
-        if (["approve", "open"].includes(action)) {
-            if (!req.body.open_until || Number.isNaN(until.getTime())) return badRequest(res, "Choose until when the student can submit.");
-            if (until.getTime() <= Date.now()) return badRequest(res, "The new deadline must be later than now.");
+
+        // Opening is for students who still have nothing handed in.
+        let students = ids;
+        if (action === "open") {
+            const [done] = await pool.query(
+                "SELECT student_id FROM submissions WHERE assignment_id = ? AND student_id IN (?) AND status <> 'draft'",
+                [assignment.assignment_id, ids]
+            );
+            const submitted = new Set(done.map((row) => row.student_id));
+            students = ids.filter((id) => !submitted.has(id));
+            if (!students.length) return badRequest(res, "These students already submitted this assignment.");
         }
 
         if (action === "clear") {
-            await pool.query("DELETE FROM assignment_extensions WHERE assignment_id = ? AND student_id = ?", [assignment.assignment_id, studentId]);
+            await pool.query("DELETE FROM assignment_extensions WHERE assignment_id = ? AND student_id IN (?)", [assignment.assignment_id, students]);
         } else {
-            const status = { approve: "approved", open: "approved", reject: "rejected", close: "closed" }[action];
             await pool.query(
                 `INSERT INTO assignment_extensions (assignment_id, student_id, status, open_until, teacher_note, decided_at, decided_by)
-                 VALUES (?, ?, ?, ?, ?, NOW(), ?)
+                 VALUES ?
                  ON DUPLICATE KEY UPDATE status = VALUES(status), open_until = VALUES(open_until),
                     teacher_note = VALUES(teacher_note), decided_at = NOW(), decided_by = VALUES(decided_by)`,
-                [assignment.assignment_id, studentId, status, status === "approved" ? until : null, note, req.user.user_id]
+                [students.map((id) => [assignment.assignment_id, id, action === "open" ? "open" : "closed", action === "open" ? until : null, note, new Date(), req.user.user_id])]
             );
         }
 
         const when = until.toLocaleString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-        const message = {
-            approve: `Your request for more time was approved. Submit by ${when}.`,
-            open: `Your teacher opened this assignment for you. Submit by ${when}.`,
-            reject: `Your request for more time was not approved.${note ? ` ${note}` : ""}`,
-            close: "Your teacher closed this assignment for you.",
-            clear: "Your teacher set this assignment back to the class deadline."
-        }[action];
-        await notifyUsers([studentId], {
+        await notifyUsers(students, {
             title: assignment.title,
-            message,
+            message: {
+                open: `Your teacher opened this assignment for you. Submit by ${when}.${note ? ` ${note}` : ""}`,
+                close: `Your teacher closed this assignment for you.${note ? ` ${note}` : ""}`,
+                clear: "Your teacher set this assignment back to the class deadline."
+            }[action],
             category: "Assignment",
             page: "Modules",
             courseCode: assignment.subject_code,
             courseTab: "Assignments"
         });
-        await logActivity(req, "Late work for one student", `${assignment.title} • ${student.first_name} ${student.last_name} • ${action}`, "Content");
+        await logActivity(req, `Assignment ${action === "clear" ? "set back to the class deadline" : `${action === "open" ? "opened" : "closed"}`} for students`, `${assignment.title} • ${students.length} student(s)`, "Content");
 
-        res.status(200).json({ success: true, message: "Saved." });
+        res.status(200).json({ success: true, message: "Saved.", data: { count: students.length, skipped: ids.length - students.length } });
     } catch (error) {
         if (dbErrorResponse(res, error)) return;
-        console.error("Set extension error:", error);
+        console.error("Set extensions error:", error);
         res.status(500).json({ success: false, message: "Failed to save." });
     }
 }

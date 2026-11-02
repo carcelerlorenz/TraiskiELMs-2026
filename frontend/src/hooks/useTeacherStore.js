@@ -105,8 +105,14 @@ export default function useTeacherStore(sessionKey) {
         run(() => teacherRequests.archiveAssignment(assignmentId), "Failed to archive the assignment."),
       giveAssignment: (assignmentId, details) =>
         run(() => teacherRequests.giveAssignment(assignmentId, details), "Failed to give the assignment."),
-      setExtension: (assignmentId, studentId, action, details) =>
-        run(() => teacherRequests.setExtension(assignmentId, studentId, action, details), "Failed to save."),
+      // Resolves to { count, skipped }.
+      setExtensions: async (assignmentId, studentIds, action, details) => {
+        let result;
+        await run(async () => {
+          result = await teacherRequests.setExtensions(assignmentId, studentIds, action, details);
+        }, "Failed to save.");
+        return result;
+      },
       takeBackAssignment: (assignmentId) =>
         run(() => teacherRequests.takeBackAssignment(assignmentId), "Failed to take back the assignment."),
       saveQuizSettings: (lessonId, settings) =>

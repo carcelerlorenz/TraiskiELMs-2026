@@ -17,7 +17,7 @@ import {
     saveModuleCover,
     saveModuleHandout,
     saveQuizSettings,
-    setExtension,
+    setExtensions,
     setTermHidden,
     takeBackAssignment,
     updateAssignment,
@@ -38,7 +38,7 @@ router.patch("/assignments/:id/give", giveAssignment);
 router.patch("/assignments/:id/take-back", takeBackAssignment);
 router.post("/assignments/:id/message", messageStudents);
 router.put("/assignments/:id/grades/:studentId", saveGrade);
-router.put("/assignments/:id/extensions/:studentId", setExtension);
+router.put("/assignments/:id/extensions", setExtensions);
 router.post("/classes/:classId/modules", createModule);
 router.put("/classes/:classId/hidden-terms/:period", setTermHidden);
 router.put("/modules/:id", updateModule);
