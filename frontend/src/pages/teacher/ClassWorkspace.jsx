@@ -1399,6 +1399,7 @@ function ModulesPanel({ modules, subject, section, actions, classOptions, module
                 description: form.description.trim(),
                 lessons: form.lessons.split("\n").map((line) => line.trim()).filter(Boolean),
                 grading_period: form.gradingPeriod,
+                references: form.references,
               }, form.cover);
             } else {
               await actions.createModule(section.id, form);
@@ -1419,6 +1420,7 @@ function ModuleForm({ module, subject, section, onClose, onSave }) {
     title: module.title ?? "",
     description: module.description ?? "",
     lessons: (module.lessons ?? []).join("\n"),
+    references: (module.references ?? []).join("\n"),
     gradingPeriod: module.gradingPeriod ?? currentGradingPeriod(),
     published: false,
     // undefined: keep the cover; null: remove it; a data URL: the new one.
@@ -1469,6 +1471,17 @@ function ModuleForm({ module, subject, section, onClose, onSave }) {
           label={subjectInitials(subject.name)}
         />
         <label className="block text-sm font-semibold text-stone-700">Lessons <span className="font-normal text-stone-500">(one per line)</span><textarea maxLength={5000} rows="5" value={form.lessons} onChange={update("lessons")} className={`${adminFieldClass} resize-none`} placeholder={"1.1 Lesson Guide\n1.2 Learning Activity"} /></label>
+        <label className="block text-sm font-semibold text-stone-700">
+          References <span className="font-normal text-stone-500">(one per line; shown to students at the end of the module)</span>
+          <textarea
+            maxLength={6000}
+            rows="4"
+            value={form.references}
+            onChange={update("references")}
+            className={`${adminFieldClass} resize-none`}
+            placeholder={"e.g. Department of Education. Earth and Life Science Learner's Material.\nhttps://www.phivolcs.dost.gov.ph"}
+          />
+        </label>
         {!module.id && <label className="flex items-center gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-700"><input type="checkbox" checked={form.published} onChange={update("published")} className="h-4 w-4 accent-school-red" />Publish now so students can see it</label>}
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
       </div>

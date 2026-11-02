@@ -244,6 +244,8 @@ export function buildStudentData(overview) {
       number: list.length + 1,
       title: row.title,
       description: row.description ?? "",
+      // The sources the teacher used, shown at the end of the module.
+      references: row.reference_list ? row.reference_list.split("\n") : [],
       term: row.grading_period,
       position: row.position,
       // Set when the teacher uploaded a cover picture (changes with it).

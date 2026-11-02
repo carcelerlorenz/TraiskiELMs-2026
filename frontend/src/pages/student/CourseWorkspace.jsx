@@ -37,6 +37,7 @@ import MyMastery from "./MyMastery";
 import ModuleCard, { PeriodHeading } from "../../components/ModuleCard";
 import { RubricBreakdown, RubricTable } from "../../components/RubricView";
 import { QuizReview, QuizTaker } from "../../components/QuizView";
+import ModuleReferences from "../../components/ModuleReferences";
 import { groupByPeriod, moduleCoverSrc, subjectInitials } from "../../utils/moduleCovers";
 import { countWords } from "../../utils/sharedApi";
 import { plural } from "../../utils/plural";
@@ -559,6 +560,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                                 </div>
                               </>
                             )}
+                            <ModuleReferences references={module.references} className="m-3" />
                           </div>
                         </ModuleCard>
                       );

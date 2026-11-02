@@ -277,6 +277,8 @@ export function buildTeacherData(overview) {
       number: list.length + 1,
       title: row.title,
       description: row.description ?? "",
+      // The sources of the module's materials, one per line.
+      references: row.reference_list ? row.reference_list.split("\n") : [],
       lessons: Array.isArray(row.lessons) ? row.lessons : [],
       sections: sectionsByModule[row.module_id] ?? [],
       handout: row.handout_name ? { name: row.handout_name, size: row.handout_size } : null,
@@ -718,5 +720,6 @@ function modulePayload(form) {
     lessons: form.lessons.split("\n").map((line) => line.trim()).filter(Boolean),
     grading_period: form.gradingPeriod,
     published: Boolean(form.published),
+    references: form.references,
   };
 }

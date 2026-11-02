@@ -133,7 +133,7 @@ export async function getOverview(req, res) {
 
         // Published modules, except those in a term the teacher has hidden.
         const [modules] = await pool.query(
-            `SELECT m.module_id, m.class_id, m.title, m.description, m.position, m.grading_period, m.handout_name, m.handout_size,
+            `SELECT m.module_id, m.class_id, m.title, m.description, m.reference_list, m.position, m.grading_period, m.handout_name, m.handout_size,
                     LEFT(MD5(m.cover_path), 12) AS cover_version
              FROM modules m
              WHERE m.class_id IN (?) AND m.published = 1 AND m.status = 'visible'

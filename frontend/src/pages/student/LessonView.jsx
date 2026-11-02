@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { lessonIcons } from "./lessonIcons";
 import LessonBlocks from "../../components/LessonBlocks";
+import ModuleReferences from "../../components/ModuleReferences";
 import { useStudentData } from "../../contexts/studentData";
 import { studentRequests, studentStatusLabel } from "../../utils/studentApi";
 import { apiErrorMessage } from "../../utils/adminApi";
@@ -439,6 +440,8 @@ function LessonView({ module, lessonId, onBack, onOpenLesson, onOpenAssignment }
             {data.reading && data.reading.min_seconds > 0 && (
               <ReadingFinish key={lessonId} lessonId={lessonId} done={lesson.done} />
             )}
+            {/* The module's sources, on its last page. */}
+            {!next && <ModuleReferences references={module.references} className="mt-6" />}
           </>
         )}
       </div>

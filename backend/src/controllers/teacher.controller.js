@@ -98,6 +98,17 @@ async function notifyModulePublished(classId, title) {
     });
 }
 
+// A module's references, one per line (up to 20, each up to 300
+// characters), or null when there are none.
+function cleanReferences(value) {
+    const lines = String(value ?? "")
+        .split("\n")
+        .map((line) => line.replace(/\s+/g, " ").trim().slice(0, 300))
+        .filter(Boolean)
+        .slice(0, 20);
+    return lines.length ? lines.join("\n") : null;
+}
+
 function cleanLessons(lessons) {
     return (Array.isArray(lessons) ? lessons : [])
         .map((lesson) => String(lesson).trim())
@@ -199,7 +210,7 @@ export async function getOverview(req, res) {
         );
 
         const [modules] = await pool.query(
-            `SELECT module_id, class_id, title, description, lessons, position, grading_period, published, status,
+            `SELECT module_id, class_id, title, description, reference_list, lessons, position, grading_period, published, status,
                     handout_name, handout_size, LEFT(MD5(cover_path), 12) AS cover_version
              FROM modules
              WHERE class_id IN (?) AND status <> 'archived'
@@ -897,12 +908,13 @@ export async function createModule(req, res) {
         try {
             await connection.beginTransaction();
             const [result] = await connection.query(
-                `INSERT INTO modules (class_id, title, description, lessons, position, grading_period, published, created_by)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                `INSERT INTO modules (class_id, title, description, reference_list, lessons, position, grading_period, published, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     classRecord.class_id,
                     req.body.title.trim(),
                     req.body.description || null,
+                    cleanReferences(req.body.references),
                     JSON.stringify(lessons),
                     last.position + 1,
                     req.body.grading_period || currentGradingPeriod(),
@@ -960,6 +972,10 @@ export async function updateModule(req, res) {
         if (req.body.description !== undefined) {
             fields.push("description = ?");
             values.push(req.body.description || null);
+        }
+        if (req.body.references !== undefined) {
+            fields.push("reference_list = ?");
+            values.push(cleanReferences(req.body.references));
         }
         let lessons = req.body.lessons === undefined ? null : cleanLessons(req.body.lessons);
         if (lessons) {
