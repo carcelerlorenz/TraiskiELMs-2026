@@ -10,6 +10,7 @@ import { handoutExtensions, removeUpload, resolveUpload, saveUpload, UploadError
 import { saveCoverImage } from "../utils/images.js";
 import { attachRubrics, cleanRubric, rescaleRubric, rubricScores, syncActivityPoints } from "../utils/rubric.js";
 import { rejectInappropriate } from "../utils/profanity.js";
+import { extensionColumns } from "../utils/extensions.js";
 
 // Returns the class if it is active and taught (or co-taught) by this teacher, otherwise null.
 async function findOwnClass(teacherId, classId) {
@@ -114,7 +115,7 @@ export async function getOverview(req, res) {
         if (classIds.length === 0) {
             return res.status(200).json({
                 success: true,
-                data: { classes: [], roster: [], assignments: [], submissions: [], modules: [], announcements: [], hiddenTerms: [], lessonProgress: [], moduleCompletions: [], materials: [], competencies: [], attempts: [] }
+                data: { classes: [], roster: [], assignments: [], submissions: [], extensions: [], modules: [], announcements: [], hiddenTerms: [], lessonProgress: [], moduleCompletions: [], materials: [], competencies: [], attempts: [] }
             });
         }
 
@@ -147,6 +148,11 @@ export async function getOverview(req, res) {
                  WHERE assignment_id IN (?) AND status <> 'draft'`,
                 [assignmentIds]
             )
+            : [[]];
+
+        // Late-work requests and per-student openings and closings.
+        const [extensions] = assignmentIds.length
+            ? await pool.query(`SELECT ${extensionColumns} FROM assignment_extensions WHERE assignment_id IN (?)`, [assignmentIds])
             : [[]];
 
         // Earlier attempts of these submissions (kept when a student submits again).
@@ -253,7 +259,7 @@ export async function getOverview(req, res) {
 
         res.status(200).json({
             success: true,
-            data: { classes, roster, assignments, submissions, modules, archivedModules, lessons, announcements, hiddenTerms, lessonProgress, moduleCompletions, materials, competencies, attempts }
+            data: { classes, roster, assignments, submissions, extensions, modules, archivedModules, lessons, announcements, hiddenTerms, lessonProgress, moduleCompletions, materials, competencies, attempts }
         });
 
     } catch (error) {
@@ -624,6 +630,83 @@ export async function archiveAssignment(req, res) {
             success: false,
             message: "Failed to archive assignment."
         });
+    }
+}
+
+
+// LATE WORK FOR ONE STUDENT. body { action, open_until?, note? }:
+//   approve  the student's request: open until open_until
+//   reject   the student's request (note: why, optional)
+//   open     open it for this student until open_until, without a request
+//   close    close it for this student (they cannot submit)
+//   clear    back to the class's deadline and late-work setting
+const extensionActions = ["approve", "reject", "open", "close", "clear"];
+export async function setExtension(req, res) {
+    try {
+        const assignment = await findOwnAssignment(req.user.user_id, req.params.id);
+        if (!assignment) return notFound(res, "Assignment not found.");
+        if (!assignment.assigned_at) return badRequest(res, "Give this assignment to the class first.");
+        const { action } = req.body;
+        if (!extensionActions.includes(action)) return badRequest(res, "Invalid action.");
+
+        const studentId = Number(req.params.studentId);
+        const [[student]] = await pool.query(
+            `SELECT u.first_name, u.last_name FROM class_enrollments e JOIN users u ON u.user_id = e.student_id
+             WHERE e.class_id = ? AND e.student_id = ?`,
+            [assignment.class_id, studentId]
+        );
+        if (!student) return notFound(res, "This student is not enrolled in the class.");
+
+        const [[current]] = await pool.query(
+            "SELECT status FROM assignment_extensions WHERE assignment_id = ? AND student_id = ?",
+            [assignment.assignment_id, studentId]
+        );
+        if (["approve", "reject"].includes(action) && current?.status !== "requested") {
+            return badRequest(res, "This student has no request waiting.");
+        }
+        const note = String(req.body.note ?? "").replace(/\s+/g, " ").trim().slice(0, 500) || null;
+        const until = new Date(req.body.open_until);
+        if (["approve", "open"].includes(action)) {
+            if (!req.body.open_until || Number.isNaN(until.getTime())) return badRequest(res, "Choose until when the student can submit.");
+            if (until.getTime() <= Date.now()) return badRequest(res, "The new deadline must be later than now.");
+        }
+
+        if (action === "clear") {
+            await pool.query("DELETE FROM assignment_extensions WHERE assignment_id = ? AND student_id = ?", [assignment.assignment_id, studentId]);
+        } else {
+            const status = { approve: "approved", open: "approved", reject: "rejected", close: "closed" }[action];
+            await pool.query(
+                `INSERT INTO assignment_extensions (assignment_id, student_id, status, open_until, teacher_note, decided_at, decided_by)
+                 VALUES (?, ?, ?, ?, ?, NOW(), ?)
+                 ON DUPLICATE KEY UPDATE status = VALUES(status), open_until = VALUES(open_until),
+                    teacher_note = VALUES(teacher_note), decided_at = NOW(), decided_by = VALUES(decided_by)`,
+                [assignment.assignment_id, studentId, status, status === "approved" ? until : null, note, req.user.user_id]
+            );
+        }
+
+        const when = until.toLocaleString("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+        const message = {
+            approve: `Your request for more time was approved. Submit by ${when}.`,
+            open: `Your teacher opened this assignment for you. Submit by ${when}.`,
+            reject: `Your request for more time was not approved.${note ? ` ${note}` : ""}`,
+            close: "Your teacher closed this assignment for you.",
+            clear: "Your teacher set this assignment back to the class deadline."
+        }[action];
+        await notifyUsers([studentId], {
+            title: assignment.title,
+            message,
+            category: "Assignment",
+            page: "Modules",
+            courseCode: assignment.subject_code,
+            courseTab: "Assignments"
+        });
+        await logActivity(req, "Late work for one student", `${assignment.title} • ${student.first_name} ${student.last_name} • ${action}`, "Content");
+
+        res.status(200).json({ success: true, message: "Saved." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Set extension error:", error);
+        res.status(500).json({ success: false, message: "Failed to save." });
     }
 }
 

@@ -105,6 +105,8 @@ export default function useTeacherStore(sessionKey) {
         run(() => teacherRequests.archiveAssignment(assignmentId), "Failed to archive the assignment."),
       giveAssignment: (assignmentId, details) =>
         run(() => teacherRequests.giveAssignment(assignmentId, details), "Failed to give the assignment."),
+      setExtension: (assignmentId, studentId, action, details) =>
+        run(() => teacherRequests.setExtension(assignmentId, studentId, action, details), "Failed to save."),
       takeBackAssignment: (assignmentId) =>
         run(() => teacherRequests.takeBackAssignment(assignmentId), "Failed to take back the assignment."),
       saveQuizSettings: (lessonId, settings) =>

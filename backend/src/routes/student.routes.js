@@ -8,6 +8,7 @@ import {
     getLesson,
     getModuleCover,
     getOverview,
+    requestExtension,
     saveSubmission,
     startQuiz,
     submitQuiz
@@ -20,6 +21,7 @@ const router = express.Router();
 router.get("/overview", authenticateToken, requireRole("student"), getOverview);
 // The 15 MB body limit for this route is set in app.js.
 router.put("/assignments/:id/submission", authenticateToken, requireRole("student"), saveSubmission);
+router.post("/assignments/:id/extension-request", authenticateToken, requireRole("student"), requestExtension);
 router.get("/submissions/:id/file", authenticateToken, downloadSubmissionFile);
 router.get("/submissions/:id/attempts/:attemptNo/file", authenticateToken, downloadSubmissionFile);
 router.get("/modules/:id/handout", authenticateToken, downloadModuleHandout);

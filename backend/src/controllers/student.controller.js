@@ -3,6 +3,8 @@ import { dbErrorResponse } from "../utils/dbErrors.js";
 import { contentTypeFor, removeUpload, resolveUpload, saveUpload, UploadError, uploadOnDisk } from "../utils/files.js";
 import { getClassTeacherIds, notifyUsers } from "../utils/notify.js";
 import { attachRubrics } from "../utils/rubric.js";
+import { extensionColumns, submissionWindow } from "../utils/extensions.js";
+import { rejectInappropriate } from "../utils/profanity.js";
 
 // An assignment a whose deadline passed before the student (enrollment e)
 // joined the class, and that they never started: it is excused, so it does
@@ -53,7 +55,7 @@ export async function getOverview(req, res) {
         );
 
         const classIds = classes.map((item) => item.class_id);
-        const empty = { me, classes, assignments: [], submissions: [], modules: [], lessons: [], lessonProgress: [], moduleCompletions: [], materials: [], announcements: [], classmates: [] };
+        const empty = { me, classes, assignments: [], submissions: [], extensions: [], modules: [], lessons: [], lessonProgress: [], moduleCompletions: [], materials: [], announcements: [], classmates: [] };
 
         // School-wide announcements apply even before the student has classes.
         const [schoolAnnouncements] = await pool.query(
@@ -89,6 +91,14 @@ export async function getOverview(req, res) {
                  FROM submissions s
                  LEFT JOIN users g ON g.user_id = s.checked_by
                  WHERE s.student_id = ? AND s.assignment_id IN (?)`,
+                [studentId, assignments.map((item) => item.assignment_id)]
+            )
+            : [[]];
+
+        // Late-work requests and the teacher's per-student openings and closings.
+        const [extensions] = assignments.length
+            ? await pool.query(
+                `SELECT ${extensionColumns} FROM assignment_extensions WHERE student_id = ? AND assignment_id IN (?)`,
                 [studentId, assignments.map((item) => item.assignment_id)]
             )
             : [[]];
@@ -182,6 +192,7 @@ export async function getOverview(req, res) {
                 classes,
                 assignments,
                 submissions,
+                extensions,
                 modules,
                 lessons,
                 lessonProgress,
@@ -231,13 +242,13 @@ export async function saveSubmission(req, res) {
         if (!assignment) {
             return res.status(404).json({ success: false, message: "Assignment not found." });
         }
-        const late = Boolean(assignment.due_date) && new Date(assignment.due_date).getTime() < Date.now();
-        if (late && !assignment.allow_late) {
-            return res.status(400).json({
-                success: false,
-                message: "Past due. Late submissions not accepted."
-            });
-        }
+        // Open, or closed at the deadline unless the teacher gave this student more time.
+        const [[extension]] = await pool.query(
+            "SELECT status, open_until FROM assignment_extensions WHERE assignment_id = ? AND student_id = ?",
+            [assignment.assignment_id, studentId]
+        );
+        const { open, late, message } = submissionWindow(assignment, extension);
+        if (!open) return res.status(400).json({ success: false, message });
 
         const [[existing]] = await pool.query(
             `SELECT submission_id, status, attempts, file_name, file_path, file_type, file_size, submission_text, submitted_at, late
@@ -380,6 +391,71 @@ export async function saveSubmission(req, res) {
             success: false,
             message: "Failed to save."
         });
+    }
+}
+
+
+// ASK FOR MORE TIME on an assignment that closed at the deadline.
+// body: { reason } (10 to 500 characters). The class's teachers decide.
+export async function requestExtension(req, res) {
+    try {
+        const studentId = req.user.user_id;
+        const reason = String(req.body.reason ?? "").replace(/\s+/g, " ").trim();
+        if (reason.length < 10) return res.status(400).json({ success: false, message: "Write your reason (at least 10 characters)." });
+        if (reason.length > 500) return res.status(400).json({ success: false, message: "Reason: maximum 500 characters." });
+
+        const [[assignment]] = await pool.query(
+            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.allow_late, c.name AS class_name, s.subject_code
+             FROM assignments a
+             JOIN classes c ON c.class_id = a.class_id
+             JOIN subjects s ON s.subject_id = c.subject_id
+             JOIN class_enrollments e ON e.class_id = c.class_id AND e.student_id = ?
+             WHERE a.assignment_id = ? AND a.status = 'visible' AND a.assigned_at IS NOT NULL AND c.status = 'active'`,
+            [studentId, req.params.id]
+        );
+        if (!assignment) return res.status(404).json({ success: false, message: "Assignment not found." });
+
+        const [[extension]] = await pool.query(
+            "SELECT status, open_until FROM assignment_extensions WHERE assignment_id = ? AND student_id = ?",
+            [assignment.assignment_id, studentId]
+        );
+        if (extension?.status === "requested") return res.status(400).json({ success: false, message: "You already asked. Wait for your teacher's answer." });
+        if (extension?.status === "rejected") return res.status(400).json({ success: false, message: "Your teacher already answered this request." });
+        if (extension?.status === "closed") return res.status(400).json({ success: false, message: "Your teacher closed this assignment for you." });
+        if (submissionWindow(assignment, extension).open) {
+            return res.status(400).json({ success: false, message: "This assignment is still open. You can submit it now." });
+        }
+        const [[work]] = await pool.query(
+            "SELECT status FROM submissions WHERE assignment_id = ? AND student_id = ?",
+            [assignment.assignment_id, studentId]
+        );
+        if (work && work.status !== "draft") return res.status(400).json({ success: false, message: "You already submitted this assignment." });
+
+        if (await rejectInappropriate(req, res, "Late work request", reason)) return;
+
+        await pool.query(
+            `INSERT INTO assignment_extensions (assignment_id, student_id, status, reason, requested_at)
+             VALUES (?, ?, 'requested', ?, NOW())
+             ON DUPLICATE KEY UPDATE status = 'requested', reason = VALUES(reason), requested_at = NOW(),
+                open_until = NULL, teacher_note = NULL, decided_at = NULL, decided_by = NULL`,
+            [assignment.assignment_id, studentId, reason]
+        );
+
+        const [[student]] = await pool.query("SELECT first_name, last_name FROM users WHERE user_id = ?", [studentId]);
+        await notifyUsers(await getClassTeacherIds(assignment.class_id), {
+            title: `${assignment.class_name} • ${assignment.subject_code}`,
+            message: `${student.first_name} ${student.last_name} asked for more time on ${assignment.title}: “${reason}”`,
+            category: "Assignment",
+            page: "Assignments",
+            classId: assignment.class_id,
+            assignmentId: assignment.assignment_id
+        });
+
+        res.status(200).json({ success: true, message: "Request sent. Your teacher will answer it." });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Late work request error:", error);
+        res.status(500).json({ success: false, message: "Failed to send the request." });
     }
 }
 

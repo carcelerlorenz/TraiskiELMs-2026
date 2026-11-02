@@ -58,13 +58,30 @@ function hasStudentWork(submission) {
 const joinedAfterDeadline = (student, assignment) =>
   Boolean(student.enrolledAt && assignment.due_date) && new Date(student.enrolledAt) > new Date(assignment.due_date);
 
-function toSubmission(student, record, assignment, previousAttempts = []) {
+// A student's late-work row (assignment_extensions): asked for more time,
+// approved (open until their own deadline), rejected, or closed for them.
+function toExtension(row) {
+  if (!row) return null;
+  return {
+    status: row.status,
+    reason: row.reason ?? "",
+    note: row.teacher_note ?? "",
+    openUntil: row.open_until ?? null,
+    openUntilText: row.open_until ? formatDateTime(row.open_until) : "",
+    // Approved and not over yet: the work is not missing, just not due.
+    open: row.status === "approved" && Boolean(row.open_until) && new Date(row.open_until) > new Date(),
+  };
+}
+
+function toSubmission(student, record, assignment, previousAttempts = [], extensionRow = null) {
+  const extension = toExtension(extensionRow);
   if (!record) {
     const beforeDeadline = Boolean(assignment.due_date) && new Date(assignment.due_date) > new Date();
     return {
       id: student.user_id,
       name: student.name,
-      status: beforeDeadline ? "Not submitted" : "Missing",
+      extension,
+      status: beforeDeadline || extension?.open ? "Not submitted" : "Missing",
       isLate: false,
       submittedAt: "-",
       fileName: null,
@@ -86,6 +103,7 @@ function toSubmission(student, record, assignment, previousAttempts = []) {
     id: student.user_id,
     submissionId: record.submission_id,
     name: student.name,
+    extension,
     // A grade entered without student work (e.g. from the gradebook) counts as graded.
     status: graded ? "Graded" : isLate ? "Late" : "Submitted",
     isLate,
@@ -113,6 +131,8 @@ function summarizeAssignment(assignment, submissions) {
     submitted,
     missing: submissions.filter((item) => item.status === "Missing").length,
     late: submissions.filter((item) => item.isLate).length,
+    // Students waiting for an answer to their request for more time.
+    requests: submissions.filter((item) => item.extension?.status === "requested").length,
     graded,
     ungraded: submitted - graded,
   };
@@ -141,6 +161,11 @@ export function buildTeacherData(overview) {
   const submissionsByAssignment = {};
   for (const row of overview.submissions) {
     (submissionsByAssignment[row.assignment_id] ??= {})[row.student_id] = row;
+  }
+
+  const extensionsByAssignment = {};
+  for (const row of overview.extensions ?? []) {
+    (extensionsByAssignment[row.assignment_id] ??= {})[row.student_id] = row;
   }
 
   const attemptsBySubmission = {};
@@ -203,7 +228,13 @@ export function buildTeacherData(overview) {
       // do not see it either), so they are left off unless they have work.
       roster
         .filter((student) => records[student.user_id] || !joinedAfterDeadline(student, row))
-        .map((student) => toSubmission(student, records[student.user_id], row, attemptsBySubmission[records[student.user_id]?.submission_id] ?? [])),
+        .map((student) => toSubmission(
+          student,
+          records[student.user_id],
+          row,
+          attemptsBySubmission[records[student.user_id]?.submission_id] ?? [],
+          extensionsByAssignment[row.assignment_id]?.[student.user_id],
+        )),
     );
     (assignmentsByClass[row.class_id] ??= []).push(assignment);
     assignmentById[row.assignment_id] = assignment;
@@ -551,6 +582,7 @@ export const emptyOverview = {
   roster: [],
   assignments: [],
   submissions: [],
+  extensions: [],
   modules: [],
   lessons: [],
   announcements: [],
@@ -588,6 +620,13 @@ export const teacherRequests = {
       max_attempts: attempts ?? null,
     }),
   takeBackAssignment: (assignmentId) => API.patch(`/teacher/assignments/${assignmentId}/take-back`),
+  // action: approve | reject | open | close | clear; openUntil: a datetime-local value.
+  setExtension: (assignmentId, studentId, action, { openUntil, note } = {}) =>
+    API.put(`/teacher/assignments/${assignmentId}/extensions/${studentId}`, {
+      action,
+      ...(openUntil && { open_until: fromDateTimeInput(openUntil) }),
+      ...(note && { note }),
+    }),
   // One request for all the students: { sent, skipped } (skipped = blocked chats).
   messageStudents: (assignmentId, studentIds, body) =>
     API.post(`/teacher/assignments/${assignmentId}/message`, { student_ids: studentIds, body }).then((response) => response.data.data),

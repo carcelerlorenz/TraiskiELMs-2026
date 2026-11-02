@@ -126,12 +126,29 @@ export function buildStudentData(overview) {
     overview.submissions.map((row) => [row.assignment_id, row]),
   );
 
+  const extensionByAssignment = Object.fromEntries(
+    (overview.extensions ?? []).map((row) => [row.assignment_id, row]),
+  );
+
   const toAssignment = (row) => {
     const submission = submissionByAssignment[row.assignment_id];
     const graded = submission?.status === "checked";
     const submitted = submission?.status === "pending";
-    const overdue = new Date(row.due_date).getTime() < now;
     const allowLate = row.allow_late === undefined ? true : Boolean(row.allow_late);
+    // The teacher's answer to a request for more time, or their opening or
+    // closing of this assignment for this student (assignment_extensions).
+    const extensionRow = extensionByAssignment[row.assignment_id];
+    const extension = extensionRow
+      ? {
+          status: extensionRow.status,
+          reason: extensionRow.reason ?? "",
+          note: extensionRow.teacher_note ?? "",
+          openUntil: extensionRow.open_until ?? null,
+          open: extensionRow.status === "approved" && new Date(extensionRow.open_until).getTime() > now,
+        }
+      : null;
+    // With approved extra time the student's own deadline counts.
+    const overdue = new Date(extension?.open ? extension.openUntil : row.due_date).getTime() < now;
     return {
       id: row.assignment_id,
       classId: row.class_id,
@@ -145,8 +162,10 @@ export function buildStudentData(overview) {
           ? (submission.late ? "Submitted late" : "Submitted")
           : overdue ? "Missing" : "To submit",
       allowLate,
-      // Past the deadline with late work not accepted: nothing more can be sent.
-      closed: overdue && !allowLate && !graded,
+      extension,
+      // Past the deadline with late work not accepted (and no extra time), or
+      // closed by the teacher for this student: nothing more can be sent.
+      closed: (extension?.status === "closed" || (overdue && !allowLate)) && !graded,
       score: graded && submission.score !== null ? Number(submission.score) : null,
       maxScore: row.max_points,
       competency: row.competency ?? "",
@@ -449,6 +468,8 @@ export const studentRequests = {
   overview: () => API.get("/student/overview").then((response) => response.data.data),
 
   // action: "draft" | "submit"; file: a File from an <input type="file"> or null to keep the saved one.
+  requestExtension: (assignmentId, reason) =>
+    API.post(`/student/assignments/${assignmentId}/extension-request`, { reason }),
   saveSubmission: async (assignmentId, { action, file, text }) => {
     const payload = { action };
     if (text !== undefined) payload.text = text;
