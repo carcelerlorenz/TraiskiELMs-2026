@@ -7,6 +7,7 @@ import {
     createAssignment,
     createModule,
     getLesson,
+    getModuleQuizBank,
     getOverview,
     messageStudents,
     giveAssignment,
@@ -52,6 +53,7 @@ router.delete("/modules/:id/cover", removeModuleCover);
 router.post("/modules/:id/materials", addModuleMaterial);
 router.delete("/materials/:id", removeModuleMaterial);
 router.get("/lessons/:id", getLesson);
+router.get("/modules/:id/quiz-bank", getModuleQuizBank);
 router.patch("/lessons/:id/quiz-settings", saveQuizSettings);
 
 export default router;

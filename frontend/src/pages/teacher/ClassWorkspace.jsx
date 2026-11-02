@@ -37,6 +37,9 @@ import SubmissionFileViewer from "../../components/SubmissionFileViewer";
 import { lessonIcons } from "../student/lessonIcons";
 import TeacherLessonView from "./TeacherLessonView";
 import RubricEditor from "./RubricEditor";
+import QuizBuilder from "./QuizBuilder";
+import { answerKeyOf, newQuestion, quizProblem, quizTotal } from "../../utils/quiz";
+import { QuizReview } from "../../components/QuizView";
 import { RubricGrading } from "../../components/RubricView";
 import { rubricFeedback, rubricLevelLabels, rubricProblem, scaleRubric, templateRubric } from "../../utils/rubric";
 import PrintAttendanceButton from "./AttendanceSheet";
@@ -1937,7 +1940,11 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     allowLate: assignment.allowLate ?? true,
     // A new assignment starts with the essay template; one with no rubric shows None.
     rubric: assignment.rubric ?? (isNew ? templateRubric("essay", assignment.maxPoints ?? 100) : { source: "none", criteria: [] }),
+    // Activity (students hand in work) or quiz (questions checked automatically).
+    kind: assignment.kind ?? "activity",
+    quiz: assignment.quiz ?? [newQuestion("choice")],
   });
+  const isQuiz = form.kind === "quiz";
   const [premadeRubric] = useState(() => (assignment.rubric?.source === "premade" ? assignment.rubric : null));
   const [baseline] = useState(() => JSON.stringify(form));
   const [saving, setSaving] = useState(false);
@@ -1963,20 +1970,27 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
   const needsDue = isNew ? form.give : assignment.given !== false;
 
   const submit = async () => {
-    const points = Number(form.maxPoints);
+    const points = isQuiz ? quizTotal(form.quiz) : Number(form.maxPoints);
     if (!form.title.trim()) return setError("Title is required.");
     if (needsDue && !form.dueDate) return setError("Due date is required.");
     if (isNew && needsDue && !isFutureDeadline(form.dueDate)) return setError("Deadline must be in the future.");
-    if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be 10 to 100.");
-    const rubricError = rubricProblem(form.rubric, points);
-    if (rubricError) return setError(rubricError);
+    if (isQuiz) {
+      const quizError = quizProblem(form.quiz);
+      if (quizError) return setError(quizError);
+    } else {
+      if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be 10 to 100.");
+      const rubricError = rubricProblem(form.rubric, points);
+      if (rubricError) return setError(rubricError);
+    }
     setSaving(true);
     setError("");
     try {
       await onSave({
         ...form,
-        // The pre-made rubric is not stored: the server reads it from the activity.
-        rubric: form.rubric.source === "premade" ? null : form.rubric,
+        maxPoints: String(points),
+        // The pre-made rubric is not stored: the server reads it from the
+        // activity. A quiz is checked automatically, with no rubric.
+        rubric: isQuiz ? undefined : form.rubric.source === "premade" ? null : form.rubric,
         competency: matchingCompetency(form.competency) ?? form.competency.replace(/\s+/g, " ").trim(),
         dueDate: needsDue ? form.dueDate : "",
         gradingPeriod: module ? module.gradingPeriod : form.gradingPeriod,
@@ -1988,17 +2002,38 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
     }
   };
 
-  const saveLabel = !isNew ? "Save assignment" : form.give ? "Give assignment" : "Save as pre-made";
+  const noun = isQuiz ? "quiz" : "assignment";
+  const saveLabel = !isNew ? `Save ${noun}` : form.give ? `Give ${noun}` : "Save as pre-made";
 
   return (
     <AdminModal
       eyebrow={`${subject.name} / ${section.name}`}
-      title={isNew ? "New assignment" : assignment.given === false ? "Edit pre-made assignment" : "Edit assignment"}
+      title={isNew ? "New assignment" : `Edit ${assignment.given === false ? "pre-made " : ""}${noun}`}
       onClose={onClose}
       wide
       footer={<><button type="button" onClick={onClose} className={adminSecondaryButton}>Cancel</button><button type="button" onClick={submit} disabled={saving} className={adminPrimaryButton}>{saving ? "Saving..." : saveLabel}</button></>}
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {isNew && (
+          <div className="grid gap-2 sm:col-span-2 sm:grid-cols-2" role="radiogroup" aria-label="What kind of assignment">
+            {[
+              ["activity", "Activity", "Students hand in a written answer or a file. You grade it with a rubric."],
+              ["quiz", "Quiz", "Students answer questions. It is checked automatically and the score goes to the Gradebook."],
+            ].map(([value, label, help]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={form.kind === value}
+                onClick={() => setForm((current) => ({ ...current, kind: value }))}
+                className={`rounded-xl border p-3 text-left ${form.kind === value ? "border-school-red bg-red-50 ring-1 ring-school-red" : "border-stone-200 hover:border-school-red/50"}`}
+              >
+                <b className="block text-sm text-stone-900">{label}</b>
+                <span className="mt-0.5 block text-xs text-stone-500">{help}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {isNew && !initialModuleId && (
           <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
             Class
@@ -2046,7 +2081,15 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
         {needsDue && (
           <LateWorkOption checked={form.allowLate} onChange={(allowLate) => setForm((current) => ({ ...current, allowLate }))} />
         )}
-        <label className="text-sm font-semibold text-stone-700">Points<input type="number" min="10" max="100" value={form.maxPoints} onChange={setMaxPoints} className={adminFieldClass} /></label>
+        {isQuiz ? (
+          <label className="text-sm font-semibold text-stone-700">
+            Points
+            <input value={quizTotal(form.quiz)} readOnly className={`${adminFieldClass} bg-stone-50`} />
+            <span className="mt-1 block text-xs font-normal text-stone-500">The questions&apos; points added up.</span>
+          </label>
+        ) : (
+          <label className="text-sm font-semibold text-stone-700">Points<input type="number" min="10" max="100" value={form.maxPoints} onChange={setMaxPoints} className={adminFieldClass} /></label>
+        )}
         <label className="text-sm font-semibold text-stone-700">
           Grading period
           {module ? (
@@ -2058,12 +2101,14 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
             <select value={form.gradingPeriod} onChange={update("gradingPeriod")} className={adminFieldClass}>{gradingPeriods.map((period) => <option key={period}>{period}</option>)}</select>
           )}
         </label>
-        <label className="text-sm font-semibold text-stone-700">
-          Students hand in
-          <select value={form.submissionType} onChange={update("submissionType")} className={adminFieldClass}>
-            {Object.entries(submissionTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
+        {!isQuiz && (
+          <label className="text-sm font-semibold text-stone-700">
+            Students hand in
+            <select value={form.submissionType} onChange={update("submissionType")} className={adminFieldClass}>
+              {Object.entries(submissionTypeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+        )}
         <label className="text-sm font-semibold text-stone-700 sm:col-span-2">
           Learning competency <span className="font-normal text-stone-500">(used for Mastery)</span>
           {addingCompetency ? (
@@ -2097,12 +2142,20 @@ function AssignmentForm({ assignment, subject, section, classOptions, modulesFor
             <span className="mt-1 block text-xs font-normal text-stone-500">Already in the list as “{matchingCompetency(form.competency)}”; that one will be used.</span>
           )}
         </label>
-        <RubricEditor
-          rubric={form.rubric}
-          premade={premadeRubric}
-          points={Number(form.maxPoints)}
-          onChange={(rubric) => setForm((current) => ({ ...current, rubric }))}
-        />
+        {isQuiz ? (
+          <QuizBuilder
+            questions={form.quiz}
+            module={module}
+            onChange={(quiz) => setForm((current) => ({ ...current, quiz }))}
+          />
+        ) : (
+          <RubricEditor
+            rubric={form.rubric}
+            premade={premadeRubric}
+            points={Number(form.maxPoints)}
+            onChange={(rubric) => setForm((current) => ({ ...current, rubric }))}
+          />
+        )}
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red sm:col-span-2">{error}</p>}
       </div>
     </AdminModal>
@@ -2138,7 +2191,7 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
     const points = Number(maxPoints);
     if (!dueDate) return setError("Deadline is required.");
     if (!isFutureDeadline(dueDate)) return setError("Deadline must be in the future.");
-    if (!Number.isInteger(points) || points < 10 || points > 100) return setError("Points must be 10 to 100.");
+    if (assignment.kind !== "quiz" && (!Number.isInteger(points) || points < 10 || points > 100)) return setError("Points must be 10 to 100.");
     setSaving(true);
     setError("");
     try {
@@ -2169,7 +2222,11 @@ function GiveAssignmentDialog({ assignment, subject, section, onClose, onGive })
           </label>
           <label className="text-sm font-semibold text-stone-700">
             Points
-            <input type="number" min="10" max="100" value={maxPoints} onChange={(event) => setMaxPoints(event.target.value)} className={adminFieldClass} />
+            {assignment.kind === "quiz" ? (
+              <input value={maxPoints} readOnly title="A quiz is worth its questions' points." className={`${adminFieldClass} bg-stone-50`} />
+            ) : (
+              <input type="number" min="10" max="100" value={maxPoints} onChange={(event) => setMaxPoints(event.target.value)} className={adminFieldClass} />
+            )}
           </label>
           <LateWorkOption checked={allowLate} onChange={setAllowLate} />
         </div>
@@ -2812,6 +2869,11 @@ function SubmissionReview({
                 <b className="block text-sm text-stone-900">Nothing handed in yet</b>
                 <span className="text-xs text-stone-500">It can be graded once the student submits.</span>
               </div>
+            ) : assignment.kind === "quiz" && assignment.quiz ? (
+              <>
+                <p className="text-sm text-stone-600">Checked automatically when submitted. You can still change the score below.</p>
+                <QuizReview questions={assignment.quiz} results={submission.quizAnswers} answerKey={answerKeyOf(assignment.quiz)} />
+              </>
             ) : (
               <>
                 {showsText && <WrittenAnswer text={submission.text} />}

@@ -36,6 +36,7 @@ import { useUnsavedChanges } from "../../contexts/unsavedChanges";
 import MyMastery from "./MyMastery";
 import ModuleCard, { PeriodHeading } from "../../components/ModuleCard";
 import { RubricBreakdown } from "../../components/RubricView";
+import { QuizReview, QuizTaker } from "../../components/QuizView";
 import { groupByPeriod, moduleCoverSrc, subjectInitials } from "../../utils/moduleCovers";
 import { countWords } from "../../utils/sharedApi";
 import { plural } from "../../utils/plural";
@@ -138,6 +139,8 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
   const selectedAssignment = assignments.find((item) => item.id === selectedAssignmentId) ?? null;
   const setSelectedAssignment = (assignment) => setSelectedAssignmentId(assignment?.id ?? null);
   const [preparingAnswer, setPreparingAnswer] = useState(false);
+  const [takingQuiz, setTakingQuiz] = useState(false);
+  const [quizError, setQuizError] = useState("");
   const [attachmentFile, setAttachmentFile] = useState(null);
   const [answerText, setAnswerText] = useState(() => studentSubmissions[`${activeSubject?.code}:${initialView?.assignmentId}`]?.text ?? "");
   const [saving, setSaving] = useState(false);
@@ -615,7 +618,43 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       <p className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-stone-600">Past due. Late submissions accepted.</p>
                     )}
 
-                    {selectedSubmissionRecord && !preparingAnswer && (
+                    {selectedAssignment.kind === "quiz" && selectedAssignment.quiz && (
+                      selectedAssignment.quizResults ? (
+                        <div className="mt-6 space-y-3">
+                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-stone-700">
+                            <b className="block text-base text-emerald-800">
+                              Quiz submitted · Score: {selectedAssignment.score ?? "–"} / {selectedAssignment.maxScore}
+                            </b>
+                            {selectedAssignment.quizKey
+                              ? "The correct answers are shown below."
+                              : "You can see which answers were right. The correct answers show after the deadline."}
+                          </div>
+                          <QuizReview questions={selectedAssignment.quiz} results={selectedAssignment.quizResults} answerKey={selectedAssignment.quizKey} />
+                        </div>
+                      ) : !selectedAssignment.closed && (
+                        <>
+                          {quizError && <p role="alert" className="mt-6 rounded-xl bg-red-50 px-4 py-2.5 text-sm font-semibold text-school-red">{quizError}</p>}
+                          <QuizTaker
+                            key={selectedAssignment.id}
+                            questions={selectedAssignment.quiz}
+                            submitting={takingQuiz}
+                            onSubmit={async (answers) => {
+                              setTakingQuiz(true);
+                              setQuizError("");
+                              try {
+                                await actions.takeQuiz(selectedAssignment.id, answers);
+                              } catch (error) {
+                                setQuizError(error.message);
+                              } finally {
+                                setTakingQuiz(false);
+                              }
+                            }}
+                          />
+                        </>
+                      )
+                    )}
+
+                    {selectedAssignment.kind !== "quiz" && selectedSubmissionRecord && !preparingAnswer && (
                       <YourSubmission record={selectedSubmissionRecord} submissionType={selectedAssignment.submissionType}>
                         {selectedAssignment.score !== null || selectedSubmissionRecord.status === "Graded" ? (
                           <p className="text-sm text-stone-500">Graded work is final. Talk to your teacher if you have questions about your grade.</p>
@@ -642,7 +681,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       </YourSubmission>
                     )}
 
-                    {selectedAssignment.score === null && !preparingAnswer && !selectedAssignment.closed && !selectedSubmissionRecord && (
+                    {selectedAssignment.kind !== "quiz" && selectedAssignment.score === null && !preparingAnswer && !selectedAssignment.closed && !selectedSubmissionRecord && (
                       <button
                         type="button"
                         onClick={() => setPreparingAnswer(true)}
@@ -652,7 +691,7 @@ function CourseWorkspace({ subjectCode, initialTab = "Modules", onNavigate }) {
                       </button>
                     )}
 
-                    {selectedAssignment.score === null && preparingAnswer && !selectedAssignment.closed && (
+                    {selectedAssignment.kind !== "quiz" && selectedAssignment.score === null && preparingAnswer && !selectedAssignment.closed && (
                       <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h4 className="font-semibold text-stone-900">

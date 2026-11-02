@@ -4,6 +4,7 @@ import { contentTypeFor, removeUpload, resolveUpload, saveUpload, UploadError, u
 import { getClassTeacherIds, notifyUsers } from "../utils/notify.js";
 import { attachRubrics } from "../utils/rubric.js";
 import { extensionColumns, submissionWindow } from "../utils/extensions.js";
+import { quizAnswerKey, quizForStudent, scoreQuiz } from "../utils/quiz.js";
 
 // An assignment a whose deadline passed before the student (enrollment e)
 // joined the class, and that they never started: it is excused, so it does
@@ -72,7 +73,7 @@ export async function getOverview(req, res) {
 
         const [assignments] = await pool.query(
             `SELECT a.assignment_id, a.class_id, a.title, a.description, a.due_date, a.allow_late, a.max_points, a.created_at, a.competency,
-                    a.submission_type, a.grading_period, a.rubric
+                    a.submission_type, a.grading_period, a.rubric, a.kind, a.quiz
              FROM assignments a
              JOIN class_enrollments e ON e.class_id = a.class_id AND e.student_id = ?
              WHERE a.class_id IN (?) AND a.status = 'visible' AND a.assigned_at IS NOT NULL AND NOT ${excused}
@@ -85,7 +86,7 @@ export async function getOverview(req, res) {
         const [submissions] = assignments.length
             ? await pool.query(
                 `SELECT s.submission_id, s.assignment_id, s.file_name, s.file_size, s.submission_text, s.status,
-                        s.attempts, s.score, s.rubric_scores, s.feedback, s.submitted_at, s.late, s.checked_at, s.teacher_viewed_at,
+                        s.quiz_answers, s.attempts, s.score, s.rubric_scores, s.feedback, s.submitted_at, s.late, s.checked_at, s.teacher_viewed_at,
                         CONCAT_WS(' ', g.first_name, g.middle_name, g.last_name, g.suffix) AS graded_by_name
                  FROM submissions s
                  LEFT JOIN users g ON g.user_id = s.checked_by
@@ -94,7 +95,20 @@ export async function getOverview(req, res) {
             )
             : [[]];
 
-        // Late-work requests and the teacher's per-student openings and closings.
+        // A quiz is sent without its answers. Once the student has taken it and
+        // the class deadline has passed, the correct answers come along too.
+        const taken = new Set(submissions.filter((row) => row.quiz_answers).map((row) => row.assignment_id));
+        for (const row of assignments) {
+            if (row.kind !== "quiz") {
+                row.quiz = null;
+                continue;
+            }
+            const questions = row.quiz ?? [];
+            row.quiz_key = taken.has(row.assignment_id) && new Date(row.due_date).getTime() < Date.now() ? quizAnswerKey(questions) : null;
+            row.quiz = quizForStudent(questions, row.assignment_id);
+        }
+
+        // The teacher's per-student openings and closings.
         const [extensions] = assignments.length
             ? await pool.query(
                 `SELECT ${extensionColumns} FROM assignment_extensions WHERE student_id = ? AND assignment_id IN (?)`,
@@ -229,7 +243,7 @@ export async function saveSubmission(req, res) {
         }
 
         const [[assignment]] = await pool.query(
-            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.allow_late, a.submission_type, c.teacher_id, c.name AS class_name, s.subject_code
+            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.allow_late, a.submission_type, a.kind, c.teacher_id, c.name AS class_name, s.subject_code
              FROM assignments a
              JOIN classes c ON c.class_id = a.class_id
              JOIN subjects s ON s.subject_id = c.subject_id
@@ -240,6 +254,9 @@ export async function saveSubmission(req, res) {
 
         if (!assignment) {
             return res.status(404).json({ success: false, message: "Assignment not found." });
+        }
+        if (assignment.kind === "quiz") {
+            return res.status(400).json({ success: false, message: "This is a quiz. Answer its questions instead." });
         }
         // Open, or closed at the deadline unless the teacher gave this student more time.
         const [[extension]] = await pool.query(
@@ -390,6 +407,63 @@ export async function saveSubmission(req, res) {
             success: false,
             message: "Failed to save."
         });
+    }
+}
+
+
+// TAKE A QUIZ assignment: body { answers } (one per question). It is checked
+// at once and the score is released: one attempt, within the same deadline
+// rules as any assignment. Answers back: the points each answer earned.
+export async function submitQuizAssignment(req, res) {
+    try {
+        const studentId = req.user.user_id;
+        const [[assignment]] = await pool.query(
+            `SELECT a.assignment_id, a.title, a.class_id, a.due_date, a.allow_late, a.kind, a.quiz, a.max_points
+             FROM assignments a
+             JOIN classes c ON c.class_id = a.class_id
+             JOIN class_enrollments e ON e.class_id = c.class_id AND e.student_id = ?
+             WHERE a.assignment_id = ? AND a.status = 'visible' AND a.assigned_at IS NOT NULL AND c.status = 'active'`,
+            [studentId, req.params.id]
+        );
+        if (!assignment || assignment.kind !== "quiz") return res.status(404).json({ success: false, message: "Quiz not found." });
+
+        const [[extension]] = await pool.query(
+            "SELECT status, open_until FROM assignment_extensions WHERE assignment_id = ? AND student_id = ?",
+            [assignment.assignment_id, studentId]
+        );
+        const { open, late, message } = submissionWindow(assignment, extension);
+        if (!open) return res.status(400).json({ success: false, message });
+
+        const [[existing]] = await pool.query(
+            "SELECT status FROM submissions WHERE assignment_id = ? AND student_id = ?",
+            [assignment.assignment_id, studentId]
+        );
+        if (existing && existing.status !== "draft") return res.status(400).json({ success: false, message: "You already took this quiz." });
+
+        const questions = assignment.quiz ?? [];
+        if (!Array.isArray(req.body.answers) || req.body.answers.length !== questions.length) {
+            return res.status(400).json({ success: false, message: "Answer the quiz's questions." });
+        }
+        const { score, results } = scoreQuiz(questions, req.body.answers);
+
+        await pool.query(
+            `INSERT INTO submissions
+                (assignment_id, student_id, quiz_answers, status, attempts, score, submitted_at, late, checked_at)
+             VALUES (?, ?, ?, 'checked', 1, ?, NOW(), ?, NOW())
+             ON DUPLICATE KEY UPDATE quiz_answers = VALUES(quiz_answers), status = 'checked', attempts = 1,
+                score = VALUES(score), submitted_at = NOW(), late = VALUES(late), checked_at = NOW(), checked_by = NULL`,
+            [assignment.assignment_id, studentId, JSON.stringify(results), score, late ? 1 : 0]
+        );
+
+        res.status(200).json({
+            success: true,
+            message: `Quiz submitted. Your score: ${score}/${assignment.max_points}`,
+            data: { score, total: assignment.max_points, results }
+        });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Submit quiz assignment error:", error);
+        res.status(500).json({ success: false, message: "Failed to submit the quiz." });
     }
 }
 

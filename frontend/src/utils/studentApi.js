@@ -173,11 +173,17 @@ export function buildStudentData(overview) {
       gradeStatus: graded ? "graded" : submitted ? "ungraded" : overdue ? "missing" : "notDue",
       submittedAt: submitted || graded ? submission.submitted_at : null,
       feedback: graded ? submission.feedback ?? "" : "",
+      // A quiz: its questions (no answers), the student's checked answers once
+      // taken, and the correct answers once the deadline has passed.
+      kind: row.kind ?? "activity",
+      quiz: row.quiz ?? null,
+      quizResults: submission?.quiz_answers ?? null,
+      quizKey: row.quiz_key ?? null,
       // How the work is graded, and once graded the level given per criterion.
       rubric: row.rubric ?? null,
       rubricScores: graded ? submission.rubric_scores ?? null : null,
       submissionType: row.submission_type ?? "text_file",
-      type: submissionTypeLabels[row.submission_type ?? "text_file"],
+      type: row.kind === "quiz" ? "Quiz (checked automatically)" : submissionTypeLabels[row.submission_type ?? "text_file"],
       instructions: row.description || "No instructions.",
     };
   };
@@ -467,6 +473,9 @@ export const studentRequests = {
   overview: () => API.get("/student/overview").then((response) => response.data.data),
 
   // action: "draft" | "submit"; file: a File from an <input type="file"> or null to keep the saved one.
+  // A quiz assignment: checked at once; resolves to { score, total, results }.
+  takeQuiz: (assignmentId, answers) =>
+    API.post(`/student/assignments/${assignmentId}/quiz`, { answers }).then((response) => response.data.data),
   saveSubmission: async (assignmentId, { action, file, text }) => {
     const payload = { action };
     if (text !== undefined) payload.text = text;

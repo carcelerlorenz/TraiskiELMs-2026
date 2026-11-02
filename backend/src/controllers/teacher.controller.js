@@ -11,6 +11,7 @@ import { saveCoverImage } from "../utils/images.js";
 import { attachRubrics, cleanRubric, rescaleRubric, rubricScores, syncActivityPoints } from "../utils/rubric.js";
 import { rejectInappropriate } from "../utils/profanity.js";
 import { extensionColumns } from "../utils/extensions.js";
+import { cleanQuiz, moduleQuestionBank } from "../utils/quiz.js";
 
 // Returns the class if it is active and taught (or co-taught) by this teacher, otherwise null.
 async function findOwnClass(teacherId, classId) {
@@ -26,7 +27,7 @@ async function findOwnClass(teacherId, classId) {
 
 async function findOwnAssignment(teacherId, assignmentId) {
     const [rows] = await pool.query(
-        `SELECT a.assignment_id, a.title, a.description, a.class_id, a.module_id, a.max_points, a.rubric, a.assigned_at,
+        `SELECT a.assignment_id, a.title, a.description, a.class_id, a.module_id, a.max_points, a.rubric, a.kind, a.quiz, a.assigned_at,
                 c.subject_id, s.subject_code, s.subject_name, c.name AS class_name
          FROM assignments a
          JOIN classes c ON c.class_id = a.class_id
@@ -63,12 +64,15 @@ class UserError extends Error {}
 // What students hand in: a written response, a file, or both.
 const submissionTypes = ["text", "file", "text_file"];
 
-function validateAssignment(body, { needsDue = true } = {}) {
+// A quiz's points are its questions' points added up (see quizPoints).
+function validateAssignment(body, { needsDue = true, quizTotal = null } = {}) {
     const maxPoints = Number(body.max_points ?? 100);
     if (!body.title?.trim()) return "Assignment title is required.";
     if (body.title.trim().length > 200) return "Title: maximum 200 characters.";
     if (needsDue && (!body.due_date || Number.isNaN(new Date(body.due_date).getTime()))) return "Invalid due date.";
-    if (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100) return "Points must be 10 to 100.";
+    if (quizTotal !== null) {
+        if (quizTotal > 100) return `The questions add up to ${quizTotal} points. A quiz can be worth at most 100.`;
+    } else if (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100) return "Points must be 10 to 100.";
     if (body.grading_period && !gradingPeriods.includes(body.grading_period)) return "Invalid grading period.";
     if (body.submission_type && !submissionTypes.includes(body.submission_type)) return "Submission type is required.";
     return "";
@@ -131,7 +135,7 @@ export async function getOverview(req, res) {
 
         const [assignments] = await pool.query(
             `SELECT assignment_id, class_id, module_id, title, description, due_date, allow_late, max_points,
-                    grading_period, competency, submission_type, rubric, status, assigned_at, created_at
+                    grading_period, competency, submission_type, kind, quiz, rubric, status, assigned_at, created_at
              FROM assignments
              WHERE class_id IN (?) AND status <> 'archived'
              ORDER BY due_date, assignment_id`,
@@ -143,7 +147,7 @@ export async function getOverview(req, res) {
         const [submissions] = assignmentIds.length
             ? await pool.query(
                 `SELECT submission_id, assignment_id, student_id, file_name, file_path, file_size,
-                        submission_text, status, attempts, score, rubric_scores, feedback, submitted_at, late, checked_at, teacher_viewed_at
+                        submission_text, quiz_answers, status, attempts, score, rubric_scores, feedback, submitted_at, late, checked_at, teacher_viewed_at
                  FROM submissions
                  WHERE assignment_id IN (?) AND status <> 'draft'`,
                 [assignmentIds]
@@ -353,10 +357,15 @@ export async function createAssignment(req, res) {
         if (!classRecord) return notFound(res, "Class not found.");
 
         const give = req.body.give !== false;
-        const problem = validateAssignment(req.body, { needsDue: give })
+        const isQuiz = req.body.kind === "quiz";
+        const quiz = isQuiz ? cleanQuiz(req.body.quiz) : null;
+        if (quiz?.error) return badRequest(res, quiz.error);
+        const problem = validateAssignment(req.body, { needsDue: give, quizTotal: quiz?.total ?? null })
             || (give && new Date(req.body.due_date).getTime() <= Date.now() ? "The deadline must be later than now." : "");
         if (problem) return badRequest(res, problem);
-        const rubric = cleanRubric(req.body.rubric, Number(req.body.max_points ?? 100));
+        const maxPoints = quiz ? quiz.total : Number(req.body.max_points ?? 100);
+        // A quiz is checked by the server, so it has no rubric.
+        const rubric = isQuiz ? { value: null } : cleanRubric(req.body.rubric, maxPoints);
         if (rubric.error) return badRequest(res, rubric.error);
         const title = req.body.title.trim();
         const competency = await subjectCompetency(classRecord.subject_id, req.body.competency);
@@ -382,8 +391,8 @@ export async function createAssignment(req, res) {
 
             const [result] = await connection.query(
                 `INSERT INTO assignments
-                    (subject_id, class_id, module_id, created_by, title, description, due_date, allow_late, max_points, grading_period, competency, submission_type, rubric, assigned_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    (subject_id, class_id, module_id, created_by, title, description, due_date, allow_late, max_points, grading_period, competency, submission_type, kind, quiz, rubric, assigned_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     classRecord.subject_id,
                     classRecord.class_id,
@@ -393,10 +402,12 @@ export async function createAssignment(req, res) {
                     req.body.description || null,
                     give ? new Date(req.body.due_date) : null,
                     req.body.allow_late === false ? 0 : 1,
-                    Number(req.body.max_points ?? 100),
+                    maxPoints,
                     moduleRecord?.grading_period ?? (req.body.grading_period || currentGradingPeriod()),
                     competency,
                     req.body.submission_type || "text_file",
+                    isQuiz ? "quiz" : "activity",
+                    quiz ? JSON.stringify(quiz.questions) : null,
                     rubric.value ? JSON.stringify(rubric.value) : null,
                     give ? new Date() : null
                 ]
@@ -444,11 +455,22 @@ export async function updateAssignment(req, res) {
         if (!assignment) return notFound(res, "Assignment not found.");
 
         const given = Boolean(assignment.assigned_at);
-        const problem = validateAssignment(req.body, { needsDue: given });
+        const isQuiz = assignment.kind === "quiz";
+        const quiz = isQuiz ? cleanQuiz(req.body.quiz) : null;
+        if (quiz?.error) return badRequest(res, quiz.error);
+        const problem = validateAssignment(req.body, { needsDue: given, quizTotal: quiz?.total ?? null });
         if (problem) return badRequest(res, problem);
         const title = req.body.title.trim();
+        // Answers already checked against these questions: they stay as they are.
+        // (Both through cleanQuiz: MySQL reorders the keys of stored JSON.)
+        if (isQuiz && JSON.stringify(quiz.questions) !== JSON.stringify(cleanQuiz(assignment.quiz).questions)) {
+            const [[taken]] = await pool.query("SELECT COUNT(*) AS count FROM submissions WHERE assignment_id = ? AND quiz_answers IS NOT NULL", [assignment.assignment_id]);
+            if (Number(taken.count) > 0) {
+                return badRequest(res, "Students have already taken this quiz, so its questions can no longer be changed. You can still change the title, instructions and deadline.");
+            }
+        }
 
-        const maxPoints = Number(req.body.max_points ?? 100);
+        const maxPoints = quiz ? quiz.total : Number(req.body.max_points ?? 100);
         const [[highest]] = await pool.query(
             "SELECT MAX(score) AS score FROM submissions WHERE assignment_id = ?",
             [assignment.assignment_id]
@@ -457,7 +479,7 @@ export async function updateAssignment(req, res) {
             return badRequest(res, `A student already has ${Number(highest.score)} points. Points cannot be lower than that.`);
         }
         // A rubric left out of the request keeps the stored one, scaled to the new points.
-        const rubric = cleanRubric(req.body.rubric, maxPoints);
+        const rubric = isQuiz ? { value: null } : cleanRubric(req.body.rubric, maxPoints);
         if (rubric.error) return badRequest(res, rubric.error);
         const storedRubric = rubric.keep ? rescaleRubric(assignment.rubric, maxPoints) : rubric.value;
 
@@ -471,7 +493,7 @@ export async function updateAssignment(req, res) {
             await connection.query(
                 `UPDATE assignments
                  SET title = ?, description = ?, due_date = ?, allow_late = ?, max_points = ?, grading_period = ?, competency = ?,
-                     submission_type = COALESCE(?, submission_type), rubric = ?
+                     submission_type = COALESCE(?, submission_type), rubric = ?, quiz = COALESCE(?, quiz)
                  WHERE assignment_id = ?`,
                 [
                     title,
@@ -483,6 +505,7 @@ export async function updateAssignment(req, res) {
                     await subjectCompetency(assignment.subject_id, req.body.competency),
                     req.body.submission_type || null,
                     storedRubric ? JSON.stringify(storedRubric) : null,
+                    quiz ? JSON.stringify(quiz.questions) : null,
                     assignment.assignment_id
                 ]
             );
@@ -539,8 +562,9 @@ export async function giveAssignment(req, res) {
         const dueDate = new Date(req.body.due_date);
         if (!req.body.due_date || Number.isNaN(dueDate.getTime())) return badRequest(res, "Choose the deadline date and time.");
         if (dueDate.getTime() <= Date.now()) return badRequest(res, "The deadline must be later than now.");
-        const maxPoints = Number(req.body.max_points ?? assignment.max_points);
-        if (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100) {
+        // A quiz is worth its questions' points.
+        const maxPoints = assignment.kind === "quiz" ? assignment.max_points : Number(req.body.max_points ?? assignment.max_points);
+        if (assignment.kind !== "quiz" && (!Number.isInteger(maxPoints) || maxPoints < 10 || maxPoints > 100)) {
             return badRequest(res, "Points must be 10 to 100.");
         }
 
@@ -630,6 +654,20 @@ export async function archiveAssignment(req, res) {
             success: false,
             message: "Failed to archive assignment."
         });
+    }
+}
+
+
+// QUIZ BANK: a module's knowledge-check questions, ready to add to a quiz.
+export async function getModuleQuizBank(req, res) {
+    try {
+        const module = await findOwnModule(req.user.user_id, req.params.id);
+        if (!module) return notFound(res, "Module not found.");
+        res.status(200).json({ success: true, data: await moduleQuestionBank(pool, module.module_id) });
+    } catch (error) {
+        if (dbErrorResponse(res, error)) return;
+        console.error("Quiz bank error:", error);
+        res.status(500).json({ success: false, message: "Failed to load the module's questions." });
     }
 }
 
@@ -728,10 +766,10 @@ export async function saveGrade(req, res) {
         if (enrolled.length === 0) return notFound(res, "This student is not enrolled in the class.");
 
         const [[work]] = await pool.query(
-            "SELECT status, file_name, submission_text FROM submissions WHERE assignment_id = ? AND student_id = ?",
+            "SELECT status, file_name, submission_text, quiz_answers FROM submissions WHERE assignment_id = ? AND student_id = ?",
             [assignment.assignment_id, studentId]
         );
-        if (!work || work.status === "draft" || !(work.file_name || work.submission_text)) {
+        if (!work || work.status === "draft" || !(work.file_name || work.submission_text || work.quiz_answers)) {
             return badRequest(res, "This student has not submitted this assignment yet. It can be graded once they submit.");
         }
 

@@ -6,6 +6,7 @@ import { readFileAsDataUrl } from "./sharedApi";
 import { gradeTotals, workStatus } from "./grading";
 import { competencyKey, masteryLevel, masteryThresholds } from "./mastery";
 import { currentGradingPeriod, gradingPeriods } from "./gradingPeriods";
+import { quizPayload } from "./quiz";
 
 // Teacher portal <-> backend. `buildTeacherData` turns the /teacher/overview
 // payload into the same shapes the teacher pages used to import from the
@@ -52,7 +53,7 @@ export function toDateTimeInput(value) {
 const fromDateTimeInput = (value) => `${value}:00+08:00`;
 
 function hasStudentWork(submission) {
-  return Boolean(submission.file_name || submission.submission_text);
+  return Boolean(submission.file_name || submission.submission_text || submission.quiz_answers);
 }
 
 const joinedAfterDeadline = (student, assignment) =>
@@ -117,6 +118,8 @@ function toSubmission(student, record, assignment, previousAttempts = [], extens
     previousAttempts,
     grade: record.score === null ? null : Number(record.score),
     rubricScores: record.rubric_scores ?? null,
+    // A quiz: what the student answered and the points each answer earned.
+    quizAnswers: record.quiz_answers ?? null,
     feedback: record.feedback ?? "",
   };
 }
@@ -195,6 +198,8 @@ export function buildTeacherData(overview) {
         competency: row.competency ?? "",
         submissionType: row.submission_type ?? "text_file",
         rubric: row.rubric ?? null,
+        kind: row.kind ?? "activity",
+        quiz: row.quiz ?? null,
         given: false,
       };
       (premadeByClass[row.class_id] ??= []).push(premade);
@@ -216,6 +221,8 @@ export function buildTeacherData(overview) {
         competency: row.competency ?? "",
         submissionType: row.submission_type ?? "text_file",
         rubric: row.rubric ?? null,
+        kind: row.kind ?? "activity",
+        quiz: row.quiz ?? null,
         adminStatus: row.status,
         moduleId: row.module_id,
         allowLate: row.allow_late === undefined ? true : Boolean(row.allow_late),
@@ -646,6 +653,8 @@ export const teacherRequests = {
   archiveModule: (moduleId) => API.patch(`/teacher/modules/${moduleId}/archive`),
   restoreModule: (moduleId) => API.patch(`/teacher/modules/${moduleId}/restore`),
   lesson: (lessonId) => API.get(`/teacher/lessons/${lessonId}`).then((response) => response.data.data),
+  // A module's knowledge-check questions, to add to a quiz.
+  quizBank: (moduleId) => API.get(`/teacher/modules/${moduleId}/quiz-bank`).then((response) => response.data.data),
   // The caller checks the size first (see maxUploadBytes in sharedApi).
   saveHandout: async (moduleId, file) => {
     const data = await readFileAsDataUrl(file);
@@ -698,6 +707,8 @@ function assignmentPayload(form) {
     allow_late: form.allowLate !== false,
     // undefined = keep the saved rubric, null = the pre-made one (see utils/rubric).
     ...(form.rubric !== undefined && { rubric: form.rubric }),
+    // A quiz: its questions (the points are their total).
+    ...(form.kind === "quiz" && { kind: "quiz", quiz: quizPayload(form.quiz) }),
   };
 }
 

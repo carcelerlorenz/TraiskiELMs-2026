@@ -77,6 +77,7 @@ export default function useStudentStore(sessionKey) {
     return {
       saveDraft: (assignmentId, file, text) =>
         run(() => studentRequests.saveSubmission(assignmentId, { action: "draft", file, text }), "Failed to save draft."),
+      takeQuiz: (assignmentId, answers) => run(() => studentRequests.takeQuiz(assignmentId, answers), "Failed to submit the quiz."),
       submitAssignment: (assignmentId, file, text) =>
         run(() => studentRequests.saveSubmission(assignmentId, { action: "submit", file, text }), "Submission failed."),
       saveAvatar: (avatar) => run(() => studentRequests.saveAvatar(avatar), "Failed to save photo."),

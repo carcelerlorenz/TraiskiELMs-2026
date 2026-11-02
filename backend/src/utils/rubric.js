@@ -148,6 +148,7 @@ function criteriaFromDescription(description) {
 // stored one is the teacher's choice ({ source: "none" } = no rubric);
 // otherwise the pre-made one, scaled to the assignment's points.
 export function assignmentRubric(assignment, pageBody) {
+    if (assignment.kind === "quiz") return null;
     const stored = typeof assignment.rubric === "string" ? JSON.parse(assignment.rubric) : assignment.rubric;
     if (stored) return stored.source === "none" ? null : stored;
     const fromPage = criteriaFromPage(pageBody);
