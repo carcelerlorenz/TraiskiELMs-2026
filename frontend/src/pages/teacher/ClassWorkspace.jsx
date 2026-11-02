@@ -1422,7 +1422,8 @@ function ModuleForm({ module, subject, section, onClose, onSave }) {
     lessons: (module.lessons ?? []).join("\n"),
     references: (module.references ?? []).join("\n"),
     gradingPeriod: module.gradingPeriod ?? currentGradingPeriod(),
-    published: false,
+    // A new module is seen by students right away unless saved as a draft.
+    published: true,
     // undefined: keep the cover; null: remove it; a data URL: the new one.
     cover: undefined,
   });
@@ -1482,7 +1483,17 @@ function ModuleForm({ module, subject, section, onClose, onSave }) {
             placeholder={"e.g. Department of Education. Earth and Life Science Learner's Material.\nhttps://www.phivolcs.dost.gov.ph"}
           />
         </label>
-        {!module.id && <label className="flex items-center gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-700"><input type="checkbox" checked={form.published} onChange={update("published")} className="h-4 w-4 accent-school-red" />Publish now so students can see it</label>}
+        {!module.id && (
+          <label className="flex items-start gap-3 rounded-xl bg-stone-50 p-3 text-sm text-stone-700">
+            <input type="checkbox" checked={form.published} onChange={update("published")} className="mt-0.5 h-4 w-4 accent-school-red" />
+            <span>
+              <b className="block font-semibold">Students can see it right away</b>
+              <span className="text-xs text-stone-500">
+                {form.published ? "Uncheck to save it as a draft and publish it later." : "Saved as a draft: hidden from students until you publish it."}
+              </span>
+            </span>
+          </label>
+        )}
         {error && <p className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-school-red">{error}</p>}
       </div>
     </AdminModal>
